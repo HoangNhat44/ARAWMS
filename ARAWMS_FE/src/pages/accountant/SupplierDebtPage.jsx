@@ -417,9 +417,6 @@ const SupplierDebtPage = () => {
       <section className="wms-page-header">
         <div>
           <h1 className="wms-page-title">Quản lý Công nợ Toàn diện</h1>
-          <p className="wms-page-subtitle">
-            Theo dõi hai dòng công nợ trọng yếu: Công nợ Phải trả Nhà cung cấp vải/phụ liệu may và Công nợ Phải thu / Bù trừ COD đơn vị vận chuyển Giao Hàng Nhanh (GHN).
-          </p>
         </div>
         <div className="wms-row-actions">
           <button
@@ -433,7 +430,7 @@ const SupplierDebtPage = () => {
           <button
             type="button"
             className="wms-btn wms-btn-primary"
-            onClick={() => navigate('/accountant/payment-vouchers')}
+            onClick={() => navigate('/accountant/payment-vouchers?returnTo=debts')}
             title="Lập phiếu chi trả nợ NCC hoặc hoàn tiền"
           >
             <Receipt size={15} /> Lập Phiếu Chi Nhanh
@@ -718,7 +715,7 @@ const SupplierDebtPage = () => {
                               <button
                                 type="button"
                                 className="wms-btn wms-btn-primary wms-btn-xs"
-                                onClick={() => navigate(`/accountant/payment-vouchers?supplierId=${sup.supplierId}`)}
+                                onClick={() => navigate(`/accountant/payment-vouchers?supplierId=${sup.supplierId}&returnTo=debts`)}
                                 title="Lập phiếu chi trả nợ cho nhà cung cấp này"
                               >
                                 <Receipt size={12} />
@@ -1762,22 +1759,6 @@ const SupplierDebtPage = () => {
 
             <form onSubmit={handleSaveCarrierConfig}>
               <div className="wms-modal-body" style={{ padding: '18px 20px' }}>
-                <div
-                  style={{
-                    backgroundColor: '#F0F9FF',
-                    border: '1px solid #BAE6FD',
-                    padding: '12px 14px',
-                    borderRadius: '6px',
-                    marginBottom: '16px',
-                    fontSize: '12.5px',
-                    color: '#0369A1',
-                    lineHeight: '1.5',
-                  }}
-                >
-                  <div style={{ fontWeight: 700, marginBottom: '4px' }}>📌 Quy tắc Nghiệp vụ (Business Rule):</div>
-                  Cước phí vận chuyển cơ sở (Flat rate) áp dụng theo hợp đồng cam kết B2B giữa Shop và Giao Hàng Nhanh. Số tiền này sẽ được trừ trực tiếp vào tiền COD thu hộ trong chu kỳ đối soát bù trừ (Netting).
-                </div>
-
                 <div className="wms-field" style={{ marginBottom: '16px' }}>
                   <label htmlFor="carrier-base-shipping-fee" className="wms-label" style={{ fontWeight: 700 }}>
                     Giá Cước Phí Thỏa Thuận (₫ / Đơn) <span className="wms-required">*</span>

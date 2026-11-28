@@ -12,6 +12,7 @@ import { ownerAudit, ownerTransaction } from '../../../common/utils/ownerOperati
 export const listReports = async (query) => {
   const { filter, page, limit } = readQuery(query, { fields: ['code', 'title'], statuses: ['SUBMITTED', 'REVIEWED'] });
   filter.status ||= { $in: ['SUBMITTED', 'REVIEWED'] };
+  filter.reportType ||= { $ne: 'CASH_FLOW' };
   const [items, total] = await Promise.all([ManagerReport.find(filter).select('code title reportType status submittedAt summary')
     .sort({ submittedAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit), ManagerReport.countDocuments(filter)]);
   return { items, total, page, limit };
@@ -19,7 +20,7 @@ export const listReports = async (query) => {
 // UC-18: Kiểm tra lại quyền xem bản ghi cụ thể và lấy tên người gửi/người đã xem.
 export const reportDetail = async (id) => {
   objectId(id);
-  const report = await ManagerReport.findOne({ _id: id, isDeleted: { $ne: true }, status: { $in: ['SUBMITTED', 'REVIEWED'] } })
+  const report = await ManagerReport.findOne({ _id: id, isDeleted: { $ne: true }, reportType: { $ne: 'CASH_FLOW' }, status: { $in: ['SUBMITTED', 'REVIEWED'] } })
     .populate('submittedBy', 'fullName employeeCode').populate('reviewedBy', 'fullName employeeCode');
   if (!report) throw httpError(404, 'Báo cáo chưa được gửi hoặc không tồn tại.');
   // Chỉ cho mở link HTTP/HTTPS hợp lệ; không đưa link chạy mã lên FE.

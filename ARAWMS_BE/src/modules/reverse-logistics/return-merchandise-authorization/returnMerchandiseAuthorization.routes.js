@@ -3,7 +3,6 @@ import {
   createReturnRequest,
   getRmaList,
   getRmaById,
-  submitRefundRequest,
   getRefundRequests,
   approveRefundRequest,
   rejectRefundRequest,
@@ -28,8 +27,7 @@ router.get('/:id', authorizeRole('SELLER', 'OWNER', 'WAREHOUSE_MANAGER', 'WAREHO
 // UC-82: Tiếp nhận và tạo yêu cầu đổi/trả hàng (RMA - GBR-11, GBR-12, GBR-13, GBR-23)
 router.post('/', authorizeRole('SELLER', 'OWNER'), validateCreateRma, createReturnRequest);
 
-// [GBR-14] Seller gửi yêu cầu hoàn tiền -> Kế toán duyệt & tạo phiếu chi (CashFlowVoucher)
-router.post('/:id/refund-request', authorizeRole('SELLER', 'OWNER'), submitRefundRequest);
+// [GBR-14] Kế toán duyệt & tạo phiếu chi hoàn tiền (CashFlowVoucher)
 router.post('/:id/refund-approve', authorizeRole('ACCOUNTANT', 'OWNER'), approveRefundRequest);
 router.post('/:id/refund-reject', authorizeRole('ACCOUNTANT', 'OWNER'), rejectRefundRequest);
 

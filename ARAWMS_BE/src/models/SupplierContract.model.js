@@ -86,11 +86,11 @@ const supplierContractSchema = new Schema(
         default: 'CÔNG TY TNHH THỜI TRANG & KHO VẬN ARA (ARASTORE)',
       },
       taxCode: { type: String, default: '0109888999' },
-      representativeName: { type: String, default: 'Trần Hoàng Chủ Tịch' },
+      representativeName: { type: String, default: 'Đinh Trần Duy Hùng' },
       representativeRole: { type: String, default: 'Chủ sở hữu / Giám đốc' },
       receivingWarehouseAddress: {
         type: String,
-        default: 'Kho Tổng Nguyên Phụ Liệu AraStore – KCN Tân Bình, TP.HCM',
+        default: 'Khu tái định cư Ngọc Chi, Vĩnh Thanh, Hà Nội',
       },
     },
     commercialTerms: {

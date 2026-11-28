@@ -37,16 +37,10 @@ export const accountantProcurementApi = {
     return res.data;
   },
 
-  // [UC-027] Danh mục nguyên phụ liệu dùng khi soạn hợp đồng & Tạo nhanh nguyên phụ liệu mới
-  getMaterialsCatalog: async (params = {}) => {
-    const res = await apiClient.get('/supplier-contracts/materials-catalog', { params });
+  // [UC-027] Danh mục toàn bộ nguyên phụ liệu dùng khi soạn hợp đồng
+  getMaterialsCatalog: async () => {
+    const res = await apiClient.get('/supplier-contracts/materials-catalog');
     return res.data.data || [];
-  },
-
-  // [UC-027] Create Material - Thêm mới nguyên phụ liệu (Kế toán kho)
-  createRawMaterial: async (payload) => {
-    const res = await apiClient.post('/supplier-contracts/materials-catalog', payload);
-    return res.data;
   },
 
   // [UC-038, UC-039] Quản lý khung hợp đồng cung ứng (Xem danh sách, Soạn mới, Cập nhật/Tạo phiên bản)
@@ -226,15 +220,9 @@ export const accountantProcurementApi = {
     return res.data.data || [];
   },
 
-  // [UC-118] Create Shipping Carrier Dispute - Lập khiếu nại/tranh chấp đơn lệch COD với hãng vận chuyển
+  // [UC-115] Xử lý & chốt điều chỉnh sai lệch COD sau khi làm việc với hãng vận chuyển
   resolveCodDispute: async (itemId, payload) => {
     const res = await apiClient.post(`/financial/cod-reconciliation/disputes/${itemId}`, payload);
-    return res.data;
-  },
-
-  // [UC-118, UC-119] Mô phỏng phản hồi kết quả điều tra khiếu nại từ GHN (Sandbox)
-  simulateGhnDisputeFeedback: async (itemId, payload = {}) => {
-    const res = await apiClient.post(`/financial/cod-reconciliation/disputes/${itemId}/simulate-feedback`, payload);
     return res.data;
   },
 
@@ -326,6 +314,60 @@ export const accountantProcurementApi = {
   getDashboardSummary: async (params = {}) => {
     const res = await apiClient.get('/financial/dashboard/summary', { params });
     return res.data.data;
+  },
+
+  // [UC-111, UC-112] Báo cáo Dòng tiền Real-time cho Kế toán & Owner
+  getRealtimeCashFlowReport: async (params = {}) => {
+    const res = await apiClient.get('/financial/cash-flow-reports/realtime', { params });
+    return res.data.data;
+  },
+
+  // [UC-111] Danh sách Báo cáo Dòng tiền định kỳ Kế toán gửi Owner
+  getCashFlowReports: async (params = {}) => {
+    const res = await apiClient.get('/financial/cash-flow-reports', { params });
+    return res.data.data || [];
+  },
+
+  // [UC-111] Chi tiết 1 Báo cáo Dòng tiền kỳ đã chốt
+  getCashFlowReportById: async (reportId) => {
+    const res = await apiClient.get(`/financial/cash-flow-reports/${reportId}`);
+    return res.data.data;
+  },
+
+  // [UC-111] Kế toán lập & chốt gửi Báo cáo Dòng tiền định kỳ cho Owner
+  createCashFlowReport: async (payload) => {
+    const res = await apiClient.post('/financial/cash-flow-reports', payload);
+    return res.data;
+  },
+
+  // [UC-111] Kế toán gửi bản nháp báo cáo lên Owner
+  submitCashFlowReport: async (reportId) => {
+    const res = await apiClient.patch(`/financial/cash-flow-reports/${reportId}/submit`);
+    return res.data;
+  },
+
+  // [UC-111] Owner xác nhận đã xem & ghi chỉ đạo phản hồi báo cáo dòng tiền
+  reviewCashFlowReport: async (reportId, comment = '') => {
+    const res = await apiClient.patch(`/financial/cash-flow-reports/${reportId}/review`, { comment });
+    return res.data;
+  },
+
+  // [GBR-14] Kế toán xem danh sách yêu cầu tạo phiếu chi hoàn tiền từ Seller
+  getRmaRefundRequests: async (params = {}) => {
+    const res = await apiClient.get('/returns/rma/refund-requests', { params });
+    return res.data?.data?.items || [];
+  },
+
+  // [GBR-14] Kế toán xác nhận đã chi hoàn tiền (kèm hình ảnh chứng từ chuyển khoản)
+  approveRmaRefundRequest: async (rmaId, payload = {}) => {
+    const res = await apiClient.post(`/returns/rma/${rmaId}/refund-approve`, payload);
+    return res.data;
+  },
+
+  // [GBR-14] Kế toán từ chối yêu cầu hoàn tiền của Seller
+  rejectRmaRefundRequest: async (rmaId, reason = '') => {
+    const res = await apiClient.post(`/returns/rma/${rmaId}/refund-reject`, { reason });
+    return res.data;
   },
 };
 

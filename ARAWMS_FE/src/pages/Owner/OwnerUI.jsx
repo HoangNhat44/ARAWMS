@@ -28,7 +28,7 @@ export const labels = {
   IN_DEVELOPMENT: 'Đang phát triển', SAMPLE_READY: 'Mẫu đã sẵn sàng', UNDER_REVIEW: 'Đang xem xét', APPROVED: 'Đã duyệt', REJECTED: 'Từ chối',
   CASH_IN: 'Thu', CASH_OUT: 'Chi', NOT_STARTED: 'Chưa bắt đầu', DONE: 'Hoàn tất', BLOCKED: 'Đang tạm dừng',
   RAW_MATERIAL: 'Nguyên vật liệu', FINISHED_GOODS: 'Thành phẩm', DEFECT_QUARANTINE: 'Hàng cách ly',
-  METER: 'Mét', KG: 'Kg', PIECE: 'Cái', SPOOL: 'Cuộn', BOX: 'Hộp',
+  METER: 'Mét', METERS: 'Mét', MET: 'Mét', M: 'Mét', KG: 'Kg', PIECE: 'Cái', SPOOL: 'Cuộn', BOX: 'Hộp',
   SUPPLIER_DEPOSIT: 'Đặt cọc nhà cung cấp', SUPPLIER_INSTALLMENT: 'Thanh toán nhà cung cấp', CARRIER_COD_PAYOUT: 'Nhận tiền thu hộ',
   CUSTOMER_RETURN_REFUND: 'Hoàn tiền khách', SURCHARGE_REVENUE: 'Thu phụ phí', CARRIER_DISPUTE_COMPENSATION: 'Bồi thường vận chuyển', OPERATIONAL_EXPENSE: 'Chi phí vận hành',
   CUTTING: 'Cắt', SEWING: 'May', FINISHING: 'Hoàn thiện', QC: 'Kiểm định chất lượng', PACKING: 'Đóng gói',

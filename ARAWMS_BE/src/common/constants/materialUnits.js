@@ -1,6 +1,6 @@
 /** Standard stock units shared by raw-material catalog, receiving, storage and outbound flows. */
 export const MATERIAL_UNIT_OPTIONS = [
-  { value: 'METER', label: 'Mét (m)' },
+  { value: 'METER', label: 'Mét' },
   { value: 'KG', label: 'Kilogram (kg)' },
   { value: 'PIECE', label: 'Cái / Chiếc (pc)' },
   { value: 'SPOOL', label: 'Cuộn / Ống chỉ (spool)' },

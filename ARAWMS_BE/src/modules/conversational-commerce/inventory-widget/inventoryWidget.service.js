@@ -79,6 +79,7 @@ export const lookupRealtimeStock = async (searchQuery) => {
     const prod = sku.productId || {};
 
     return {
+      _id: sku._id,
       skuId: sku._id,
       skuCode: sku.skuCode,
       skuBarcode: sku.skuBarcode,

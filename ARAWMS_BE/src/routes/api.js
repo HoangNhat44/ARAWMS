@@ -13,6 +13,7 @@ import debtManagementRoutes from '../modules/financial-intelligence/debt-managem
 import productValuationRoutes from '../modules/financial-intelligence/product-inventory-valuation/productValuation.routes.js';
 import rawMaterialValuationRoutes from '../modules/financial-intelligence/raw-material-valuation/rawMaterialValuation.routes.js';
 import accountantDashboardRoutes from '../modules/financial-intelligence/accountant-dashboard/accountantDashboard.routes.js';
+import cashFlowReportRoutes from '../modules/financial-intelligence/cash-flow-report/cashFlowReport.routes.js';
 import authRoutes from '../modules/system-administration/authentication/auth.routes.js';
 import accountRoutes from '../modules/system-administration/account-governance/accountGovernance.routes.js';
 import employeeRoutes from '../modules/user-management/employee-management/employeeManagement.routes.js';
@@ -103,6 +104,9 @@ router.use('/financial/raw-material-valuation', rawMaterialValuationRoutes);
 
 // Accountant Dashboard Summary & Period Comparison API
 router.use('/financial/dashboard', authenticate, authorizeRole('ACCOUNTANT', 'OWNER'), accountantDashboardRoutes);
+
+// Cash Flow Reports (Real-time & Periodic Accountant -> Owner Reports)
+router.use('/financial/cash-flow-reports', authenticate, authorizeRole('ACCOUNTANT', 'OWNER'), cashFlowReportRoutes);
 
 // ====================================================================
 // MAJOR FEATURE 1: CONVERSATIONAL COMMERCE

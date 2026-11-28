@@ -25,7 +25,6 @@ router.put('/suppliers/:id', validateUpdateSupplier, contractWorkspaceController
 
 // Helper Catalog for Contract Drafting
 router.get('/materials-catalog', contractWorkspaceController.getMaterialsCatalog);
-router.post('/materials-catalog', contractWorkspaceController.createRawMaterial);
 
 // UC 04: Draft Supplier Contract Framework & Versioning
 router.get('/contracts', contractWorkspaceController.getContracts);

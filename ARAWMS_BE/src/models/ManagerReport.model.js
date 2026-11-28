@@ -7,7 +7,7 @@ import mongoose from 'mongoose';
 import baseSchemaPlugin from './plugins/baseSchema.plugin.js';
 const { Schema } = mongoose;
 const schema = new Schema({ code: { type: String, required: true, unique: true },
-  reportType: { type: String, enum: ['DAILY_OPERATIONS', 'WEEKLY', 'MONTHLY', 'PRODUCTION', 'INVENTORY', 'SALES', 'EXCEPTION'], required: true },
+  reportType: { type: String, enum: ['DAILY_OPERATIONS', 'WEEKLY', 'MONTHLY', 'PRODUCTION', 'INVENTORY', 'SALES', 'EXCEPTION', 'CASH_FLOW'], required: true },
   title: { type: String, required: true }, periodStart: Date, periodEnd: Date, summary: String,
   // UC-18: Nội dung do Manager gửi chỉ được đọc như văn bản hoặc dữ liệu, không chạy HTML.
   content: Schema.Types.Mixed, fileUrl: String,

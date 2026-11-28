@@ -14,6 +14,8 @@ import {
   CheckCircle2,
   RotateCcw,
   ShieldAlert,
+  Send,
+  X,
 } from 'lucide-react';
 import accountantProcurementApi from '../../services/accountantProcurementApi';
 import {
@@ -49,6 +51,96 @@ const AccountantDashboardPage = () => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState('');
+
+  // State Báo cáo Dòng tiền gửi Owner (Phương án 3 - Hybrid)
+  const [submittedReports, setSubmittedReports] = useState([]);
+  const [loadingReports, setLoadingReports] = useState(false);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [reportForm, setReportForm] = useState({
+    title: '',
+    summary: '',
+    accountantNote: '',
+  });
+  const [reportFormError, setReportFormError] = useState('');
+  const [reportFeedback, setReportFeedback] = useState(null);
+  const [submittingReport, setSubmittingReport] = useState(false);
+
+  // [UC-111] Tải lịch sử các báo cáo dòng tiền Kế toán đã chốt / gửi lên Owner
+  const fetchSubmittedReports = useCallback(async () => {
+    try {
+      setLoadingReports(true);
+      const list = await accountantProcurementApi.getCashFlowReports();
+      setSubmittedReports(Array.isArray(list) ? list : []);
+    } catch (err) {
+      console.error('Lỗi tải lịch sử báo cáo dòng tiền:', err);
+    } finally {
+      setLoadingReports(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchSubmittedReports();
+  }, [fetchSubmittedReports]);
+
+  // [UC-111] Mở modal lập & gửi báo cáo dòng tiền kỳ hiện tại cho Owner
+  const handleOpenReportModal = () => {
+    setReportFormError('');
+    setReportFeedback(null);
+    const label = data?.period?.current?.label || 'Kỳ hiện tại';
+    setReportForm({
+      title: `Báo cáo Dòng tiền Thu Chi – ${label}`,
+      summary: '',
+      accountantNote: '',
+    });
+    setReportModalOpen(true);
+  };
+
+  // [UC-111] Lưu nháp hoặc chốt & gửi báo cáo dòng tiền lên Owner
+  const handleSaveCashFlowReport = async (targetStatus = 'SUBMITTED') => {
+    if (!reportForm.title || reportForm.title.trim().length < 5) {
+      setReportFormError('Tiêu đề báo cáo là bắt buộc và phải có tối thiểu 5 ký tự.');
+      return;
+    }
+    if (periodType === 'CUSTOM' && (!fromDate || !toDate)) {
+      setReportFormError('Vui lòng chọn đầy đủ Từ ngày và Đến ngày trước khi chốt báo cáo.');
+      return;
+    }
+
+    try {
+      setSubmittingReport(true);
+      setReportFormError('');
+      const res = await accountantProcurementApi.createCashFlowReport({
+        title: reportForm.title.trim(),
+        periodType,
+        fromDate: periodType === 'CUSTOM' ? fromDate : undefined,
+        toDate: periodType === 'CUSTOM' ? toDate : undefined,
+        summary: reportForm.summary.trim(),
+        accountantNote: reportForm.accountantNote.trim(),
+        status: targetStatus,
+      });
+      setReportFeedback({ type: 'success', text: res.message || 'Đã lưu báo cáo dòng tiền thành công.' });
+      setReportModalOpen(false);
+      await fetchSubmittedReports();
+    } catch (err) {
+      setReportFormError(err?.response?.data?.message || 'Không thể lưu báo cáo dòng tiền.');
+    } finally {
+      setSubmittingReport(false);
+    }
+  };
+
+  // [UC-111] Gửi bản nháp báo cáo dòng tiền lên Owner
+  const handleSubmitDraftReport = async (reportId) => {
+    try {
+      setSubmittingReport(true);
+      const res = await accountantProcurementApi.submitCashFlowReport(reportId);
+      setReportFeedback({ type: 'success', text: res.message || 'Đã gửi báo cáo lên Chủ cửa hàng.' });
+      await fetchSubmittedReports();
+    } catch (err) {
+      setReportFeedback({ type: 'error', text: err?.response?.data?.message || 'Không thể gửi báo cáo.' });
+    } finally {
+      setSubmittingReport(false);
+    }
+  };
 
   // [UC-009, UC-111] View Dashboard & Report Cash Flow - Tải KPI tổng quan & biểu đồ phân tích dòng tiền theo kỳ
   const fetchDashboard = useCallback(async (type, start, end) => {
@@ -165,7 +257,16 @@ const AccountantDashboardPage = () => {
             <RefreshCw size={14} className={loading ? 'spinning' : ''} />
             Làm mới
           </button>
-          <Link to="/accountant/cash-flow-vouchers" className="acc-dash-action-btn primary">
+          <button
+            type="button"
+            className="acc-dash-action-btn primary"
+            onClick={handleOpenReportModal}
+            disabled={loading}
+          >
+            <Send size={14} />
+            Gửi báo cáo dòng tiền cho Owner
+          </button>
+          <Link to="/accountant/cash-flow-vouchers" className="acc-dash-action-btn">
             <FilePlus2 size={14} />
             Lập phiếu thu/chi
           </Link>
@@ -436,6 +537,247 @@ const AccountantDashboardPage = () => {
           </table>
         </div>
       </div>
+
+      {/* TẦNG 5: LỊCH SỬ BÁO CÁO DÒNG TIỀN ĐÃ GỬI CHO CHỦ CỬA HÀNG (OWNER) */}
+      <div className="acc-panel">
+        <div className="acc-panel-header">
+          <div>
+            <h3>Báo cáo Dòng tiền đã chốt & gửi Chủ cửa hàng</h3>
+            <p className="acc-panel-subtitle">
+              Theo dõi trạng thái tiếp nhận và phản hồi chỉ đạo của Chủ cửa hàng theo từng kỳ báo cáo
+            </p>
+          </div>
+          <button
+            type="button"
+            className="acc-dash-action-btn primary"
+            onClick={handleOpenReportModal}
+          >
+            <Send size={14} />
+            Chốt & Gửi báo cáo kỳ này
+          </button>
+        </div>
+
+        {reportFeedback && (
+          <div
+            className={`acc-alert-card ${reportFeedback.type === 'error' ? 'danger' : 'success'}`}
+            style={{
+              marginBottom: 12,
+              background: reportFeedback.type === 'error' ? '#FEF2F2' : '#ECFDF5',
+              border: `1px solid ${reportFeedback.type === 'error' ? '#FECACA' : '#A7F3D0'}`,
+              color: reportFeedback.type === 'error' ? '#B91C1C' : '#065F46',
+              padding: '10px 14px',
+              borderRadius: 8,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <span>{reportFeedback.text}</span>
+            <button
+              type="button"
+              onClick={() => setReportFeedback(null)}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit' }}
+            >
+              <X size={15} />
+            </button>
+          </div>
+        )}
+
+        <div className="acc-table-wrap">
+          <table className="acc-table">
+            <thead>
+              <tr>
+                <th>Mã báo cáo</th>
+                <th>Tiêu đề & Kỳ</th>
+                <th>Tóm tắt dòng tiền</th>
+                <th>Trạng thái</th>
+                <th>Phản hồi của Owner</th>
+                <th style={{ textAlign: 'right' }}>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loadingReports ? (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: 'center', color: '#64748B', padding: 20 }}>
+                    Đang tải danh sách báo cáo dòng tiền...
+                  </td>
+                </tr>
+              ) : submittedReports.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: 'center', color: '#64748B', padding: 20 }}>
+                    Chưa có báo cáo dòng tiền kỳ nào được gửi lên Chủ cửa hàng.
+                  </td>
+                </tr>
+              ) : (
+                submittedReports.map((rep) => (
+                  <tr key={rep._id}>
+                    <td style={{ fontFamily: 'monospace', fontWeight: 700 }}>{rep.code}</td>
+                    <td>
+                      <div style={{ fontWeight: 600 }}>{rep.title}</div>
+                      <small style={{ color: '#64748B' }}>{rep.content?.periodLabel || '—'}</small>
+                    </td>
+                    <td style={{ fontSize: 12.5, maxWidth: 280 }}>{rep.summary}</td>
+                    <td>
+                      <span
+                        className={`acc-pill ${
+                          rep.status === 'REVIEWED' ? 'in' : rep.status === 'SUBMITTED' ? 'out' : ''
+                        }`}
+                        style={
+                          rep.status === 'DRAFT'
+                            ? { background: '#F1F5F9', color: '#475569' }
+                            : rep.status === 'SUBMITTED'
+                            ? { background: '#FEF3C7', color: '#B45309' }
+                            : undefined
+                        }
+                      >
+                        {rep.status === 'REVIEWED'
+                          ? 'Owner đã xem'
+                          : rep.status === 'SUBMITTED'
+                          ? 'Đã gửi Owner'
+                          : 'Bản nháp'}
+                      </span>
+                    </td>
+                    <td style={{ fontSize: 12.5, color: '#334155', maxWidth: 260 }}>
+                      {rep.status === 'REVIEWED'
+                        ? rep.ownerComment || 'Chủ cửa hàng đã xác nhận xem (không kèm ghi chú).'
+                        : '—'}
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      {rep.status === 'DRAFT' ? (
+                        <button
+                          type="button"
+                          className="acc-dash-action-btn primary"
+                          style={{ padding: '4px 10px', fontSize: 12 }}
+                          onClick={() => handleSubmitDraftReport(rep._id)}
+                          disabled={submittingReport}
+                        >
+                          <Send size={12} /> Gửi Owner
+                        </button>
+                      ) : (
+                        <span style={{ fontSize: 12, color: '#64748B' }}>
+                          {rep.submittedAt ? new Date(rep.submittedAt).toLocaleDateString('vi-VN') : '—'}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* MODAL CHỐT & GỬI BÁO CÁO DÒNG TIỀN CHO OWNER */}
+      {reportModalOpen && (
+        <div className="wms-modal-backdrop" role="dialog" aria-modal="true" onClick={() => setReportModalOpen(false)}>
+          <div className="wms-modal-dialog" style={{ maxWidth: 560, width: '94%' }} onClick={(e) => e.stopPropagation()}>
+            <div className="wms-modal-header">
+              <h3 className="wms-modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Send size={18} color="var(--wms-accent, #8A6A46)" />
+                <span>Chốt & Gửi Báo cáo Dòng tiền cho Owner</span>
+              </h3>
+              <button type="button" className="wms-btn wms-btn-default wms-btn-sm" onClick={() => setReportModalOpen(false)}>
+                <X size={15} />
+              </button>
+            </div>
+            <div className="wms-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div
+                style={{
+                  background: 'var(--wms-bg-subtle, #F3EDE4)',
+                  border: '1px solid var(--wms-border, #C8B9A6)',
+                  borderRadius: 8,
+                  padding: '12px 14px',
+                  fontSize: 13,
+                }}
+              >
+                <div style={{ fontWeight: 700, marginBottom: 6 }}>
+                  Kỳ báo cáo: {currentLabel}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                  <div>
+                    <div style={{ fontSize: 11, color: '#64748B' }}>Thực Thu</div>
+                    <strong style={{ color: '#1E6B47' }}>+{formatVnd(kpis.cashIn?.current)}</strong>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, color: '#64748B' }}>Thực Chi</div>
+                    <strong style={{ color: '#A62626' }}>-{formatVnd(kpis.cashOut?.current)}</strong>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, color: '#64748B' }}>Dòng tiền thuần</div>
+                    <strong>{formatVnd(kpis.netCashFlow?.current)}</strong>
+                  </div>
+                </div>
+              </div>
+
+              {reportFormError && (
+                <div style={{ color: '#B91C1C', background: '#FEF2F2', border: '1px solid #FECACA', padding: '8px 12px', borderRadius: 6, fontSize: 12.5 }}>
+                  {reportFormError}
+                </div>
+              )}
+
+              <div className="wms-field">
+                <label htmlFor="cfr-title" className="wms-label">
+                  Tiêu đề báo cáo <span className="wms-required">*</span>
+                </label>
+                <input
+                  id="cfr-title"
+                  type="text"
+                  className="wms-input"
+                  value={reportForm.title}
+                  onChange={(e) => setReportForm((p) => ({ ...p, title: e.target.value }))}
+                  maxLength={200}
+                  placeholder="VD: Báo cáo Dòng tiền Thu Chi Tháng 11/2026"
+                />
+              </div>
+
+              <div className="wms-field">
+                <label htmlFor="cfr-summary" className="wms-label">Tóm tắt ngắn (tùy chọn)</label>
+                <input
+                  id="cfr-summary"
+                  type="text"
+                  className="wms-input"
+                  value={reportForm.summary}
+                  onChange={(e) => setReportForm((p) => ({ ...p, summary: e.target.value }))}
+                  maxLength={1000}
+                  placeholder="Để trống để hệ thống tự điền tóm tắt Thu / Chi / Thuần"
+                />
+              </div>
+
+              <div className="wms-field">
+                <label htmlFor="cfr-note" className="wms-label">Nhận xét & Đề xuất dòng tiền gửi Owner</label>
+                <textarea
+                  id="cfr-note"
+                  className="wms-textarea"
+                  rows={4}
+                  value={reportForm.accountantNote}
+                  onChange={(e) => setReportForm((p) => ({ ...p, accountantNote: e.target.value }))}
+                  maxLength={2000}
+                  placeholder="VD: Cần dự trù 80 triệu trả đợt 2 hợp đồng vải tuần tới; COD GHN kỳ này đã đối soát khớp 100%..."
+                />
+              </div>
+            </div>
+            <div className="wms-modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button
+                type="button"
+                className="wms-btn wms-btn-default"
+                onClick={() => handleSaveCashFlowReport('DRAFT')}
+                disabled={submittingReport}
+              >
+                Lưu bản nháp
+              </button>
+              <button
+                type="button"
+                className="wms-btn wms-btn-primary"
+                onClick={() => handleSaveCashFlowReport('SUBMITTED')}
+                disabled={submittingReport}
+              >
+                <Send size={14} />
+                <span>{submittingReport ? 'Đang gửi...' : 'Chốt & Gửi ngay cho Owner'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

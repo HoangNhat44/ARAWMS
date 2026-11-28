@@ -491,7 +491,7 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
                   <label>Thực nhận ({unitName[material.unit]})<input style={field} type="number" min="0" disabled={locked}
                     step={isFractionalMaterialUnit(material.unit) ? '.001' : '1'} value={line.actualQty}
                     onChange={(event) => changeLine(index, { actualQty: event.target.value })} /></label>}
-              {!requestMode && (fabric ? <div><span>Không đạt</span><strong>{qty(line.rejectedQty)} m</strong></div> :
+              {!requestMode && (fabric ? <div><span>Không đạt</span><strong>{qty(line.rejectedQty)} mét</strong></div> :
                   <label>Không đạt<input style={field} type="number" min="0" disabled={locked}
                     step={isFractionalMaterialUnit(material.unit) ? '.001' : '1'} value={line.rejectedQty}
                     onChange={(event) => changeLine(index, { rejectedQty: event.target.value })} /></label>)}
@@ -499,8 +499,8 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
               </div>
               {fabric ? <><p className="material-reference-detail-heading">Chi tiết cây vải</p>
                 {line.rolls.map((roll, rollIndex) => <div key={roll.clientLineId} style={grid}>
-                  {requestMode && <small>Cây {roll.supplierRollCode || roll.lotCode || rollIndex + 1} · {roll.lengthMeters} m</small>}
-                  <label>Cây {rollIndex + 1} · chiều dài (m)<input style={field} type="number" min="0" step=".001" disabled={locked || requestMode}
+                  {requestMode && <small>Cây {roll.supplierRollCode || roll.lotCode || rollIndex + 1} · {roll.lengthMeters} mét</small>}
+                  <label>Cây {rollIndex + 1} · chiều dài (mét)<input style={field} type="number" min="0" step=".001" disabled={locked || requestMode}
                     value={roll.lengthMeters ?? ''} onChange={(event) => changeRoll(index, rollIndex, { lengthMeters: event.target.value })} /></label>
                   {!requestMode && <label>Kết quả<select style={field} value={roll.quality || ''} disabled={locked} onChange={(event) =>
                     changeRoll(index, rollIndex, { quality: event.target.value, locationId: '' })}>

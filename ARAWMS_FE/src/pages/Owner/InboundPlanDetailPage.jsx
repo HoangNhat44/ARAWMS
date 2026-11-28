@@ -22,7 +22,7 @@ function PlanItems({ items }) {
                 <span style={{ fontSize: '11px', color: '#0369a1', fontWeight: 600 }}>{rolls.length} cuộn:</span>
                 {rolls.map((r, rIdx) => (
                   <span key={rIdx} style={{ fontSize: '10px', background: '#e0f2fe', color: '#0369a1', padding: '1px 5px', borderRadius: '3px' }}>
-                    {r.rollCode || `C-${rIdx + 1}`}: {r.lengthMeters}m {r.note ? `(${r.note})` : ''}
+                    {r.rollCode || `C-${rIdx + 1}`}: {r.lengthMeters} mét {r.note ? `(${r.note})` : ''}
                   </span>
                 ))}
               </div>

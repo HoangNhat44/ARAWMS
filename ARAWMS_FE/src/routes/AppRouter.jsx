@@ -57,6 +57,7 @@ const OwnerRecordDetailPage = lazy(() => import('../pages/Owner/OwnerRecordDetai
 const StockAdjustmentDetailPage = lazy(() => import('../pages/Owner/StockAdjustmentDetailPage'));
 const OwnerDeviationDetailPage = lazy(() => import('../pages/Owner/OwnerDeviationDetailPage'));
 const OwnerPlanDeviationsPage = lazy(() => import('../pages/Owner/OwnerPlanDeviationsPage'));
+const OwnerCashFlowReportPage = lazy(() => import('../pages/Owner/OwnerCashFlowReportPage'));
 
 const SessionError = ({ message, retry }) => (
   <div className="ara-account-page" style={{ padding: '2rem', textAlign: 'center' }}>
@@ -170,7 +171,8 @@ export default function AppRouter() {
           <Route path="payables" element={<OperationsPage key="payables" mode="payables" />} />
           <Route path="material-stocktakes" element={<Navigate to="/owner/stock-adjustments?warehouseType=RAW_MATERIAL" replace />} />
           <Route path="finished-stocktakes" element={<Navigate to="/owner/stock-adjustments?warehouseType=FINISHED_GOODS" replace />} />
-          <Route path="cash-flow" element={<Navigate to="/owner/dashboard" replace />} />
+          <Route path="cash-flow" element={<Navigate to="/owner/cash-flow-report" replace />} />
+          <Route path="cash-flow-report" element={<OwnerCashFlowReportPage />} />
           <Route path="employees" element={<EmployeesPage />} />
           <Route path="employees/new" element={<EmployeeCreatePage />} />
           <Route path="employees/:employeeId/permissions" element={<Navigate to="/owner/employees" replace />} />

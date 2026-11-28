@@ -102,6 +102,7 @@ export const PRODUCT_TERM_VI_MAP = [
 export const UNIT_VI_MAP = {
   METER: 'Mét',
   METERS: 'Mét',
+  MET: 'Mét',
   M: 'Mét',
   KG: 'Kg',
   KILOGRAM: 'Kg',

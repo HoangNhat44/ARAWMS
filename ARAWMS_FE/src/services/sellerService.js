@@ -63,8 +63,7 @@ export const sellerService = {
   createReturnRequest: (data) => api.post('/returns/rma', data),
   createExchangeOrder: (rmaId, data) => api.post(`/returns/rma/${rmaId}/create-exchange-order`, data),
 
-  // === HOÀN TIỀN: Seller gửi yêu cầu -> Kế toán duyệt -> lập phiếu chi (GBR-14) ===
-  submitRefundRequest: (rmaId, data) => api.post(`/returns/rma/${rmaId}/refund-request`, data),
+  // === HOÀN TIỀN: Kế toán duyệt & lập phiếu chi (GBR-14) ===
   getRefundRequests: (params) => api.get('/returns/rma/refund-requests', { params }),
   approveRefundRequest: (rmaId, data) => api.post(`/returns/rma/${rmaId}/refund-approve`, data),
   rejectRefundRequest: (rmaId, data) => api.post(`/returns/rma/${rmaId}/refund-reject`, data),

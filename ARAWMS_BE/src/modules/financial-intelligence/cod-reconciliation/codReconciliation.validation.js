@@ -26,18 +26,11 @@ export const validateSyncCodRequest = (req, res, next) => {
 export const validateResolveDisputeRequest = (req, res, next) => {
   const { redFlagStatus, investigationNote, resolvedFaultParty } = req.body;
 
-  const validStatuses = ['NONE', 'PENDING_INVESTIGATION', 'ESCALATED_TO_DISPUTE', 'CARRIER_FEEDBACK_RECEIVED', 'RESOLVED_ADJUSTED'];
+  const validStatuses = ['NONE', 'PENDING_INVESTIGATION', 'RESOLVED_ADJUSTED'];
   if (redFlagStatus && !validStatuses.includes(redFlagStatus)) {
     return res.status(400).json({
       success: false,
-      message: `Trạng thái xử lý tranh chấp không hợp lệ. Cho phép: ${validStatuses.join(', ')}`,
-    });
-  }
-
-  if (redFlagStatus === 'ESCALATED_TO_DISPUTE' && (!investigationNote || !investigationNote.trim())) {
-    return res.status(400).json({
-      success: false,
-      message: 'Vui lòng nhập lý do/nội dung khiếu nại hãng vận chuyển (investigationNote).',
+      message: `Trạng thái xử lý sai lệch không hợp lệ. Cho phép: ${validStatuses.join(', ')}`,
     });
   }
 
@@ -57,17 +50,6 @@ export const validateResolveDisputeRequest = (req, res, next) => {
     }
   }
 
-  next();
-};
-
-export const validateSimulateFeedbackRequest = (req, res, next) => {
-  const { scenario } = req.body;
-  if (scenario && !['CARRIER_FAULT', 'SHOP_FAULT', 'CUSTOM'].includes(scenario)) {
-    return res.status(400).json({
-      success: false,
-      message: 'Kịch bản phản hồi mô phỏng không hợp lệ. Cho phép: CARRIER_FAULT, SHOP_FAULT, CUSTOM.',
-    });
-  }
   next();
 };
 

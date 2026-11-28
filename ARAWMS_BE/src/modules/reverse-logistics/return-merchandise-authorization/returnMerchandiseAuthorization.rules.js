@@ -138,25 +138,30 @@ export const classifyReturnFaultByBR = (reasonDescription = '', faultType = '') 
 export const calculateRefundFinancialsByBR = ({
   returnedMerchandiseValue = 0,
   isStoreFault = false,
+  apply10PercentSurcharge,
   shippingFeeDeduction = 0,
 }) => {
   const productValue = Math.max(0, Number(returnedMerchandiseValue) || 0);
+  const shipDeduction = Math.max(0, Number(shippingFeeDeduction) || 0);
 
-  if (isStoreFault) {
-    // [GBR-12] Store-Fault Return Waiver: Refund Amount = 100% Product Value
+  // Nếu Seller/client truyền tường minh cờ apply10PercentSurcharge (true/false), tôn trọng lựa chọn đó
+  const shouldApplySurcharge =
+    typeof apply10PercentSurcharge === 'boolean' ? apply10PercentSurcharge : !isStoreFault;
+
+  if (!shouldApplySurcharge) {
+    // Không áp dụng phụ phí hoàn trả: hoàn 100% giá trị sản phẩm (trừ phí ship nếu có)
     return {
       returnedMerchandiseValue: productValue,
       apply10PercentSurcharge: false,
       surcharge10PercentAmount: 0,
-      shippingFeeDeduction: 0,
-      finalNetRefundOrCollect: productValue,
+      shippingFeeDeduction: isStoreFault ? 0 : shipDeduction,
+      finalNetRefundOrCollect: Math.max(0, productValue - (isStoreFault ? 0 : shipDeduction)),
       appliedRule: 'GBR-12',
     };
   }
 
   // [GBR-11] Customer-Fault Return Surcharge: Refund Amount = Product Value * 90% - Shipping Fee (if any)
   const surcharge = Math.round((productValue * RMA_BUSINESS_RULES.CUSTOMER_FAULT_SURCHARGE_PERCENT) / 100);
-  const shipDeduction = Math.max(0, Number(shippingFeeDeduction) || 0);
   const netRefund = Math.max(0, productValue - surcharge - shipDeduction);
 
   return {

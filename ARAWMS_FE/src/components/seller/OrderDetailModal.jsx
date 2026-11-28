@@ -15,6 +15,7 @@
 import React, { useState, useEffect } from 'react';
 import { Modal, Badge, Row, Col, Card, Alert, Button, ListGroup, Spinner, Stack, Form, ButtonGroup } from 'react-bootstrap';
 import { sellerService } from '../../services/sellerService';
+import { getGhnStatusLabel } from '../../utils/ghnStatusLabel';
 import { useToast } from '../../context/ToastContext';
 import { Icon, formatVnd, ORDER_STATUS_VARIANT, ORDER_STATUS_CLASS } from './SellerUi';
 
@@ -341,7 +342,7 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
         setGhnStatusName(updated.warehouseFulfillment?.ghnStatusName || '');
         if (onStatusUpdated) onStatusUpdated(updated);
         showSuccess(
-          `Đã đồng bộ từ GHN! Mã vận đơn: ${updated.warehouseFulfillment?.waybillCode || 'GHN'} — Trạng thái: ${updated.warehouseFulfillment?.ghnStatusName || updated.status}`,
+          `Đã đồng bộ từ GHN! Mã vận đơn: ${updated.warehouseFulfillment?.waybillCode || 'GHN'} — Trạng thái: ${getGhnStatusLabel(updated.warehouseFulfillment?.ghnStatus, updated.warehouseFulfillment?.ghnStatusName) || updated.status}`,
           'Đồng bộ GHN Realtime'
         );
       }
@@ -805,7 +806,7 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
                   <div>
                     <span className="text-secondary me-1">Trạng thái GHN:</span>
                     <Badge bg="info" text="dark" className="font-monospace">
-                      {ghnStatusName || ghnStatus || 'Chờ lấy hàng'}
+                      {getGhnStatusLabel(ghnStatus, ghnStatusName) || 'Chờ lấy hàng'}
                     </Badge>
                   </div>
                 </div>

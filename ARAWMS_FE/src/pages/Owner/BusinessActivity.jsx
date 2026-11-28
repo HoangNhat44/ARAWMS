@@ -5,6 +5,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { getGhnStatusLabel } from '../../utils/ghnStatusLabel';
 import {
   Package,
   Truck,
@@ -195,7 +196,7 @@ function BomOrderAnalytics({ bom = {}, threshold }) {
                 <td>{datetime(row.shippedAt)}</td>
                 <td>
                   <span style={{ fontSize: '12px', padding: '2px 8px', borderRadius: '4px', background: '#FEE2E2', color: '#991B1B' }}>
-                    {row.ghnStatus || 'Đang hoàn'}
+                    {getGhnStatusLabel(row.ghnStatus) || 'Đang hoàn'}
                   </span>
                 </td>
                 <td>

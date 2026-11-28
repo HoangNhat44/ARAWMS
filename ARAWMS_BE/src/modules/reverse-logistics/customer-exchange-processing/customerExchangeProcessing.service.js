@@ -98,10 +98,20 @@ export const createExchangeOrder = async (rmaId, exchangeData, user, req) => {
   }
 
   const shippingFee = Number(exchangeData.shippingFee) || 0;
+  const surchargeAmount = Math.max(
+    0,
+    Math.round(
+      Number(
+        exchangeData.surchargeAmount !== undefined
+          ? exchangeData.surchargeAmount
+          : rma.financialAccounting?.surcharge10PercentAmount || 0
+      ) || 0
+    )
+  );
   const totalOrderAmount = itemsSubtotal + shippingFee;
 
   const returnedValue = rma.financialAccounting?.returnedMerchandiseValue || 0;
-  const varianceAmount = totalOrderAmount - returnedValue;
+  const varianceAmount = totalOrderAmount - returnedValue + surchargeAmount;
 
   const originalOrder = await SalesOrder.findById(rma.originalOrderId);
   const originalWaybill = originalOrder?.warehouseFulfillment?.waybillCode || 'Không có';

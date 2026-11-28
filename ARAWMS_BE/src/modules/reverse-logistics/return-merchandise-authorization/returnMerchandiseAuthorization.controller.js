@@ -46,19 +46,6 @@ export const getRmaById = async (req, res) => {
 };
 
 /**
- * [GBR-14] Seller gửi yêu cầu hoàn tiền cho Kế toán
- * POST /api/returns/rma/:id/refund-request
- */
-export const submitRefundRequest = async (req, res) => {
-  try {
-    const rma = await returnMerchandiseAuthorizationService.submitRefundRequest(req.params.id, req.body, req.user, req);
-    return successResponse(res, rma, 'Đã gửi yêu cầu hoàn tiền cho Kế toán duyệt');
-  } catch (error) {
-    return errorResponse(res, error.message, 400);
-  }
-};
-
-/**
  * Kế toán xem danh sách yêu cầu hoàn tiền
  * GET /api/returns/rma/refund-requests
  */
@@ -101,7 +88,6 @@ export default {
   createReturnRequest,
   getRmaList,
   getRmaById,
-  submitRefundRequest,
   getRefundRequests,
   approveRefundRequest,
   rejectRefundRequest,

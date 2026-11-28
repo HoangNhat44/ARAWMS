@@ -282,9 +282,6 @@ const ContractDeviationPage = () => {
       <section className="wms-page-header">
         <div>
           <h1 className="wms-page-title">Xử lý Sai lệch Hợp đồng Mua sắm</h1>
-          <p className="wms-page-subtitle">
-            Tiếp nhận cảnh báo từ Kỹ thuật viên may (Garment Technician) về các đợt giao nhận sai kế hoạch, thực hiện xử lý sai lệch và cập nhật trạng thái đã giải quyết.
-          </p>
         </div>
         <div className="wms-row-actions">
           <button

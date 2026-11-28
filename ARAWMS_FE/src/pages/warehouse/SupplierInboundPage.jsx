@@ -13,6 +13,7 @@ import {
 import { useAuth } from '../../hooks/useAuth';
 import { materialInboundService as api } from '../../services/materialInboundService';
 import DirectMaterialReceiptModal from '../../components/warehouse/DirectMaterialReceiptModal';
+import { formatMaterialUnit } from '../../utils/materialUnits';
 import LegacyMaterialReceiptForm from '../../components/warehouse/LegacyMaterialReceiptForm';
 import RemnantReturnReview from '../../components/warehouse/RemnantReturnReview';
 import '../../styles/supplierInbound.css';
@@ -376,7 +377,7 @@ export default function SupplierInboundPage() {
                               {line.rawMaterialId?.materialName || 'Vật tư không còn'}
                             </strong>
                             <span style={{ color: '#574F46', marginLeft: '6px' }}>
-                              {amount(line.receivedQty)} / {amount(line.requestedQty)} {line.rawMaterialId?.unit || ''}
+                              {amount(line.receivedQty)} / {amount(line.requestedQty)} {formatMaterialUnit(line.rawMaterialId?.unit)}
                             </span>
                           </div>
                         ))}
@@ -538,7 +539,7 @@ export default function SupplierInboundPage() {
                             {line.rawMaterialId?.materialName || 'Vật tư không còn'}
                           </strong>
                           <span style={{ color: '#574F46', marginLeft: '6px' }}>
-                            {amount(line.acceptedQty)} {line.rawMaterialId?.unit || ''}
+                            {amount(line.acceptedQty)} {formatMaterialUnit(line.rawMaterialId?.unit)}
                           </span>
                         </div>
                       ))}

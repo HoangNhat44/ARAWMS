@@ -7,7 +7,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Alert, Avatar, Button, Dropdown, Grid, Result, Tooltip } from 'antd';
-import { BarChart3, ClipboardCheck, FileText, History, Layers, LogOut, Menu as MenuIcon, Package, Settings, Users, User as UserIcon, ChevronLeft, ChevronRight, AlertTriangle } from 'lucide-react';
+import { BarChart3, ClipboardCheck, FileText, History, Layers, LogOut, Menu as MenuIcon, Package, Settings, Users, User as UserIcon, ChevronLeft, ChevronRight, AlertTriangle, Wallet } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { ResourceState } from './OwnerUI';
 import OwnerHeaderTools from './OwnerHeaderTools';
@@ -17,7 +17,7 @@ import '../../styles/owner.css';
 // Một đường dẫn cho một màn hình; chức năng chi tiết giữ cùng mục điều hướng với danh sách cha.
 const groups = [
   // Nguyễn Ngọc Huy-HE171157, 2-11-2026: Phản hồi 1/6/8 - Các nghiệp vụ chính hiện đầy đủ, nhân sự/thu chi ở dưới.
-  { title: 'Điều hành kinh doanh', items: [['dashboard', 'Tổng quan', BarChart3], ['purchases', 'Nhập hàng và công nợ', Package], ['plan-deviations', 'Sai lệch kế hoạch', AlertTriangle], ['bi', 'Báo cáo bán hàng', Layers], ['products', 'Danh mục sản phẩm', Package]] },
+  { title: 'Điều hành kinh doanh', items: [['dashboard', 'Tổng quan', BarChart3], ['purchases', 'Nhập hàng và công nợ', Package], ['plan-deviations', 'Sai lệch kế hoạch', AlertTriangle], ['bi', 'Báo cáo bán hàng', Layers], ['cash-flow-report', 'Báo cáo dòng tiền', Wallet], ['products', 'Danh mục sản phẩm', Package]] },
   { title: 'Tồn kho và kiểm kê', items: [['material-valuation', 'Tồn kho nguyên liệu', Package], ['asset-valuation', 'Tồn kho thành phẩm', Layers], ['stock-adjustments', 'Báo cáo kiểm kê', ClipboardCheck]] },
   // Nguyễn Ngọc Huy-HE171157, 2-11-2026: Phản hồi bổ sung - Quản lý và nhân sự là nhóm cuối cùng.
   { title: 'Công nợ và cài đặt', items: [['payables', 'Lập phiếu chi trả nợ', FileText], ['settings/integrations', 'Kết nối dịch vụ', Settings], ['settings/fabric', 'Thu hồi vải dư', Settings], ['settings/inventory', 'Mức tồn tối thiểu', Settings], ['settings/returns', 'Chính sách đổi trả', Settings]] },

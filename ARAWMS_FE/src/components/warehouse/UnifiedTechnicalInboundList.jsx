@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
+import { formatMaterialUnit } from '../../utils/materialUnits';
 
 const pageSize = 20;
 const materialStatus = {
@@ -64,7 +65,7 @@ export default function UnifiedTechnicalInboundList({ finishedRequests, material
           <div key={line.skuId}>{line.skuCode}: {quantity(line.expectedQty)} đạt KCS</div>) :
           request.requestLines?.map((line, index) => <div key={line.clientLineId || index}>
             {line.rawMaterialId?.materialCode || line.rawMaterialId?.materialName || 'Vật tư không còn trong danh mục'}:
-            {' '}{quantity(line.receivedQty)} / {quantity(line.acceptedQty ?? line.requestedQty)} {line.rawMaterialId?.unit || ''}
+            {' '}{quantity(line.receivedQty)} / {quantity(line.acceptedQty ?? line.requestedQty)} {formatMaterialUnit(line.rawMaterialId?.unit)}
           </div>)}</td>
         <td>{request.date ? new Date(request.date).toLocaleString('vi-VN') : '—'}</td>
         <td>{request.warehouse === 'FINISHED_GOODS'

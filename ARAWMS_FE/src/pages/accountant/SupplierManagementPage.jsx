@@ -25,8 +25,6 @@ const INITIAL_SUPPLIER_FORM = {
   email: '',
   address: '',
   supplyCategory: 'BOTH',
-  paymentTermDays: 30,
-  leadTimeDays: 7,
   bankName: '',
   accountNo: '',
   accountHolder: '',
@@ -158,8 +156,6 @@ const SupplierManagementPage = () => {
       email: supplier.email || '',
       address: supplier.address || '',
       supplyCategory: supplier.supplyCategory || 'BOTH',
-      paymentTermDays: supplier.paymentTermDays ?? 30,
-      leadTimeDays: supplier.leadTimeDays ?? 7,
       bankName: supplier.bankInfo?.bankName || '',
       accountNo: supplier.bankInfo?.accountNo || '',
       accountHolder: supplier.bankInfo?.accountHolder || '',
@@ -187,7 +183,8 @@ const SupplierManagementPage = () => {
   // [UC-036, UC-037] Add / Update Suppliers - Lưu thêm mới hoặc cập nhật thông tin nhà cung ứng
   const handleSubmitSupplier = async (e) => {
     e.preventDefault();
-    const { isValid, errors } = validateSupplierForm(formData);
+    const editingId = editingSupplier?._id || editingSupplier?.id || null;
+    const { isValid, errors } = validateSupplierForm(formData, suppliers, editingId);
     if (!isValid) {
       setFormErrors(errors);
       setFeedback({
@@ -210,8 +207,6 @@ const SupplierManagementPage = () => {
         email: formData.email.trim(),
         address: formData.address.trim(),
         supplyCategory: formData.supplyCategory,
-        paymentTermDays: Number(formData.paymentTermDays || 30),
-        leadTimeDays: Number(formData.leadTimeDays || 7),
         bankInfo: {
           bankName: formData.bankName.trim(),
           accountNo: formData.accountNo.trim(),
@@ -254,9 +249,6 @@ const SupplierManagementPage = () => {
           <h1 className="wms-page-title">
             Quản lý Nhà cung ứng Nguyên phụ liệu
           </h1>
-          <p className="wms-page-subtitle">
-            Quản lý hồ sơ pháp lý, điều khoản công nợ, tài khoản ngân hàng thụ hưởng và năng lực cung ứng vải/phụ liệu may mặc.
-          </p>
         </div>
         <div className="wms-row-actions">
           <button
@@ -451,10 +443,6 @@ const SupplierManagementPage = () => {
                         <span className="wms-status-badge wms-status-reserved">
                           {SUPPLY_CATEGORY_LABELS[sup.supplyCategory || 'BOTH']}
                         </span>
-                      </div>
-                      <div className="wms-helper-text">
-                        Công nợ: {sup.paymentTermDays ?? 30} ngày | Giao hàng:{' '}
-                        {sup.leadTimeDays ?? 7} ngày
                       </div>
                     </td>
                     <td>
@@ -750,7 +738,7 @@ const SupplierManagementPage = () => {
                   </div>
 
                   <div className="wms-form-grid-3">
-                    <div className="wms-field">
+                    <div className={`wms-field ${formErrors.bankName ? 'has-error' : ''}`}>
                       <label htmlFor="f-bank-name" className="wms-label">
                         Ngân hàng thụ hưởng
                       </label>
@@ -762,6 +750,11 @@ const SupplierManagementPage = () => {
                         value={formData.bankName}
                         onChange={(e) => handleFormChange('bankName', e.target.value)}
                       />
+                      {formErrors.bankName && (
+                        <span className="wms-field-error-text">
+                          <AlertCircle size={12} /> {formErrors.bankName}
+                        </span>
+                      )}
                     </div>
 
                     <div className={`wms-field ${formErrors.accountNo ? 'has-error' : ''}`}>
@@ -783,7 +776,7 @@ const SupplierManagementPage = () => {
                       )}
                     </div>
 
-                    <div className="wms-field">
+                    <div className={`wms-field ${formErrors.accountHolder ? 'has-error' : ''}`}>
                       <label htmlFor="f-bank-holder" className="wms-label">
                         Tên chủ tài khoản thụ hưởng
                       </label>
@@ -797,48 +790,9 @@ const SupplierManagementPage = () => {
                           handleFormChange('accountHolder', e.target.value)
                         }
                       />
-                    </div>
-
-                    <div className={`wms-field ${formErrors.paymentTermDays ? 'has-error' : ''}`}>
-                      <label htmlFor="f-pay-days" className="wms-label">
-                        Kỳ hạn công nợ mặc định (Ngày)
-                      </label>
-                      <input
-                        id="f-pay-days"
-                        type="number"
-                        min="0"
-                        max="365"
-                        className="wms-input"
-                        value={formData.paymentTermDays}
-                        onChange={(e) =>
-                          handleFormChange('paymentTermDays', e.target.value)
-                        }
-                      />
-                      {formErrors.paymentTermDays && (
+                      {formErrors.accountHolder && (
                         <span className="wms-field-error-text">
-                          <AlertCircle size={12} /> {formErrors.paymentTermDays}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className={`wms-field ${formErrors.leadTimeDays ? 'has-error' : ''}`}>
-                      <label htmlFor="f-lead-days" className="wms-label">
-                        Thời gian giao hàng tiêu chuẩn (Ngày)
-                      </label>
-                      <input
-                        id="f-lead-days"
-                        type="number"
-                        min="1"
-                        max="180"
-                        className="wms-input"
-                        value={formData.leadTimeDays}
-                        onChange={(e) =>
-                          handleFormChange('leadTimeDays', e.target.value)
-                        }
-                      />
-                      {formErrors.leadTimeDays && (
-                        <span className="wms-field-error-text">
-                          <AlertCircle size={12} /> {formErrors.leadTimeDays}
+                          <AlertCircle size={12} /> {formErrors.accountHolder}
                         </span>
                       )}
                     </div>

@@ -46,8 +46,6 @@ export const validateCreateSupplier = (req, res, next) => {
     phone,
     email,
     supplyCategory,
-    paymentTermDays,
-    leadTimeDays,
     bankInfo,
   } = req.body || {};
 
@@ -99,27 +97,35 @@ export const validateCreateSupplier = (req, res, next) => {
     errors.push('Nhóm nguyên phụ liệu cung ứng phải là FABRIC (Vải), AUXILIARY (Phụ liệu) hoặc BOTH.');
   }
 
-  // 7. Kỳ hạn nợ & Lead time
-  if (paymentTermDays !== undefined && paymentTermDays !== null && paymentTermDays !== '') {
-    const term = Number(paymentTermDays);
-    if (!Number.isInteger(term) || term < 0 || term > 365) {
-      errors.push('Kỳ hạn công nợ mặc định phải là số nguyên từ 0 đến 365 ngày.');
-    }
-  }
+  // 7. Tài khoản ngân hàng (đồng bộ: nếu khai báo 1 trường thì cần đủ Tên NH, STK, Chủ TK)
+  const bankName = bankInfo?.bankName ? String(bankInfo.bankName).trim() : '';
+  const accNo = bankInfo?.accountNo ? String(bankInfo.accountNo).replace(/\s+/g, '') : '';
+  const accHolder = bankInfo?.accountHolder ? String(bankInfo.accountHolder).trim() : '';
+  const hasAnyBankField = Boolean(bankName || accNo || accHolder);
 
-  if (leadTimeDays !== undefined && leadTimeDays !== null && leadTimeDays !== '') {
-    const lead = Number(leadTimeDays);
-    if (!Number.isInteger(lead) || lead < 1 || lead > 180) {
-      errors.push('Thời gian giao hàng tiêu chuẩn (lead time) phải từ 1 đến 180 ngày.');
+  if (hasAnyBankField) {
+    if (!bankName) {
+      errors.push('Vui lòng nhập Tên ngân hàng thụ hưởng khi đã khai báo thông tin tài khoản.');
     }
-  }
-
-  // 8. Tài khoản ngân hàng
-  if (bankInfo?.accountNo && String(bankInfo.accountNo).trim()) {
-    const accNo = String(bankInfo.accountNo).trim();
-    if (accNo.length < 6 || accNo.length > 30 || !/^[A-Za-z0-9-]+$/.test(accNo)) {
+    if (!accNo) {
+      errors.push('Vui lòng nhập Số tài khoản ngân hàng thụ hưởng.');
+    } else if (accNo.length < 6 || accNo.length > 30 || !/^[A-Za-z0-9-]+$/.test(accNo)) {
       errors.push('Số tài khoản ngân hàng phải từ 6 đến 30 ký tự số/chữ hợp lệ.');
     }
+    if (!accHolder) {
+      errors.push('Vui lòng nhập Tên chủ tài khoản thụ hưởng.');
+    }
+  }
+
+  // 9. Độ dài các trường văn bản bổ sung
+  if (req.body?.representativeName && String(req.body.representativeName).trim().length > 120) {
+    errors.push('Tên người đại diện pháp luật không được vượt quá 120 ký tự.');
+  }
+  if (req.body?.address && String(req.body.address).trim().length > 300) {
+    errors.push('Địa chỉ trụ sở không được vượt quá 300 ký tự.');
+  }
+  if (req.body?.notes && String(req.body.notes).trim().length > 1000) {
+    errors.push('Ghi chú nhà cung ứng không được vượt quá 1.000 ký tự.');
   }
 
   if (errors.length > 0) {
@@ -175,8 +181,10 @@ export const validateDraftContract = (req, res, next) => {
   }
 
   // 2. Tiêu đề hợp đồng
-  if (contractTitle && String(contractTitle).trim().length < 5) {
-    errors.push('Tiêu đề hợp đồng phải có ít nhất 5 ký tự.');
+  if (!contractTitle || !String(contractTitle).trim()) {
+    errors.push('Tiêu đề hợp đồng là bắt buộc.');
+  } else if (String(contractTitle).trim().length < 5 || String(contractTitle).trim().length > 250) {
+    errors.push('Tiêu đề hợp đồng phải từ 5 đến 250 ký tự.');
   }
 
   // 3. Loại hợp đồng
@@ -207,19 +215,40 @@ export const validateDraftContract = (req, res, next) => {
       errors.push('Ngày hết hạn hiệu lực hợp đồng (effectiveTo) không được trước ngày bắt đầu (effectiveFrom).');
     }
   }
+  if (signingDate && effectiveTo && isValidDate(signingDate) && isValidDate(effectiveTo)) {
+    if (new Date(signingDate).getTime() > new Date(effectiveTo).getTime()) {
+      errors.push('Ngày ký hợp đồng (signingDate) không được sau ngày hết hạn hiệu lực (effectiveTo).');
+    }
+  }
 
   // 6. Danh mục nguyên phụ liệu
   if (!Array.isArray(contractedMaterials) || contractedMaterials.length === 0) {
     errors.push('Hợp đồng phải có ít nhất 1 dòng nguyên phụ liệu cam kết cung ứng.');
   } else {
+    const seenSpecKeys = new Map();
+
     contractedMaterials.forEach((item, index) => {
       const lineNo = index + 1;
-      const isNew = item.isNewMaterial || item.rawMaterialId === '__NEW__' || item.rawMaterialId === '__CREATE_NEW__';
-      if (!isNew && (!item.rawMaterialId || !isValidObjectId(item.rawMaterialId))) {
-        errors.push(`Dòng ${lineNo}: Chưa chọn mã nguyên vật liệu hợp lệ.`);
-      } else if (isNew) {
-        if (!item.materialNameSnapshot && !item.materialName) {
-          errors.push(`Dòng ${lineNo}: Tên nguyên phụ liệu mới không được để trống.`);
+      if (!item.rawMaterialId || !isValidObjectId(item.rawMaterialId)) {
+        errors.push(`Dòng ${lineNo}: Chưa chọn mã nguyên vật liệu hợp lệ từ danh mục.`);
+      }
+
+      // Kiểm tra trùng lặp dòng nguyên phụ liệu cùng quy cách trong cùng 1 hợp đồng
+      const matIdentity = `ID:${resolveObjectIdString(item.rawMaterialId)}`;
+      const specSignature = [
+        matIdentity,
+        String(item.unitSnapshot || '').trim().toUpperCase(),
+        String(item.colorSpec || '').trim().toLowerCase(),
+        String(item.widthCm ?? ''),
+        String(item.gsm ?? ''),
+      ].join('|');
+      if (matIdentity !== 'ID:') {
+        if (seenSpecKeys.has(specSignature)) {
+          errors.push(
+            `Dòng ${lineNo}: Trùng nguyên phụ liệu và quy cách với Dòng ${seenSpecKeys.get(specSignature)}. Vui lòng gộp số lượng hoặc thay đổi quy cách khác biệt.`
+          );
+        } else {
+          seenSpecKeys.set(specSignature, lineNo);
         }
       }
 
@@ -233,18 +262,31 @@ export const validateDraftContract = (req, res, next) => {
       }
 
       if (Array.isArray(item.rollDetails) && item.rollDetails.length > 0) {
+        const seenRollCodes = new Set();
         item.rollDetails.forEach((r, rIdx) => {
           const rNo = rIdx + 1;
           const rMeters = Number(r.lengthMeters);
           if (!Number.isFinite(rMeters) || rMeters <= 0) {
             errors.push(`Dòng ${lineNo} - Cuộn #${rNo}: Chiều dài mét vải phải là số lớn hơn 0.`);
           }
+          const rQty = Number(r.rollQty ?? 1);
+          if (!Number.isInteger(rQty) || rQty < 1) {
+            errors.push(`Dòng ${lineNo} - Cuộn #${rNo}: Số lượng cây/cuộn phải là số nguyên từ 1 trở lên.`);
+          }
+          const rCode = String(r.rollCode || '').trim().toUpperCase();
+          if (rCode) {
+            if (seenRollCodes.has(rCode)) {
+              errors.push(`Dòng ${lineNo} - Cuộn #${rNo}: Mã cuộn "${rCode}" bị trùng lặp trong cùng dòng vải.`);
+            } else {
+              seenRollCodes.add(rCode);
+            }
+          }
         });
       }
 
       const price = Number(item.unitPrice);
-      if (!Number.isFinite(price) || price < 0) {
-        errors.push(`Dòng ${lineNo}: Đơn giá nguyên phụ liệu không được âm.`);
+      if (!Number.isFinite(price) || price <= 0) {
+        errors.push(`Dòng ${lineNo}: Đơn giá nguyên phụ liệu phải lớn hơn 0 VND.`);
       }
 
       if (item.vatRatePct !== undefined && item.vatRatePct !== null) {
@@ -254,17 +296,17 @@ export const validateDraftContract = (req, res, next) => {
         }
       }
 
-      if (item.widthCm !== undefined && item.widthCm !== null) {
+      if (item.widthCm !== undefined && item.widthCm !== null && item.widthCm !== '') {
         const w = Number(item.widthCm);
-        if (Number.isFinite(w) && (w <= 0 || w > 400)) {
-          errors.push(`Dòng ${lineNo}: Khổ vải hữu dụng phải từ 10 đến 400 cm.`);
+        if (!Number.isFinite(w) || (w !== 0 && (w < 10 || w > 400))) {
+          errors.push(`Dòng ${lineNo}: Khổ vải hữu dụng phải từ 10 đến 400 cm (hoặc 0 nếu là phụ liệu).`);
         }
       }
 
-      if (item.gsm !== undefined && item.gsm !== null) {
+      if (item.gsm !== undefined && item.gsm !== null && item.gsm !== '') {
         const g = Number(item.gsm);
-        if (Number.isFinite(g) && (g <= 0 || g > 1200)) {
-          errors.push(`Dòng ${lineNo}: Định lượng vải (GSM) phải từ 10 đến 1200 g/m².`);
+        if (!Number.isFinite(g) || (g !== 0 && (g < 10 || g > 1200))) {
+          errors.push(`Dòng ${lineNo}: Định lượng vải (GSM) phải từ 10 đến 1200 g/m² (hoặc 0 nếu là phụ liệu).`);
         }
       }
 
@@ -296,13 +338,6 @@ export const validateDraftContract = (req, res, next) => {
     const dep = Number(commercialTerms.depositPercent);
     if (!Number.isFinite(dep) || dep < 0 || dep > 100) {
       errors.push('Tỷ lệ tạm ứng đặt cọc phải từ 0% đến 100%.');
-    }
-  }
-
-  if (commercialTerms?.paymentCreditDays !== undefined && commercialTerms?.paymentCreditDays !== null) {
-    const days = Number(commercialTerms.paymentCreditDays);
-    if (!Number.isInteger(days) || days < 0 || days > 365) {
-      errors.push('Thời hạn công nợ thanh toán phải từ 0 đến 365 ngày.');
     }
   }
 
@@ -482,11 +517,25 @@ export const validateDraftContract = (req, res, next) => {
     const maxPen = Number(maxPenaltyPercent);
     if (!Number.isFinite(maxPen) || maxPen < 0 || maxPen > 50) {
       errors.push('Trần mức phạt tối đa phải từ 0% đến 50% giá trị hợp đồng.');
+    } else if (
+      latePenaltyPercentPerDay !== undefined &&
+      latePenaltyPercentPerDay !== null &&
+      Number.isFinite(Number(latePenaltyPercentPerDay)) &&
+      maxPen < Number(latePenaltyPercentPerDay)
+    ) {
+      errors.push('Trần mức phạt tối đa không được nhỏ hơn mức phạt chậm giao hàng mỗi ngày.');
     }
   }
 
   if (!breachPenaltyClause || !String(breachPenaltyClause).trim()) {
     errors.push('Điều khoản phạt vi phạm tiến độ và chất lượng nguyên phụ liệu là bắt buộc.');
+  }
+
+  if (req.body?.isNewVersion || req.body?.createVersion) {
+    const reason = String(req.body?.amendmentReason || '').trim();
+    if (!reason || reason.length < 5) {
+      errors.push('Lý do điều chỉnh / nội dung phụ lục phiên bản mới là bắt buộc (tối thiểu 5 ký tự).');
+    }
   }
 
   if (errors.length > 0) {

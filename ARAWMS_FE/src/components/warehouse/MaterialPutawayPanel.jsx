@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { warehousePutawayService as api } from '../../services/warehousePutawayService';
 import { useBarcodeCamera } from '../../hooks/useBarcodeCamera';
+import { formatMaterialUnit } from '../../utils/materialUnits';
 
 const taskKey = (item) => `${item.receiptId}:${item.objectBarcode}:${item.locationId}`;
 
@@ -96,7 +97,7 @@ export default function MaterialPutawayPanel() {
       setPendingRetry(null); setCode(''); stopCamera();
       setNotice(response.data.result.alreadyProcessed
         ? 'Mã này đã được xác nhận trước đó, không cộng tồn thêm.'
-        : `Đã xếp ${response.data.result.quantity} ${selected.unit} tại ${response.data.result.locationCode}.`);
+        : `Đã xếp ${response.data.result.quantity} ${formatMaterialUnit(selected.unit)} tại ${response.data.result.locationCode}.`);
       setSelected(null); setVerifiedLocation('');
       await load();
     } catch (err) {
@@ -212,7 +213,7 @@ export default function MaterialPutawayPanel() {
         <td><strong>{item.materialCode} · {item.materialName}</strong>
           <small>{item.kind === 'ROLL' ? 'Cây vải' : 'Lô'} · {item.objectBarcode}</small></td>
         <td>{item.receiptCode}</td><td><strong>{item.locationCode || 'Chọn kệ khi xếp'}</strong><small>{item.rackName}</small></td>
-        <td><span className="putaway-quantity">{item.remainingQuantity} {item.unit}</span></td>
+        <td><span className="putaway-quantity">{item.remainingQuantity} {formatMaterialUnit(item.unit)}</span></td>
         <td><button className="putaway-button putaway-button-primary" type="button"
           onClick={() => openTask(item)}>Quét xếp kệ</button></td>
       </tr>)}</tbody></table></div>
@@ -238,7 +239,7 @@ export default function MaterialPutawayPanel() {
           <span><strong>{item.materialCode} · {item.materialName}</strong>
             <small>{item.kind === 'ROLL' ? 'Cây vải' : 'Lô'} {item.lotOrRollCode} · Nhà cung cấp: {item.supplierName || 'Chưa xác định'}</small>
             <small>Màu: {item.color || '—'} · Khổ: {item.widthCm ? `${item.widthCm} cm` : '—'} · Ngày nhập: {formatDate(item.receivedAt)}</small>
-            <small>Chờ xếp: <b>{item.pendingQuantity} {item.pendingUnit}</b> · Kệ đích: <b>{item.targetLocations.join(', ') || 'Chọn khi xếp'}</b> · {item.quality === 'REJECTED' ? 'Hàng không đạt' : 'Hàng đạt'}</small>
+            <small>Chờ xếp: <b>{item.pendingQuantity} {formatMaterialUnit(item.pendingUnit)}</b> · Kệ đích: <b>{item.targetLocations.join(', ') || 'Chọn khi xếp'}</b> · {item.quality === 'REJECTED' ? 'Hàng không đạt' : 'Hàng đạt'}</small>
             <code>{item.barcode}</code></span>{item.imageUrl && <img src={item.imageUrl} alt="" />}</label>)}</div>
         <label className="putaway-copies">Số bản mỗi barcode<input type="number" min="1" max="10" step="1"
           value={printDialog.copies} onChange={(event) => setPrintDialog((current) => ({ ...current, copies: event.target.value }))} /></label>
@@ -256,7 +257,7 @@ export default function MaterialPutawayPanel() {
       <div className="putaway-modal-body"><div className="putaway-scan-overview">
         <div><small>BARCODE HÀNG</small><strong>{selected.objectBarcode}</strong></div>
         <div><small>KỆ ĐÍCH</small><strong>{selected.locationCode || 'Chọn kệ bên dưới'}</strong></div>
-        <div><small>SỐ LƯỢNG CHỜ</small><strong>{selected.remainingQuantity} {selected.unit}</strong></div>
+        <div><small>SỐ LƯỢNG CHỜ</small><strong>{selected.remainingQuantity} {formatMaterialUnit(selected.unit)}</strong></div>
       </div>{!selected.locationId && <label className="putaway-destination">Kệ nguyên phụ liệu
         <select value={destinationId} disabled={Boolean(verifiedLocation) || busy}
           onChange={(event) => { setDestinationId(event.target.value); setCode(''); }}>
@@ -265,7 +266,7 @@ export default function MaterialPutawayPanel() {
             (!item.capacityUnit || item.capacityUnit === selected.unit || (item.currentOccupancy || 0) <= 0) &&
             item.freeQuantity >= (selected.kind === 'LOT' ? Number(quantity) : selected.remainingQuantity))
             .map((item) => <option key={item.id} value={item.id}>
-            {item.code} · {item.rackName} · còn {item.freeQuantity} {selected.unit}</option>)}
+            {item.code} · {item.rackName} · còn {item.freeQuantity} {formatMaterialUnit(selected.unit)}</option>)}
         </select></label>}
       {selected.kind === 'LOT' && <label className="putaway-destination">Số lượng lô xếp lần này
         <input type="number" min="0.001" max={selected.remainingQuantity}

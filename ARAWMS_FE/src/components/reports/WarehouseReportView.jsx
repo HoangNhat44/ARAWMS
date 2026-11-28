@@ -9,7 +9,7 @@
  * All figures come from the report snapshot; nothing here is computed from live data.
  */
 import { Fragment, useState } from 'react';
-import { MATERIAL_UNIT_OPTIONS } from '../../utils/materialUnits';
+import { formatMaterialUnit } from '../../utils/materialUnits';
 import '../../styles/finishedGoods.css';
 import '../../styles/warehouseReport.css';
 
@@ -19,7 +19,7 @@ export const isWarehouseReportContent = (content) => content?.schema === WAREHOU
 const nf = (value) => (Number(value) || 0).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
 const vnd = (value) => `${Math.round(Number(value) || 0).toLocaleString('vi-VN')} đ`;
 const date = (value) => (value ? new Date(value).toLocaleDateString('vi-VN') : '—');
-const unitLabel = (unit) => MATERIAL_UNIT_OPTIONS.find((option) => option.value === unit)?.label.replace(/^.*\((.*)\)$/, '$1') || unit || '';
+const unitLabel = (unit) => formatMaterialUnit(unit, '');
 const STATUS = { SELLING: ['Đang bán', 'ready'], STOPPED: ['Ngừng bán', 'muted'], DRAFT: ['Nháp (bản cũ)', 'empty'] };
 const WAREHOUSE = { FINISHED_GOODS: 'Kho thành phẩm', RAW_MATERIAL: 'Kho nguyên phụ liệu', DEFECT_QUARANTINE: 'Khu hàng lỗi', ALL: 'Cả hai kho' };
 const ROLL = { PENDING_QC: 'Chờ kiểm', QC_PASSED: 'Đạt, chờ lên kệ', IN_STOCK: 'Trong kho', REMNANT_RETURNED: 'Vải thừa trả về',
@@ -266,8 +266,8 @@ export default function WarehouseReportView({ content, comments = content?.comme
           ['Đơn giá', (row) => vnd(row.unitCost)], ['Giá trị', (row) => vnd(row.value)]]} />
         <h3>Sổ cuộn vải</h3>
         <Table rows={rm.rolls} empty="Không có cuộn vải nào trong kho." columns={[['Mã cuộn', (row) => <code>{row.rollBarcode}</code>],
-          ['Vải', (row) => `${row.materialCode} ${row.materialName}`], ['Khổ (cm)', (row) => nf(row.widthCm)], ['Ban đầu (m)', (row) => nf(row.initialMeters)],
-          ['Còn lại (m)', (row) => nf(row.remainingMeters)], ['Đã dùng (m)', (row) => nf(row.usedMeters)],
+          ['Vải', (row) => `${row.materialCode} ${row.materialName}`], ['Khổ (cm)', (row) => nf(row.widthCm)], ['Ban đầu (mét)', (row) => nf(row.initialMeters)],
+          ['Còn lại (mét)', (row) => nf(row.remainingMeters)], ['Đã dùng (mét)', (row) => nf(row.usedMeters)],
           ['Vải thừa', (row) => (row.isRemnant ? 'Có' : '—')], ['Vị trí', (row) => row.locationCode || '—'], ['Trạng thái', (row) => ROLL[row.status] || row.status]]} />
         <h3>Hàng cần xử lý</h3>
         <AttentionGroups groups={RM_GROUPS} data={rm.attention} />

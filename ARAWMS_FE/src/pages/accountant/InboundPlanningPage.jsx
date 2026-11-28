@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
+import { formatMaterialUnit } from '../../utils/materialUnits';
 import {
   AlertCircle,
   AlertTriangle,
@@ -926,6 +927,7 @@ const InboundPlanningPage = () => {
       return {
         materialCode: mat.materialCodeSnapshot || mat.rawMaterialId?.materialCode || 'NVL',
         materialName: mat.materialNameSnapshot || mat.rawMaterialId?.materialName || '',
+        color: mat.colorSpec || mat.rawMaterialId?.color || '',
         unit: mat.unitSnapshot || mat.rawMaterialId?.unit || 'METER',
         contractedQty,
         totalAllocated,
@@ -1536,9 +1538,6 @@ const InboundPlanningPage = () => {
           <h1 className="wms-page-title">
             Lập Kế hoạch Lịch trình Tiếp nhận Nguyên liệu
           </h1>
-          <p className="wms-page-subtitle">
-            Lên lịch các đợt giao hàng nguyên phụ liệu từ Hợp đồng để Kỹ thuật viên may (Garment Technician) đối chiếu số lượng và kiểm định KCS khi hàng về kho.
-          </p>
         </div>
         <div className="wms-row-actions">
           <button
@@ -1702,11 +1701,12 @@ const InboundPlanningPage = () => {
                     (acc, item) => acc + (Number(item.plannedQty) || 0),
                     0
                   );
-                  const primaryUnit =
+                  const primaryUnit = formatMaterialUnit(
                     plan.expectedItems?.[0]?.unitSnapshot ||
-                    plan.expectedItems?.[0]?.rawMaterialId?.unit ||
-                    plan.expectedItems?.[0]?.unit ||
-                    'METER';
+                      plan.expectedItems?.[0]?.rawMaterialId?.unit ||
+                      plan.expectedItems?.[0]?.unit,
+                    'Mét'
+                  );
                   const photosCount = plan.physicalContractPhotos?.length || 0;
                   const hasBatches = Array.isArray(plan.batches) && plan.batches.length > 0;
                   const batchCount = hasBatches ? plan.batches.length : (plan.totalBatches || 1);
@@ -1943,10 +1943,11 @@ const InboundPlanningPage = () => {
                                       (acc, item) => acc + (Number(item.plannedQty) || 0),
                                       0
                                     );
-                                    const vUnit =
+                                    const vUnit = formatMaterialUnit(
                                       vPlan.expectedItems?.[0]?.unitSnapshot ||
-                                      vPlan.expectedItems?.[0]?.rawMaterialId?.unit ||
-                                      'METER';
+                                        vPlan.expectedItems?.[0]?.rawMaterialId?.unit,
+                                      'Mét'
+                                    );
                                     const vIsSuperseded = vPlan.status === 'RESOLVED_SUPERSEDED';
 
                                     return (
@@ -2688,7 +2689,14 @@ const InboundPlanningPage = () => {
                                       {it.materialCode || cMat?.materialCodeSnapshot || 'NVL'}
                                     </td>
                                     <td>
-                                      <div>{it.materialName || cMat?.materialNameSnapshot || '—'}</div>
+                                      <div>
+                                        {it.materialName || cMat?.materialNameSnapshot || '—'}
+                                        {(cMat?.colorSpec || cMat?.rawMaterialId?.color || it.rawMaterialId?.color) && (
+                                          <span style={{ color: '#64748B', fontSize: '12px', marginLeft: '6px' }}>
+                                            (Màu: {cMat?.colorSpec || cMat?.rawMaterialId?.color || it.rawMaterialId?.color})
+                                          </span>
+                                        )}
+                                      </div>
                                       {allRolls.length > 0 && totalBatchesLen > 1 && (
                                         <div
                                           onClick={() => {
@@ -2778,12 +2786,12 @@ const InboundPlanningPage = () => {
                                                       }}
                                                     >
                                                       <span>{isSelectedInThisBatch ? '☑' : '☐'}</span>
-                                                      <span>#{rIdx + 1} ({rollLen.toLocaleString('vi-VN')}m/cuộn):</span>
+                                                      <span>#{rIdx + 1} ({rollLen.toLocaleString('vi-VN')} mét/cuộn):</span>
                                                     </span>
 
                                                     {isLastBatchMulti ? (
                                                       <span style={{ fontWeight: 700 }}>
-                                                        {selectedRollQty}/{totalRollQty} cuộn ({(selectedRollQty * rollLen).toLocaleString('vi-VN')}m)
+                                                        {selectedRollQty}/{totalRollQty} cuộn ({(selectedRollQty * rollLen).toLocaleString('vi-VN')} mét)
                                                       </span>
                                                     ) : (
                                                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
@@ -2812,7 +2820,7 @@ const InboundPlanningPage = () => {
                                                         />
                                                         <span>/{totalRollQty} cuộn</span>
                                                         <strong style={{ marginLeft: '2px' }}>
-                                                          ({(selectedRollQty * rollLen).toLocaleString('vi-VN')}m)
+                                                          ({(selectedRollQty * rollLen).toLocaleString('vi-VN')} mét)
                                                         </strong>
                                                       </span>
                                                     )}
@@ -2857,7 +2865,7 @@ const InboundPlanningPage = () => {
                                                 >
                                                   <span>{isSelectedInThisBatch ? '☑' : '☐'}</span>
                                                   <strong>#{rIdx + 1}:</strong>
-                                                  <span>{rollLen.toLocaleString('vi-VN')}m</span>
+                                                  <span>{rollLen.toLocaleString('vi-VN')} mét</span>
                                                   {roll.note && <span style={{ opacity: 0.8, fontStyle: 'italic' }}>({roll.note})</span>}
                                                   {!isSelectedInThisBatch && otherBatchIndex >= 0 && (
                                                     <span style={{ fontSize: '9px', color: '#94A3B8' }}>(Đợt {otherBatchIndex + 1})</span>
@@ -2870,41 +2878,60 @@ const InboundPlanningPage = () => {
                                       )}
                                     </td>
                                     <td style={{ textAlign: 'center' }}>
-                                      {it.unit || cMat?.unitSnapshot || 'METER'}
+                                      {formatMaterialUnit(it.unit || cMat?.unitSnapshot, 'Mét')}
                                     </td>
                                     <td style={{ textAlign: 'right', fontWeight: 600, color: '#475569' }}>
                                       {cQty.toLocaleString('vi-VN')}
                                     </td>
                                     <td style={{ textAlign: 'right', background: '#F0F9FF' }}>
-                                      <input
-                                        id={`plan-batch-input-${bIdx}-item-${itIdx}`}
-                                        type="number"
-                                        className="wms-input"
-                                        style={{
-                                          textAlign: 'right',
-                                          fontWeight: 700,
-                                          color: '#0284C7',
-                                          padding: '4px 8px',
-                                          width: '125px',
-                                          borderColor: itErr || isHighlightedMismatch ? '#EF4444' : '#BAE6FD',
-                                          background: isLastBatchMulti ? '#F1F5F9' : '#FFFFFF',
-                                        }}
-                                        min={0}
-                                        max={cQty}
-                                        readOnly={isLastBatchMulti}
-                                        value={it.plannedQty !== undefined ? it.plannedQty : ''}
-                                        onChange={(e) => handleBatchItemQtyChange(bIdx, itIdx, e.target.value)}
-                                      />
-                                      {isLastBatchMulti && (
-                                        <div style={{ fontSize: '10px', color: '#0369A1', marginTop: '2px', fontWeight: 600 }}>
-                                          Tự động điền phần còn thiếu
-                                        </div>
-                                      )}
-                                      {itErr && (
-                                        <div style={{ fontSize: '11px', color: '#DC2626', marginTop: '2px' }}>
-                                          {itErr}
-                                        </div>
-                                      )}
+                                      {(() => {
+                                        const isRollManaged = allRolls.length > 0;
+                                        const isQtyLocked = isLastBatchMulti || isRollManaged;
+                                        return (
+                                          <>
+                                            <input
+                                              id={`plan-batch-input-${bIdx}-item-${itIdx}`}
+                                              type="number"
+                                              className="wms-input"
+                                              style={{
+                                                textAlign: 'right',
+                                                fontWeight: 700,
+                                                color: '#0284C7',
+                                                padding: '4px 8px',
+                                                width: '125px',
+                                                borderColor: itErr || isHighlightedMismatch ? '#EF4444' : '#BAE6FD',
+                                                background: isQtyLocked ? '#F1F5F9' : '#FFFFFF',
+                                                cursor: isQtyLocked ? 'not-allowed' : 'text',
+                                              }}
+                                              min={0}
+                                              max={cQty}
+                                              readOnly={isQtyLocked}
+                                              disabled={isRollManaged}
+                                              title={isRollManaged ? 'Số lượng được tính tự động từ các cuộn vải đã chọn' : undefined}
+                                              value={it.plannedQty !== undefined ? it.plannedQty : ''}
+                                              onChange={(e) => {
+                                                if (isQtyLocked) return;
+                                                handleBatchItemQtyChange(bIdx, itIdx, e.target.value);
+                                              }}
+                                            />
+                                            {isLastBatchMulti && (
+                                              <div style={{ fontSize: '10px', color: '#0369A1', marginTop: '2px', fontWeight: 600 }}>
+                                                Tự động điền phần còn thiếu
+                                              </div>
+                                            )}
+                                            {!isLastBatchMulti && isRollManaged && (
+                                              <div style={{ fontSize: '10px', color: '#64748B', marginTop: '2px' }}>
+                                                Theo cuộn đã chọn
+                                              </div>
+                                            )}
+                                            {itErr && (
+                                              <div style={{ fontSize: '11px', color: '#DC2626', marginTop: '2px' }}>
+                                                {itErr}
+                                              </div>
+                                            )}
+                                          </>
+                                        );
+                                      })()}
                                     </td>
                                   </tr>
                                 );
@@ -2989,8 +3016,11 @@ const InboundPlanningPage = () => {
                           {allocationBalance.map((bal, idx) => (
                             <tr key={idx} style={{ background: bal.isBalanced ? '#F0FDF4' : '#FEF2F2' }}>
                               <td style={{ fontWeight: 600 }}>{bal.materialCode}</td>
-                              <td>{bal.materialName}</td>
-                              <td style={{ textAlign: 'center' }}>{bal.unit}</td>
+                              <td>
+                                {bal.materialName}
+                                {bal.color && <span style={{ color: '#64748B', marginLeft: '6px' }}>(Màu: {bal.color})</span>}
+                              </td>
+                              <td style={{ textAlign: 'center' }}>{formatMaterialUnit(bal.unit, 'Mét')}</td>
                               <td style={{ textAlign: 'right', fontWeight: 600 }}>
                                 {bal.contractedQty.toLocaleString('vi-VN')}
                               </td>
@@ -3508,6 +3538,11 @@ const InboundPlanningPage = () => {
                                           {it.rawMaterialId?.materialCode || it.materialCode || 'NVL'}
                                         </strong>{' '}
                                         — {it.rawMaterialId?.materialName || it.materialName || '—'}
+                                        {it.rawMaterialId?.color && (
+                                          <span style={{ color: '#64748B', marginLeft: '6px' }}>
+                                            (Màu: {it.rawMaterialId.color})
+                                          </span>
+                                        )}
                                       </div>
                                       {rolls.length > 0 && (
                                         <div style={{
@@ -3537,7 +3572,7 @@ const InboundPlanningPage = () => {
                                                 }}
                                               >
                                                 <strong>{r.rollCode || `C-${String(rIdx + 1).padStart(2, '0')}`}:</strong>
-                                                <span>{Number(r.lengthMeters || 0).toLocaleString('vi-VN')}m</span>
+                                                <span>{Number(r.lengthMeters || 0).toLocaleString('vi-VN')} mét</span>
                                                 {r.note && <span style={{ opacity: 0.8, fontStyle: 'italic' }}>({r.note})</span>}
                                               </span>
                                             ))}
@@ -3546,10 +3581,10 @@ const InboundPlanningPage = () => {
                                       )}
                                     </td>
                                     <td>
-                                      {it.unitSnapshot ||
-                                        it.rawMaterialId?.unit ||
-                                        it.unit ||
-                                        'METER'}
+                                      {formatMaterialUnit(
+                                        it.unitSnapshot || it.rawMaterialId?.unit || it.unit,
+                                        'Mét'
+                                      )}
                                     </td>
                                     <td className="wms-td-number" style={{ fontWeight: 700 }}>
                                       {Number(it.plannedQty || 0).toLocaleString('vi-VN')}
@@ -3628,6 +3663,11 @@ const InboundPlanningPage = () => {
                             <td>
                               <div>
                                 <strong>{matCode}</strong> — {matName}
+                                {item.rawMaterialId?.color && (
+                                  <span style={{ color: '#64748B', marginLeft: '6px' }}>
+                                    (Màu: {item.rawMaterialId.color})
+                                  </span>
+                                )}
                               </div>
                               {allPlanRolls.length > 0 && (
                                 <div style={{
@@ -3657,7 +3697,7 @@ const InboundPlanningPage = () => {
                                         }}
                                       >
                                         <strong>{r.rollCode || `C-${String(rIdx + 1).padStart(2, '0')}`}:</strong>
-                                        <span>{Number(r.lengthMeters || 0).toLocaleString('vi-VN')}m</span>
+                                        <span>{Number(r.lengthMeters || 0).toLocaleString('vi-VN')} mét</span>
                                         {r.note && <span style={{ opacity: 0.8, fontStyle: 'italic' }}>({r.note})</span>}
                                       </span>
                                     ))}
@@ -3665,7 +3705,7 @@ const InboundPlanningPage = () => {
                                 </div>
                               )}
                             </td>
-                            <td>{unit}</td>
+                            <td>{formatMaterialUnit(unit, 'Mét')}</td>
                             <td className="wms-td-number" style={{ fontWeight: 700 }}>
                               {planned.toLocaleString('vi-VN')}
                               {allPlanRolls.length > 0 && (

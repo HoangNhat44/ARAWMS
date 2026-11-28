@@ -5,66 +5,116 @@
 export const VN_PHONE_REGEX = /^(0|\+84)(3[2-9]|5[2689]|7[06-9]|8[1-9]|9[0-9])[0-9]{7}$/;
 export const TAX_CODE_REGEX = /^[0-9]{10}(-[0-9]{3})?$/;
 export const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+export const STRICT_CODE_REGEX = /^[A-Z0-9_-]{2,50}$/;
 export const CODE_REGEX = /^[A-Z0-9_\-\/]{2,50}$/;
 
-export const validateSupplierForm = (formData) => {
+const normalizeVnPhone = (phone) => {
+  const cleaned = String(phone || '').replace(/[\s.-]+/g, '');
+  if (cleaned.startsWith('+84')) return `0${cleaned.slice(3)}`;
+  if (cleaned.startsWith('84') && cleaned.length === 11) return `0${cleaned.slice(2)}`;
+  return cleaned;
+};
+
+export const validateSupplierForm = (formData, existingSuppliers = [], editingSupplierId = null) => {
   const errors = {};
+  const peers = Array.isArray(existingSuppliers)
+    ? existingSuppliers.filter((s) => String(s._id || s.id || '') !== String(editingSupplierId || ''))
+    : [];
 
-  // 1. Tên nhà cung ứng
-  if (!formData.supplierName || !formData.supplierName.trim()) {
+  // 1. Tên nhà cung ứng + check trùng
+  const cleanName = String(formData.supplierName || '').trim().replace(/\s+/g, ' ');
+  if (!cleanName) {
     errors.supplierName = 'Vui lòng nhập Tên pháp nhân doanh nghiệp cung ứng.';
-  } else if (formData.supplierName.trim().length < 3) {
+  } else if (cleanName.length < 3) {
     errors.supplierName = 'Tên doanh nghiệp phải có ít nhất 3 ký tự.';
-  } else if (formData.supplierName.trim().length > 200) {
+  } else if (cleanName.length > 200) {
     errors.supplierName = 'Tên doanh nghiệp không được vượt quá 200 ký tự.';
+  } else {
+    const dupName = peers.find(
+      (s) => String(s.supplierName || '').trim().replace(/\s+/g, ' ').toLowerCase() === cleanName.toLowerCase()
+    );
+    if (dupName) {
+      errors.supplierName = `Tên doanh nghiệp đã tồn tại ở NCC ${dupName.supplierCode}.`;
+    }
   }
 
-  // 2. Mã số thuế
-  if (!formData.taxCode || !formData.taxCode.trim()) {
+  // 2. Mã số thuế + check trùng
+  const cleanTax = String(formData.taxCode || '').trim();
+  if (!cleanTax) {
     errors.taxCode = 'Vui lòng nhập Mã số thuế doanh nghiệp (10 hoặc 13 số).';
-  } else if (!TAX_CODE_REGEX.test(formData.taxCode.trim())) {
+  } else if (!TAX_CODE_REGEX.test(cleanTax)) {
     errors.taxCode = 'MST không hợp lệ. Phải gồm 10 chữ số hoặc 13 số (VD: 0301234567 hoặc 0301234567-001).';
+  } else {
+    const dupTax = peers.find((s) => String(s.taxCode || '').trim().toLowerCase() === cleanTax.toLowerCase());
+    if (dupTax) {
+      errors.taxCode = `Mã số thuế "${cleanTax}" đã thuộc về NCC ${dupTax.supplierCode} (${dupTax.supplierName}).`;
+    }
   }
 
-  // 3. Số điện thoại liên hệ
-  const cleanPhone = (formData.phone || '').replace(/\s+/g, '');
+  // 3. Số điện thoại liên hệ + check trùng (chuẩn hóa 0 <-> +84)
+  const cleanPhone = String(formData.phone || '').replace(/\s+/g, '');
   if (!cleanPhone) {
     errors.phone = 'Vui lòng nhập Số điện thoại liên hệ.';
   } else if (!VN_PHONE_REGEX.test(cleanPhone)) {
     errors.phone = 'SĐT không đúng định dạng di động Việt Nam (10 số, VD: 0901234567).';
-  }
-
-  // 4. Mã nhà cung ứng
-  if (formData.supplierCode && formData.supplierCode.trim()) {
-    if (!CODE_REGEX.test(formData.supplierCode.trim().toUpperCase())) {
-      errors.supplierCode = 'Mã NCC chỉ gồm chữ cái, chữ số và gạch nối (VD: SUP-001).';
+  } else {
+    const normPhone = normalizeVnPhone(cleanPhone);
+    const dupPhone = peers.find((s) => normalizeVnPhone(s.phone) === normPhone);
+    if (dupPhone) {
+      errors.phone = `Số điện thoại "${normPhone}" đã thuộc về NCC ${dupPhone.supplierCode} (${dupPhone.supplierName}).`;
     }
   }
 
-  // 5. Email
-  if (formData.email && formData.email.trim()) {
-    if (!EMAIL_REGEX.test(formData.email.trim())) {
+  // 4. Mã nhà cung ứng + check trùng
+  const cleanCode = String(formData.supplierCode || '').trim().toUpperCase();
+  if (!cleanCode) {
+    errors.supplierCode = 'Vui lòng nhập Mã nhà cung ứng.';
+  } else if (!STRICT_CODE_REGEX.test(cleanCode)) {
+    errors.supplierCode = 'Mã NCC chỉ gồm chữ cái in hoa, chữ số, gạch dưới hoặc gạch nối (VD: SUP-001).';
+  } else {
+    const dupCode = peers.find((s) => String(s.supplierCode || '').trim().toUpperCase() === cleanCode);
+    if (dupCode) {
+      errors.supplierCode = `Mã NCC "${cleanCode}" đã tồn tại (${dupCode.supplierName}).`;
+    }
+  }
+
+  // 5. Email + check trùng
+  const cleanEmail = String(formData.email || '').trim().toLowerCase();
+  if (cleanEmail) {
+    if (!EMAIL_REGEX.test(cleanEmail)) {
       errors.email = 'Email không đúng định dạng (VD: sales@supplier.vn).';
+    } else {
+      const dupEmail = peers.find((s) => String(s.email || '').trim().toLowerCase() === cleanEmail);
+      if (dupEmail) {
+        errors.email = `Email "${cleanEmail}" đã thuộc về NCC ${dupEmail.supplierCode} (${dupEmail.supplierName}).`;
+      }
     }
   }
 
-  // 6. Kỳ hạn công nợ
-  const term = Number(formData.paymentTermDays);
-  if (Number.isNaN(term) || term < 0 || term > 365) {
-    errors.paymentTermDays = 'Kỳ hạn công nợ phải từ 0 đến 365 ngày.';
-  }
+  // 6. Tài khoản ngân hàng (đồng bộ đủ 3 trường & check trùng STK)
+  const bankName = String(formData.bankName || '').trim();
+  const accNo = String(formData.accountNo || '').replace(/\s+/g, '').toUpperCase();
+  const accHolder = String(formData.accountHolder || '').trim();
+  const hasAnyBankField = Boolean(bankName || accNo || accHolder);
 
-  // 7. Lead time
-  const lead = Number(formData.leadTimeDays);
-  if (Number.isNaN(lead) || lead < 1 || lead > 180) {
-    errors.leadTimeDays = 'Thời gian giao hàng phải từ 1 đến 180 ngày.';
-  }
-
-  // 8. Tài khoản ngân hàng
-  if (formData.accountNo && formData.accountNo.trim()) {
-    const acc = formData.accountNo.trim();
-    if (acc.length < 6 || acc.length > 30 || !/^[A-Za-z0-9-]+$/.test(acc)) {
+  if (hasAnyBankField) {
+    if (!bankName) {
+      errors.bankName = 'Vui lòng nhập Tên ngân hàng thụ hưởng.';
+    }
+    if (!accNo) {
+      errors.accountNo = 'Vui lòng nhập Số tài khoản ngân hàng thụ hưởng.';
+    } else if (accNo.length < 6 || accNo.length > 30 || !/^[A-Za-z0-9-]+$/.test(accNo)) {
       errors.accountNo = 'Số tài khoản phải gồm 6 - 30 ký tự số/chữ hợp lệ.';
+    } else {
+      const dupAcc = peers.find(
+        (s) => String(s.bankInfo?.accountNo || '').replace(/\s+/g, '').toUpperCase() === accNo
+      );
+      if (dupAcc) {
+        errors.accountNo = `Số tài khoản "${accNo}" đã được đăng ký cho NCC ${dupAcc.supplierCode} (${dupAcc.supplierName}).`;
+      }
+    }
+    if (!accHolder) {
+      errors.accountHolder = 'Vui lòng nhập Tên chủ tài khoản thụ hưởng.';
     }
   }
 
@@ -94,22 +144,37 @@ export const isRollFabricLine = (item) => {
   return false;
 };
 
-export const validateContractForm = (contractForm) => {
+export const validateContractForm = (
+  contractForm,
+  existingContracts = [],
+  editingContractId = null,
+  existingMaterials = []
+) => {
   const errors = {};
   const materialErrors = {};
 
-  // 1. Số hợp đồng
-  if (!contractForm.contractCode || !contractForm.contractCode.trim()) {
+  // 1. Số hợp đồng + check trùng
+  const cleanContractCode = String(contractForm.contractCode || '').trim().toUpperCase();
+  if (!cleanContractCode) {
     errors.contractCode = 'Vui lòng nhập Số hợp đồng kinh tế.';
-  } else if (!CODE_REGEX.test(contractForm.contractCode.trim().toUpperCase())) {
-    errors.contractCode = 'Số hợp đồng chỉ gồm chữ cái, chữ số và gạch nối (VD: HDK-2026-001).';
+  } else if (!STRICT_CODE_REGEX.test(cleanContractCode)) {
+    errors.contractCode = 'Số hợp đồng chỉ gồm chữ cái in hoa, chữ số, gạch dưới và gạch nối (VD: HDK-2026-001).';
+  } else if (Array.isArray(existingContracts) && existingContracts.length > 0) {
+    const dupContract = existingContracts.find(
+      (c) =>
+        String(c._id || c.id || '') !== String(editingContractId || '') &&
+        String(c.contractCode || '').trim().toUpperCase() === cleanContractCode
+    );
+    if (dupContract) {
+      errors.contractCode = `Số hợp đồng "${cleanContractCode}" đã tồn tại trong hệ thống.`;
+    }
   }
 
   // 2. Tên hợp đồng
   if (!contractForm.contractTitle || !contractForm.contractTitle.trim()) {
     errors.contractTitle = 'Vui lòng nhập Tiêu đề / Tên hợp đồng.';
-  } else if (contractForm.contractTitle.trim().length < 5) {
-    errors.contractTitle = 'Tiêu đề hợp đồng phải có ít nhất 5 ký tự.';
+  } else if (contractForm.contractTitle.trim().length < 5 || contractForm.contractTitle.trim().length > 250) {
+    errors.contractTitle = 'Tiêu đề hợp đồng phải từ 5 đến 250 ký tự.';
   }
 
   // 3. Nhà cung ứng
@@ -132,21 +197,40 @@ export const validateContractForm = (contractForm) => {
       errors.effectiveTo = 'Ngày hết hạn hiệu lực không được xảy ra trước ngày bắt đầu.';
     }
   }
+  if (contractForm.signingDate && contractForm.effectiveTo) {
+    if (new Date(contractForm.signingDate).getTime() > new Date(contractForm.effectiveTo).getTime()) {
+      errors.signingDate = 'Ngày ký hợp đồng không được sau ngày hết hạn hiệu lực.';
+    }
+  }
 
-  // 5. Danh mục nguyên phụ liệu
+  // 5. Danh mục nguyên phụ liệu (kèm kiểm tra trùng dòng, trùng mã cuộn)
   if (!Array.isArray(contractForm.contractedMaterials) || contractForm.contractedMaterials.length === 0) {
     errors.contractedMaterials = 'Hợp đồng phải có ít nhất 1 dòng nguyên phụ liệu cam kết.';
   } else {
+    const seenSpecKeys = new Map();
+
     contractForm.contractedMaterials.forEach((item, index) => {
       const lineErr = {};
-      const isNew = item.isNewMaterial || item.rawMaterialId === '__CREATE_NEW__' || item.rawMaterialId === '__NEW__';
-      if (isNew) {
-        if (!item.materialNameSnapshot || !String(item.materialNameSnapshot).trim()) {
-          lineErr.materialNameSnapshot = 'Vui lòng nhập tên nguyên phụ liệu mới.';
-        }
-      } else if (!item.rawMaterialId) {
-        lineErr.rawMaterialId = 'Chưa chọn nguyên vật liệu.';
+      if (!item.rawMaterialId || item.rawMaterialId === '__CREATE_NEW__' || item.rawMaterialId === '__NEW__') {
+        lineErr.rawMaterialId = 'Vui lòng chọn nguyên phụ liệu từ danh mục hiện có.';
       }
+
+      const matIdentity = `ID:${String(item.rawMaterialId?._id || item.rawMaterialId || '').trim()}`;
+      const specSignature = [
+        matIdentity,
+        String(item.unitSnapshot || '').trim().toUpperCase(),
+        String(item.colorSpec || '').trim().toLowerCase(),
+        String(item.widthCm ?? ''),
+        String(item.gsm ?? ''),
+      ].join('|');
+      if (matIdentity !== 'ID:') {
+        if (seenSpecKeys.has(specSignature)) {
+          lineErr.rawMaterialId = `Trùng nguyên phụ liệu và quy cách với Dòng #${seenSpecKeys.get(specSignature)}. Hãy gộp số lượng hoặc chỉnh quy cách.`;
+        } else {
+          seenSpecKeys.set(specSignature, index + 1);
+        }
+      }
+
       if (!item.unitSnapshot || !String(item.unitSnapshot).trim()) {
         lineErr.unitSnapshot = 'Đơn vị tính không được để trống.';
       }
@@ -156,31 +240,41 @@ export const validateContractForm = (contractForm) => {
       }
       const isFabric = isRollFabricLine(item);
       if (isFabric && Array.isArray(item.rollDetails) && item.rollDetails.length > 0) {
-        const hasInvalidRoll = item.rollDetails.some(
-          (r) =>
+        const seenRollCodes = new Set();
+        let hasDupRollCode = false;
+        const hasInvalidRoll = item.rollDetails.some((r) => {
+          const rCode = String(r.rollCode || '').trim().toUpperCase();
+          if (rCode) {
+            if (seenRollCodes.has(rCode)) hasDupRollCode = true;
+            else seenRollCodes.add(rCode);
+          }
+          return (
             !Number(r.lengthMeters) ||
             Number(r.lengthMeters) <= 0 ||
-            !Number(r.rollQty ?? 1) ||
+            !Number.isInteger(Number(r.rollQty ?? 1)) ||
             Number(r.rollQty ?? 1) < 1
-        );
+          );
+        });
         if (hasInvalidRoll) {
-          lineErr.rollDetails = 'Số lượng cuộn phải ≥ 1 và chiều dài mỗi cuộn phải lớn hơn 0.';
+          lineErr.rollDetails = 'Số lượng cuộn phải là số nguyên ≥ 1 và chiều dài mỗi cuộn phải lớn hơn 0.';
+        } else if (hasDupRollCode) {
+          lineErr.rollDetails = 'Mã cuộn vải (rollCode) bị trùng lặp trong cùng dòng vải.';
         }
       }
       const price = Number(item.unitPrice);
-      if (!Number.isFinite(price) || price < 0) {
-        lineErr.unitPrice = 'Đơn giá không được âm.';
+      if (!Number.isFinite(price) || price <= 0) {
+        lineErr.unitPrice = 'Đơn giá phải lớn hơn 0 đ.';
       }
       if (item.widthCm !== undefined && item.widthCm !== '') {
         const w = Number(item.widthCm);
-        if (Number.isFinite(w) && (w <= 0 || w > 400)) {
-          lineErr.widthCm = 'Khổ vải: 10 - 400 cm.';
+        if (!Number.isFinite(w) || (w !== 0 && (w < 10 || w > 400))) {
+          lineErr.widthCm = 'Khổ vải: 10 - 400 cm (hoặc 0 nếu là phụ liệu).';
         }
       }
       if (item.gsm !== undefined && item.gsm !== '') {
         const g = Number(item.gsm);
-        if (Number.isFinite(g) && (g <= 0 || g > 1200)) {
-          lineErr.gsm = 'GSM: 10 - 1200 g/m².';
+        if (!Number.isFinite(g) || (g !== 0 && (g < 10 || g > 1200))) {
+          lineErr.gsm = 'GSM: 10 - 1200 g/m² (hoặc 0 nếu là phụ liệu).';
         }
       }
       if (item.shrinkageTolerancePct !== undefined && item.shrinkageTolerancePct !== '') {
@@ -216,11 +310,6 @@ export const validateContractForm = (contractForm) => {
   const dep = Number(contractForm.commercialTerms?.depositPercent);
   if (Number.isNaN(dep) || dep < 0 || dep > 100) {
     errors.depositPercent = 'Tỷ lệ đặt cọc phải từ 0% đến 100%.';
-  }
-
-  const days = Number(contractForm.commercialTerms?.paymentCreditDays);
-  if (Number.isNaN(days) || days < 0 || days > 365) {
-    errors.paymentCreditDays = 'Kỳ hạn công nợ phải từ 0 đến 365 ngày.';
   }
 
   const schedule = Array.isArray(contractForm.commercialTerms?.paymentSchedule)
@@ -380,6 +469,8 @@ export const validateContractForm = (contractForm) => {
   const maxPen = Number(contractForm.maxPenaltyPercent);
   if (Number.isNaN(maxPen) || maxPen < 0 || maxPen > 50) {
     errors.maxPenaltyPercent = 'Trần phạt tối đa phải từ 0% đến 50%.';
+  } else if (!Number.isNaN(latePen) && maxPen < latePen) {
+    errors.maxPenaltyPercent = 'Trần phạt tối đa không được nhỏ hơn mức phạt mỗi ngày.';
   }
 
   if (!contractForm.breachPenaltyClause || !contractForm.breachPenaltyClause.trim()) {
@@ -387,8 +478,11 @@ export const validateContractForm = (contractForm) => {
   }
 
   // 8. Lý do điều chỉnh phiên bản mới
-  if (contractForm.isNewVersion && (!contractForm.amendmentReason || !contractForm.amendmentReason.trim())) {
-    errors.amendmentReason = 'Vui lòng nhập Lý do điều chỉnh / Nội dung phụ lục phiên bản mới.';
+  if (contractForm.isNewVersion) {
+    const reason = String(contractForm.amendmentReason || '').trim();
+    if (!reason || reason.length < 5) {
+      errors.amendmentReason = 'Vui lòng nhập Lý do điều chỉnh / Nội dung phụ lục phiên bản mới (tối thiểu 5 ký tự).';
+    }
   }
 
   return {

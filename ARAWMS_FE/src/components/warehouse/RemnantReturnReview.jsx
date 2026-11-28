@@ -416,7 +416,7 @@ export default function RemnantReturnReview({ locations = [] }) {
                   <div className="remnant-info-row">
                     <span className="remnant-info-label">Đã xuất:</span>
                     <span className="remnant-info-val">
-                      {amount(selected.issuedLengthMeters)} m
+                      {amount(selected.issuedLengthMeters)} mét
                     </span>
                   </div>
                   <div className="remnant-info-row">
@@ -433,20 +433,20 @@ export default function RemnantReturnReview({ locations = [] }) {
                   <div className="remnant-info-row">
                     <span className="remnant-info-label">Đề nghị trả:</span>
                     <span className="remnant-info-val" style={{ color: 'var(--ara-gold, #8A6A46)', fontSize: 14 }}>
-                      {amount(selected.measuredRemnantLengthMeters)} m
+                      {amount(selected.measuredRemnantLengthMeters)} mét
                     </span>
                   </div>
                   <div className="remnant-info-row">
                     <span className="remnant-info-label">Ngưỡng thu hồi:</span>
                     <span className="remnant-info-val">
-                      {amount(selected.appliedThresholdMeters)} m
+                      {amount(selected.appliedThresholdMeters)} mét
                     </span>
                   </div>
                   <div className="remnant-info-row">
                     <span className="remnant-info-label">Hình thức:</span>
                     <span className="remnant-info-val">
                       {selected.returnKind === 'SEPARATE_PIECES'
-                        ? `Khúc rời (${(selected.pieces || []).length} khúc: ${(selected.pieces || []).map((p) => `${amount(p.lengthMeters)}m`).join(', ')})`
+                        ? `Khúc rời (${(selected.pieces || []).length} khúc: ${(selected.pieces || []).map((p) => `${amount(p.lengthMeters)} mét`).join(', ')})`
                         : 'Phần dư trên cây gốc (giữ barcode cũ)'}
                     </span>
                   </div>
