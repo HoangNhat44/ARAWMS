@@ -266,8 +266,8 @@ export default function GarmentRawMaterialsPage() {
         await garmentTechnicalService.materials.updateMaterial(editingMaterial._id, payload);
         showAlert('success', `Đã cập nhật nguyên phụ liệu "${form.materialName}" thành công!`);
       } else {
-        await garmentTechnicalService.materials.createMaterial(payload);
-        showAlert('success', `Đã thêm mới nguyên phụ liệu "${form.materialName}" vào hệ thống!`);
+        const { message } = await garmentTechnicalService.materials.createMaterial(payload);
+        showAlert('success', message);
       }
 
       setShowCreateModal(false);
@@ -1255,11 +1255,11 @@ export default function GarmentRawMaterialsPage() {
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '1rem' }}>
                     <div>
                       <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>
-                        Mã NPL (để trống tự sinh mã):
+                        Mã NPL{!editingMaterial && ' (để trống để tự sinh)'}
                       </label>
                       <input
                         type="text"
-                        placeholder={form.materialType === 'FABRIC' ? "RM-FAB-xxxxx" : "RM-AUX-xxxxx"}
+                        placeholder={form.materialType === 'FABRIC' ? 'NVL-VAI-COTTON-TRANG-001' : 'NPL-CHI-MAY-DEN-001'}
                         value={form.materialCode}
                         onChange={(e) => setForm({ ...form, materialCode: e.target.value.toUpperCase() })}
                         style={{ width: '100%', padding: '0.55rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)', fontSize: '0.9rem', fontFamily: 'monospace' }}
