@@ -102,6 +102,8 @@ function BomOrderAnalytics({ bom = {}, threshold }) {
   const count = bom.count || 0;
   const rateValue = bom.rate !== null && bom.rate !== undefined ? bom.rate : 0;
   const amount = bom.amount || 0;
+  // Lý do nghiệp vụ: Mẫu số tỷ lệ bom hàng là tổng đơn đã bàn giao vận chuyển (shipped), không dùng tổng đơn tạo
+  // vì đơn chưa xuất kho không thể phát sinh bom hàng. Vượt ngưỡng returnPolicy.alertRate (10%) sẽ bật nền cảnh báo đỏ.
   const isHighBomRate = threshold?.value && rateValue > threshold.value;
 
   const visible = details.filter(row =>

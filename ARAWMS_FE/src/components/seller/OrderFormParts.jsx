@@ -356,7 +356,7 @@ export const SkuSearchBox = ({ query, onQueryChange, searching, show, onShowChan
           <Icon name="search" />
         </InputGroup.Text>
         <Form.Control
-          placeholder="Tìm SP theo tên, SKU barcode..."
+          placeholder="Tìm sản phẩm theo tên, mã hàng, mã vạch..."
           style={{ borderColor: 'var(--wms-border, #C8B9A6)' }}
           value={query}
           onFocus={() => onShowChange(true)}
@@ -545,7 +545,7 @@ export const AvailableSkuList = ({
  */
 export const PaymentSummary = ({
   subtotal, shippingFee, onShippingFeeChange, discountAmount, onDiscountChange, total,
-  totalLabel = 'Tổng COD', itemCount = 0,
+  totalLabel = 'Tổng tiền thu hộ', itemCount = 0,
 }) => (
   <div className="small p-3 rounded-3 bg-white" style={{ border: '1px solid var(--wms-border, #C8B9A6)' }}>
     <div className="d-flex justify-content-between mb-2" style={{ color: 'var(--wms-secondary, #574F46)' }}>

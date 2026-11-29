@@ -20,6 +20,8 @@ export function period(from, to) {
   // Khoảng [đầu ngày from, đầu ngày sau to) theo UTC+7 bao gồm trọn ngày kết thúc.
   return { $gte: new Date(`${from}T00:00:00+07:00`), $lt: new Date(Date.parse(`${to}T00:00:00+07:00`) + 86400000) };
 }
+// Ngoại lệ chia cho 0: Khi kỳ đối chiếu có giá trị bằng 0 thì trả về null thay vì Infinity/NaN
+// để FE hiển thị "—" (chưa đủ cơ sở so sánh) thay vì làm hỏng biểu đồ và KPI.
 export const percent = (current, previous) => previous === 0 ? null : (current - previous) / Math.abs(previous) * 100;
 export const ownerToday = (now = new Date()) => new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',

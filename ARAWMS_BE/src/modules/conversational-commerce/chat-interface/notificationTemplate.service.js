@@ -39,7 +39,7 @@ export const buildOrderConfirmationText = (order) => {
   const itemsListStr = items
     .map((it, idx) => {
       const name = it.productName || it.skuCode;
-      const sizeStr = it.size ? ` - Size: ${it.size}` : '';
+      const sizeStr = it.size ? ` - Kích cỡ: ${it.size}` : '';
       const colorStr = it.color ? ` - Màu: ${it.color}` : '';
       return `${idx + 1}. ${name}${colorStr}${sizeStr}\n   SL: ${it.orderedQty} × ${formatMoney(it.unitSalePrice)} = ${formatMoney(it.orderedQty * it.unitSalePrice)}`;
     })

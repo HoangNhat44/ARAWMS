@@ -87,13 +87,15 @@ export const updateCustomer = async (customerId, updateData, user, req) => {
 
   const beforeSnapshot = customer.toObject();
 
-  // Không cho phép sửa facebookPsid (định danh từ Meta)
+  // Lý do nghiệp vụ: Không cho phép sửa facebookPsid vì đây là khóa định danh cố định do Meta cấp theo Fanpage;
+  // nếu đổi tay sẽ làm đứt luồng định tuyến Webhook và gửi nhầm tin nhắn sang tài khoản Facebook khác.
   if (updateData.facebookPsid && updateData.facebookPsid !== customer.facebookPsid) {
     throw new Error('Không thể thay đổi định danh Facebook PSID');
   }
 
   validateContactFields({ phone: updateData.phone, email: updateData.email });
 
+  // Ngoại lệ: Chỉ kiểm tra trùng SĐT khi giá trị khác rỗng và khác chính hồ sơ hiện tại (tránh tự báo trùng khi giữ nguyên SĐT cũ).
   if (updateData.phone !== undefined) {
     const normalizedPhone = updateData.phone === null ? '' : String(updateData.phone).trim();
     if (normalizedPhone) {

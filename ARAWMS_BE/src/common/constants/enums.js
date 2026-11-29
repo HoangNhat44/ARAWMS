@@ -110,7 +110,7 @@ export const ORDER_STATUS_LABELS = {
   HANDED_OVER_CARRIER: 'Đã bàn giao cho bên vận chuyển',
   CARRIER_PICKED_UP: 'Đã lấy hàng',
   DELIVERED: 'Đã giao thành công',
-  COMPLETED: 'Hoàn thành (Bán tại quầy)',
+  COMPLETED: 'Hoàn thành tại quầy',
   CANCELLED: 'Đã hủy',
   RETURN_REQUESTED: 'Khách yêu cầu trả hàng',
   EXCHANGE_REQUESTED: 'Đang đổi hàng',

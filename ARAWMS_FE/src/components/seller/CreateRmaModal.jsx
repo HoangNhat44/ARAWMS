@@ -36,7 +36,7 @@ const STATUS_LABELS = {
   HANDED_OVER_CARRIER: 'Đã bàn giao cho bên vận chuyển',
   CARRIER_PICKED_UP: 'Đã lấy hàng',
   DELIVERED: 'Đã giao thành công',
-  COMPLETED: 'Hoàn thành (Bán tại quầy)',
+  COMPLETED: 'Hoàn thành tại quầy',
   CANCELLED: 'Đã hủy',
   RETURN_REQUESTED: 'Khách yêu cầu trả hàng',
   EXCHANGE_REQUESTED: 'Đang đổi hàng',
@@ -91,6 +91,8 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
 
   useEffect(() => {
     if (initialOrder) {
+      // Lý do nghiệp vụ & ngoại lệ: Chỉ đơn đã giao thành công (DELIVERED) hoặc hoàn tất tại quầy (COMPLETED)
+      // mới được lập phiếu RMA để đảm bảo khách thực sự đã nhận hàng và có sản phẩm đối chiếu khi hoàn về kho.
       if (!['DELIVERED', 'COMPLETED'].includes(initialOrder.status)) {
         setError('Không thể tạo yêu cầu đổi trả cho đơn hàng này vì đơn chưa giao thành công. Chức năng đổi hoặc trả hàng chỉ có thể thực hiện khi khách hàng đã nhận được hàng để đảm bảo có sản phẩm thực tế đối chiếu.');
         setCurrentOrder(null);
@@ -403,7 +405,7 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
                   <>Đã gửi yêu cầu hoàn tiền cho <strong>Kế toán</strong>. Kế toán sẽ duyệt và lập phiếu chi chuyển khoản cho khách.</>
                 ) : (
                   <>
-                    Seller <strong>không tự hoàn tiền</strong>. Bấm nút bên dưới để gửi yêu cầu cho Kế toán duyệt và tạo phiếu chi.
+                    Nhân viên bán hàng <strong>không tự hoàn tiền</strong>. Bấm nút bên dưới để gửi yêu cầu cho Kế toán duyệt và tạo phiếu chi.
                     <div className="mt-2">
                       <Button size="sm" variant="dark" disabled={sendingRefund} onClick={handleSendRefundRequest}>
                         {sendingRefund ? <Spinner size="sm" animation="border" className="me-1" /> : <Icon name="send" className="me-1" />}
@@ -568,12 +570,12 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
                   <Card className="border shadow-sm bg-white">
                     <Card.Header className="fw-bold py-2 bg-light d-flex justify-content-between align-items-center">
                       <span>4. Chọn sản phẩm mới gửi cho khách:</span>
-                      <Badge bg="success">Tồn kho Realtime</Badge>
+                      <Badge bg="success">Tồn kho tức thời</Badge>
                     </Card.Header>
                     <Card.Body>
                       <InputGroup size="sm" className="mb-2">
                         <Form.Control
-                          placeholder="Gõ mã SKU hoặc tên sản phẩm mới..."
+                          placeholder="Gõ mã hàng hoặc tên sản phẩm mới..."
                           value={exchangeSearch}
                           onChange={(e) => handleSearchExchangeSkus(e.target.value)}
                         />
@@ -612,7 +614,7 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
                         <Table size="sm" bordered responsive className="mb-2 align-middle">
                           <thead className="table-light">
                             <tr>
-                              <th>SKU mới</th>
+                              <th>Mã hàng mới</th>
                               <th>Đơn giá</th>
                               <th style={{ width: 80 }}>SL</th>
                               <th>Thành tiền</th>

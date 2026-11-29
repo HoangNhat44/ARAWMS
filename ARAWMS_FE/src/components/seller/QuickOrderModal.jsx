@@ -348,7 +348,7 @@ const QuickOrderModal = ({
               >
                 Trạng thái:{' '}
                 {successOrder.status === 'COMPLETED'
-                  ? 'Hoàn thành (Bán tại quầy)'
+                  ? 'Hoàn thành tại quầy'
                   : successOrder.status === 'CONFIRMED_RESERVED'
                   ? 'Đã xác nhận, đã giữ hàng'
                   : 'Chờ xác nhận'}
@@ -374,7 +374,7 @@ const QuickOrderModal = ({
                     <li key={w.skuCode}>{w.message}</li>
                   ))}
                 </ul>
-                <div className="text-muted">Hướng dẫn: báo khách thời gian chờ hàng, giảm số lượng hoặc đổi sang SKU khác trước khi chốt đơn.</div>
+                <div className="text-muted">Hướng dẫn: báo khách thời gian chờ hàng, giảm số lượng hoặc đổi sang mã hàng khác trước khi chốt đơn.</div>
               </Alert>
             )}
             <div>
@@ -497,7 +497,7 @@ const QuickOrderModal = ({
                 discountAmount={discountAmount}
                 onDiscountChange={setDiscountAmount}
                 total={totalAmount}
-                totalLabel={orderChannel === 'POS' ? 'Tổng thanh toán POS' : 'Tổng COD'}
+                totalLabel={orderChannel === 'POS' ? 'Tổng thanh toán' : 'Tổng tiền thu hộ'}
               />
             </Card>
           </div>

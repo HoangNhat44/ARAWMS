@@ -34,7 +34,9 @@ export default function SystemSettingsPage({ section = 'api' }) {
 }
 
 function SettingsForm({ section, data, onDone }) {
-  // Mỗi nhóm có bản nháp riêng; khóa API luôn là ô trống, không nạp khóa đã lưu xuống FE.
+  // Lý do bảo mật (Write-Only Secrets): Khóa API nhạy cảm (GHN, Facebook) không bao giờ được trả về trình duyệt;
+  // khi tải lại trang ô nhập luôn để trống và chỉ hiện nhãn "Đã cấu hình" từ cờ *Configured.
+  // Ngoại lệ khi bấm Lưu: Để trống ô khóa thì FE không gửi trường đó lên để BE giữ nguyên khóa cũ; chỉ xóa khi tích ô resetKeys.
   const initial = section === 'api' ? { ...data.integrations, ghnToken: '', facebookVerifyToken: '', facebookPageAccessToken: '' }
     : section === 'fabric' ? { defaultFabricLeftoverThresholdMeters: data.defaultFabricLeftoverThresholdMeters }
       : section === 'inventory' ? { defaultFifoAgingAlertDays: data.defaultFifoAgingAlertDays, minorStocktakeVarianceLimitQty: data.minorStocktakeVarianceLimitQty, minorStocktakeVarianceLimitValue: data.minorStocktakeVarianceLimitValue }

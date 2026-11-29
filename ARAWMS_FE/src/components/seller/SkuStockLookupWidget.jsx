@@ -91,7 +91,7 @@ const SkuStockLookupWidget = ({ onAttachSku, onAddToOrder }) => {
             <Icon name="search" />
           </InputGroup.Text>
           <Form.Control
-            placeholder="Tìm theo mã SKU, tên mẫu, màu, size..."
+            placeholder="Tìm theo mã hàng, tên mẫu, màu, kích cỡ..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             style={{ borderColor: 'var(--wms-border, #C8B9A6)' }}
@@ -133,7 +133,7 @@ const SkuStockLookupWidget = ({ onAttachSku, onAddToOrder }) => {
                         {sku.skuCode}
                       </span>
                       <span>Màu: <strong style={{ color: 'var(--wms-primary, #141210)' }}>{sku.color}</strong></span>
-                      <span>Size: <strong style={{ color: 'var(--wms-accent, #8A6A46)' }}>{sku.size}</strong></span>
+                      <span>Kích cỡ: <strong style={{ color: 'var(--wms-accent, #8A6A46)' }}>{sku.size}</strong></span>
                     </Stack>
                   </div>
                   {getStatusBadge(sku)}
@@ -160,9 +160,9 @@ const SkuStockLookupWidget = ({ onAttachSku, onAddToOrder }) => {
                     size="sm"
                     className="btn-wms-default"
                     onClick={() => onAttachSku && onAttachSku(sku)}
-                    title="Gửi đính kèm vào khung Chat"
+                    title="Gửi đính kèm vào khung hội thoại"
                   >
-                    <Icon name="send" className="me-1" />Chat
+                    <Icon name="send" className="me-1" />Gửi tin
                   </Button>
                   <Button
                     size="sm"

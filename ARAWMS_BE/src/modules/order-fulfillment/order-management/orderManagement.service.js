@@ -421,8 +421,11 @@ export const createDirectOrder = async (orderData, user, req) => {
     codReconciliationStatus: 'UNRECONCILED',
   });
 
-  // 4b. [BR: GBR-10] Nếu autoConfirm = true: khóa giữ chỗ tồn kho nguyên tử (+reservedQty), tạo vận đơn GHN ([BR: GBR-13]) và gửi thông báo chốt đơn vào chat
-  //     Nếu đơn đang PENDING (khách chưa chốt): KHÔNG đẩy vận đơn GHN sớm để tránh tự nhảy trạng thái.
+  // 4b. [BR: GBR-10] Lý do nghiệp vụ & chống ngoại lệ Race Condition (Overselling):
+  //     Không đọc tồn rồi mới lưu tách rời (dễ bán âm kho khi 2 Seller chốt cùng mili-giây cho sản phẩm cuối),
+  //     mà khóa giữ chỗ nguyên tử bằng findOneAndUpdate($expr: onHand - reserved >= orderedQty); nếu lỗi giữa chừng
+  //     thì rollback toàn bộ reservedQty đã giữ trước đó và xóa đơn vừa tạo.
+  //     Với đơn PENDING (khách chưa chốt): cố tình KHÔNG tạo vận đơn GHN sớm để tránh phát sinh vận đơn ảo.
   if (shouldAutoConfirm) {
     const reservedSoFar = [];
     const txPayloads = [];

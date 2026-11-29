@@ -34,6 +34,8 @@ import { Icon, Avatar, EmptyState } from './SellerUi';
 const ConversationList = ({ conversations = [], selectedId, onSelect, onTagFilter, activeFilterTag, loading, allTags = [] }) => {
   const [searchTerm, setSearchTerm] = useState('');
 
+  // Lý do nghiệp vụ: Lọc tìm kiếm & tag trực tiếp trên props.conversations[] ở client để phản hồi 0ms
+  // khi Seller gõ tìm khách/SĐT; danh sách gốc đã được đồng bộ realtime qua Socket.IO ở SellerChatPage.
   const filteredConversations = conversations.filter((c) => {
     const cust = c.customerId;
     const nameMatch = cust?.fullName?.toLowerCase().includes(searchTerm.toLowerCase());
@@ -42,6 +44,7 @@ const ConversationList = ({ conversations = [], selectedId, onSelect, onTagFilte
     const previewMatch = c.lastMessagePreview?.toLowerCase().includes(searchTerm.toLowerCase());
 
     const matchesSearch = !searchTerm || nameMatch || phoneMatch || codeMatch || previewMatch;
+    // Ngoại lệ: Hội thoại mới chưa gắn thẻ nào có thể thiếu mảng tags -> kiểm tra c.tags trước khi .includes
     const matchesTag = !activeFilterTag || (c.tags && c.tags.includes(activeFilterTag));
 
     return matchesSearch && matchesTag;

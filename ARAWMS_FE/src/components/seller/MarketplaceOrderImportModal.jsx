@@ -219,7 +219,7 @@ const MarketplaceOrderImportModal = ({ isOpen, onClose, onImportSuccess }) => {
       if (!orderHasUpdatedItem) return ord;
 
       // Tính lại tính hợp lệ của đơn hàng
-      const isDup = ord.warningMessage && ord.warningMessage.includes('đã được import');
+      const isDup = ord.warningMessage && /đã được (nhập|import)/i.test(ord.warningMessage);
       const allItemsValid = newItems.every((it) => it.isValidSku && it.isStockSufficient);
       let warningMessage = isDup ? ord.warningMessage : '';
 
@@ -350,7 +350,7 @@ const MarketplaceOrderImportModal = ({ isOpen, onClose, onImportSuccess }) => {
         <Modal.Header closeButton style={{ backgroundColor: 'var(--wms-bg-subtle, #F3EDE4)', borderBottom: '1px solid var(--wms-border, #C8B9A6)' }}>
           <Modal.Title as="h6" className="fw-bold d-flex align-items-center gap-2 text-dark">
             <Icon name="cloud-arrow-up" style={{ color: 'var(--wms-accent, #8A6A46)' }} />
-            Import & Xử Lý Đơn Hàng Sàn TMĐT
+            Nhập &amp; Xử Lý Đơn Hàng Sàn TMĐT
           </Modal.Title>
         </Modal.Header>
 
@@ -360,9 +360,9 @@ const MarketplaceOrderImportModal = ({ isOpen, onClose, onImportSuccess }) => {
           {successInfo ? (
             <div className="text-center py-4 bg-white rounded p-4 border" style={{ borderColor: 'var(--wms-border, #C8B9A6)' }}>
               <Icon name="check-circle-fill" style={{ color: 'var(--wms-success, #1E6B47)' }} className="display-4 d-block mb-3" />
-              <h4 className="fw-bold text-dark">Đã Xử Lý Đơn & Import Thành Công!</h4>
+              <h4 className="fw-bold text-dark">Đã Nhập &amp; Xử Lý Đơn Thành Công!</h4>
               <div className="text-muted mb-2">
-                Mã lô import: <strong className="font-monospace text-primary">{successInfo.batchCode}</strong>
+                Mã lô nhập: <strong className="font-monospace text-primary">{successInfo.batchCode}</strong>
               </div>
               <p className="small mb-3">
                 Tổng số đơn hàng đã nhập: <strong className="fs-6 text-success">{successInfo.totalCreated} đơn</strong>
@@ -438,9 +438,9 @@ const MarketplaceOrderImportModal = ({ isOpen, onClose, onImportSuccess }) => {
                       }}
                     >
                       <option value="SHOPEE">Shopee</option>
-                      <option value="TIKTOK">TikTok Shop</option>
-                      <option value="FACEBOOK">Facebook Fanpages</option>
-                      <option value="EXCEL_IMPORT">File Excel Tổng Hợp</option>
+                      <option value="TIKTOK">TikTok</option>
+                      <option value="FACEBOOK">Trang Facebook</option>
+                      <option value="EXCEL_IMPORT">Tệp Excel Tổng Hợp</option>
                     </WmsSelect>
                   </Col>
 
@@ -517,8 +517,8 @@ const MarketplaceOrderImportModal = ({ isOpen, onClose, onImportSuccess }) => {
                   {previewData.invalidOrdersCount > 0 && (
                     <Alert variant="warning" className="py-2 px-3 small border mb-0">
                       <Icon name="exclamation-triangle-fill" className="text-warning me-2" />
-                      Có <strong>{previewData.invalidOrdersCount} đơn hàng</strong> không xử lý được (trùng đơn hoặc chứa sản phẩm chưa có trong danh mục kho ARAWMS).
-                      Hãy ghép với SKU có sẵn, hoặc nhờ kho tạo sản phẩm tại màn <strong>Cấu hình sản phẩm</strong> / import Excel sản phẩm rồi kiểm tra lại file.
+                      Có <strong>{previewData.invalidOrdersCount} đơn hàng</strong> không xử lý được vì trùng đơn hoặc chứa sản phẩm chưa có trong danh mục kho.
+                      Hãy ghép với mã hàng có sẵn, hoặc nhờ kho tạo sản phẩm tại màn <strong>Cấu hình sản phẩm</strong> rồi kiểm tra lại tệp.
                     </Alert>
                   )}
 
@@ -538,7 +538,7 @@ const MarketplaceOrderImportModal = ({ isOpen, onClose, onImportSuccess }) => {
                       <Badge bg="primary">Tổng {previewData.totalParsedOrders} đơn</Badge>
                       <Badge bg="success">{previewData.validOrdersCount} đơn hợp lệ</Badge>
                       {previewData.invalidOrdersCount > 0 && (
-                        <Badge bg="danger">{previewData.invalidOrdersCount} đơn cần ghép SKU / kiểm tra</Badge>
+                        <Badge bg="danger">{previewData.invalidOrdersCount} đơn cần ghép mã hàng</Badge>
                       )}
                     </div>
                     <Button
@@ -564,8 +564,8 @@ const MarketplaceOrderImportModal = ({ isOpen, onClose, onImportSuccess }) => {
                           <th>Mã đơn hàng</th>
                           <th>Khách hàng & SĐT</th>
                           <th>Địa chỉ giao hàng</th>
-                          <th>Sản phẩm & SKU Kho</th>
-                          <th>Tiền thu hộ COD</th>
+                          <th>Sản phẩm &amp; Mã hàng kho</th>
+                          <th>Tiền thu hộ</th>
                           <th>Ghi chú / Vận đơn</th>
                           <th>Trạng thái hợp lệ</th>
                         </tr>
@@ -663,14 +663,14 @@ const MarketplaceOrderImportModal = ({ isOpen, onClose, onImportSuccess }) => {
                                           className="p-0 text-decoration-none text-muted ms-1"
                                           style={{ fontSize: '0.7rem' }}
                                           onClick={() => handleOpenSkuModal(idx, i, it)}
-                                          title="Đổi sang SKU kho khác"
+                                          title="Đổi sang mã hàng kho khác"
                                         >
                                           [Đổi]
                                         </Button>
                                       </>
                                     ) : (
                                       <>
-                                        <Badge bg="danger">Chưa khớp SKU</Badge>
+                                        <Badge bg="danger">Chưa khớp mã hàng</Badge>
                                         <span className="small text-muted">x{it.quantity}</span>
                                         <Button
                                           size="sm"
@@ -679,7 +679,7 @@ const MarketplaceOrderImportModal = ({ isOpen, onClose, onImportSuccess }) => {
                                           style={{ fontSize: '0.72rem', height: '22px' }}
                                           onClick={() => handleOpenSkuModal(idx, i, it)}
                                         >
-                                          + Ghép SKU kho
+                                          + Ghép mã hàng
                                         </Button>
                                       </>
                                     )}
@@ -754,19 +754,19 @@ const MarketplaceOrderImportModal = ({ isOpen, onClose, onImportSuccess }) => {
         <Modal.Header closeButton style={{ backgroundColor: '#F3EDE4' }}>
           <Modal.Title as="h6" className="fw-bold d-flex align-items-center gap-2">
             <Icon name="link-45deg" />
-            Ghép Sản Phẩm Excel Với SKU Tồn Kho ARAWMS
+            Ghép Sản Phẩm Tệp Excel Với Mã Hàng Tồn Kho
           </Modal.Title>
         </Modal.Header>
         <Modal.Body>
           <div className="mb-3">
-            <div className="small text-muted mb-1">Tên sản phẩm trong file Excel:</div>
+            <div className="small text-muted mb-1">Tên sản phẩm trong tệp Excel:</div>
             <div className="p-2 bg-light rounded border fw-semibold text-dark">
               {activeItemTarget?.rawName || 'Chưa xác định'}
             </div>
           </div>
 
           <div className="mb-3">
-            <Form.Label className="small fw-bold">Tìm kiếm mã SKU, Tên mẫu hoặc Barcode trong kho:</Form.Label>
+            <Form.Label className="small fw-bold">Tìm kiếm mã hàng, tên mẫu hoặc mã vạch trong kho:</Form.Label>
             <InputGroup size="sm">
               <Form.Control
                 type="text"
@@ -788,7 +788,7 @@ const MarketplaceOrderImportModal = ({ isOpen, onClose, onImportSuccess }) => {
           <Form.Check
             type="checkbox"
             id="applyToAllSimilar"
-            label="Đồng thời tự động áp dụng SKU này cho tất cả các đơn hàng có cùng tên sản phẩm này"
+            label="Đồng thời tự động áp dụng mã hàng này cho tất cả các đơn hàng có cùng tên sản phẩm này"
             checked={applyToAllSameName}
             onChange={(e) => setApplyToAllSameName(e.target.checked)}
             className="small mb-3 text-primary fw-semibold"
@@ -798,20 +798,20 @@ const MarketplaceOrderImportModal = ({ isOpen, onClose, onImportSuccess }) => {
             <Table size="sm" hover className="mb-0 small align-middle">
               <thead className="table-light sticky-top">
                 <tr>
-                  <th>Mã SKU</th>
+                  <th>Mã hàng</th>
                   <th>Tên mẫu mã / Sản phẩm</th>
                   <th>Màu</th>
-                  <th>Size</th>
+                  <th>Kích cỡ</th>
                   <th>Giá bán</th>
                   <th>Tồn khả dụng</th>
-                  <th>Hành động</th>
+                  <th>Thao tác</th>
                 </tr>
               </thead>
               <tbody>
                 {skuList.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="text-center py-4 text-muted">
-                      {searchingSku ? 'Đang tìm kiếm trong kho...' : 'Không tìm thấy SKU nào khớp với từ khóa trên.'}
+                      {searchingSku ? 'Đang tìm kiếm trong kho...' : 'Không tìm thấy mã hàng nào khớp với từ khóa trên.'}
                     </td>
                   </tr>
                 ) : (
@@ -837,7 +837,7 @@ const MarketplaceOrderImportModal = ({ isOpen, onClose, onImportSuccess }) => {
                             className="py-0 px-2 fw-semibold"
                             onClick={() => handleSelectSkuForOrder(sku)}
                           >
-                            Chọn SKU này
+                            Chọn mã này
                           </Button>
                         </td>
                       </tr>

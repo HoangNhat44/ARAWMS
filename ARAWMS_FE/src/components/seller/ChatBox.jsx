@@ -228,6 +228,8 @@ const OrderReceiptCard = ({ text }) => {
   const isCancelKind = meta.kind === 'CANCEL_INQUIRY' || meta.kind === 'ORDER_CANCELLED';
   const bodyNote = extractCleanNotificationBody(cleanedText, meta.kind);
 
+  // Lý do nghiệp vụ: Chuyển văn bản phiếu đơn tự động (notificationTemplate.service.js) thành thẻ trực quan
+  // để Seller đối soát nhanh Mã đơn / Vận đơn GHN / COD ngay trong khung chat mà không cần rời hội thoại.
   return (
     <div className="ara-order-receipt-card text-start my-1 shadow-sm">
       {/* Header */}
@@ -267,7 +269,7 @@ const OrderReceiptCard = ({ text }) => {
           </div>
         </div>
         <div>
-          <div className="metric-label">TỔNG THU HỘ (COD)</div>
+          <div className="metric-label">TỔNG THU HỘ</div>
           <div className="metric-value cod-highlight">{codAmount}</div>
         </div>
       </div>
@@ -288,7 +290,7 @@ const OrderReceiptCard = ({ text }) => {
 
       {/* Footer line */}
       <div className="d-flex align-items-center justify-content-between pt-2 border-top small" style={{ borderColor: 'var(--wms-border-subtle, #F0EDED)', fontSize: '11px', color: 'var(--wms-text-light, #837564)' }}>
-        <span>Hệ thống WMS</span>
+        <span>Hệ thống quản lý kho</span>
         <span className="d-flex align-items-center gap-1">
           <Icon name="link-45deg" /> Tự động liên kết đơn
         </span>
@@ -445,7 +447,7 @@ const ChatBox = ({
   /** Nút đọc & dán nhanh ảnh đang copy trong clipboard bằng 1 chạm */
   const handlePasteFromClipboardButton = async () => {
     if (!navigator?.clipboard?.read) {
-      showWarning('Trình duyệt không hỗ trợ đọc clipboard trực tiếp. Hãy bấm Ctrl+V ngay trong ô nhập chat!', 'Dán ảnh');
+      showWarning('Trình duyệt không hỗ trợ đọc bộ nhớ tạm trực tiếp. Hãy bấm Ctrl+V ngay trong ô nhập tin nhắn!', 'Dán ảnh');
       return;
     }
     try {
@@ -459,7 +461,7 @@ const ChatBox = ({
         }
       }
       if (imageFiles.length === 0) {
-        showWarning('Clipboard hiện chưa có ảnh. Hãy copy ảnh (hoặc chụp màn hình) rồi bấm nút này hoặc Ctrl+V!', 'Chưa có ảnh');
+        showWarning('Bộ nhớ tạm hiện chưa có ảnh. Hãy sao chép ảnh hoặc chụp màn hình rồi bấm nút này hoặc Ctrl+V!', 'Chưa có ảnh');
         return;
       }
       appendChatFiles(imageFiles);
@@ -860,7 +862,7 @@ const ChatBox = ({
                               style={{ fontSize: '10px' }}
                               title="Facebook chặn gửi qua Messenger do đã quá 24h kể từ lần nhắn gần nhất của khách. Hãy nhờ khách gửi 1 tin nhắn để mở lại luồng!"
                             >
-                              ⚠️ Chưa tới Messenger (quá 24h)
+                              ⚠️ Chưa gửi được do quá 24 giờ
                             </span>
                           ) : (
                             <Icon name="check2-all" className="text-success" />
@@ -879,7 +881,7 @@ const ChatBox = ({
                           <div>
                             <div className="fw-bold" style={{ color: 'var(--wms-text-primary, #141210)' }}>{m.referencedSkuId.styleName || m.referencedSkuId.skuCode}</div>
                             <div className="text-secondary small">
-                              Màu: {m.referencedSkuId.color} | Size: <strong>{m.referencedSkuId.size}</strong> |{' '}
+                              Màu: {m.referencedSkuId.color} | Kích cỡ: <strong>{m.referencedSkuId.size}</strong> |{' '}
                               <span className="fw-bold tabular-nums" style={{ color: 'var(--wms-accent, #8A6A46)' }}>{formatVnd(m.referencedSkuId.retailPrice)}</span>
                             </div>
                           </div>
@@ -1056,7 +1058,7 @@ const ChatBox = ({
               type="button"
               className="btn-wms-default"
               onClick={() => { void handlePasteFromClipboardButton(); }}
-              title="Dán nhanh ảnh đã copy từ clipboard (hoặc nhấn Ctrl+V trong ô chat)"
+              title="Dán nhanh ảnh đã sao chép từ bộ nhớ tạm"
             >
               <Icon name="clipboard-plus" />
             </Button>
@@ -1082,7 +1084,7 @@ const ChatBox = ({
               type="submit"
               className="btn-wms-accent px-3"
               disabled={(!text.trim() && selectedFiles.length === 0) || sending}
-              title="Gửi tin nhắn (Enter)"
+              title="Gửi tin nhắn"
             >
               {sending ? <Spinner animation="border" size="sm" /> : <Icon name="send-fill" />}
             </Button>

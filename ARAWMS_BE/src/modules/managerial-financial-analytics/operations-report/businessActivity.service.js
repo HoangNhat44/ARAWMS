@@ -22,6 +22,8 @@ const refusalReasons = ['CUSTOMER_REFUSED', 'INVALID_ORDER'];
 const validPurchase = { status: { $ne: 'CANCELLED' }, orderType: { $ne: 'EXCHANGE_ORDER' } };
 const active = { isDeleted: { $ne: true } };
 const sourceFields = { salesChannel: 1, channel: 1, sourceDetails: 1, conversationId: 1 };
+// Ngoại lệ chia cho 0: Khi kỳ báo cáo chưa có đơn nào bàn giao vận chuyển (total = 0) thì trả về null
+// để FE hiển thị "Chưa có đơn giao vận chuyển" thay vì hiển thị sai thành 0% hoặc NaN.
 const rate = (count, total) => total ? count / total * 100 : null;
 const contains = (range, date) => date && date >= range.$gte && date < range.$lt;
 function groupBy(rows, field) {

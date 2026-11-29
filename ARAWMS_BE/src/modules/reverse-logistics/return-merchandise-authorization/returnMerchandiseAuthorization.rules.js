@@ -81,14 +81,14 @@ export const classifyReturnFaultByBR = (reasonDescription = '', faultType = '') 
     return {
       isStoreFault: true,
       ruleCode: 'GBR-12',
-      faultLabel: 'Lỗi cửa hàng / xưởng (GBR-12: Miễn 100% phụ phí hoàn trả)',
+      faultLabel: 'Lỗi cửa hàng hoặc xưởng - Miễn 100% phụ phí hoàn trả',
     };
   }
   if (normalizedFault === 'CUSTOMER_FAULT') {
     return {
       isStoreFault: false,
       ruleCode: 'GBR-11',
-      faultLabel: 'Lỗi khách hàng / Đổi ý / Chọn nhầm size (GBR-11: Phụ phí 10%)',
+      faultLabel: 'Lỗi khách hàng hoặc đổi ý - Phụ phí hoàn trả 10%',
     };
   }
 
@@ -114,12 +114,12 @@ export const classifyReturnFaultByBR = (reasonDescription = '', faultType = '') 
     ? {
         isStoreFault: true,
         ruleCode: 'GBR-12',
-        faultLabel: 'Lỗi cửa hàng / xưởng (GBR-12: Miễn 100% phụ phí hoàn trả)',
+        faultLabel: 'Lỗi cửa hàng hoặc xưởng - Miễn 100% phụ phí hoàn trả',
       }
     : {
         isStoreFault: false,
         ruleCode: 'GBR-11',
-        faultLabel: 'Khách đổi size / Đổi ý / Thiếu tag (GBR-11: Phụ phí hoàn trả 10%)',
+        faultLabel: 'Lỗi khách hàng hoặc đổi ý - Phụ phí hoàn trả 10%',
       };
 };
 

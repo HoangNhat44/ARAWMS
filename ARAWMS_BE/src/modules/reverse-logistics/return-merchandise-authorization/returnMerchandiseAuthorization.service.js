@@ -114,7 +114,8 @@ export const createReturnRequest = async (rmaData, user, req) => {
     }
   }
 
-  // Kiểm tra đơn có phiếu RMA nào đang xử lý không
+  // Ngoại lệ chống tạo phiếu trùng: Một đơn chỉ được có tối đa 1 phiếu RMA đang xử lý cùng lúc
+  // để tránh kho nhập hoàn 2 lần hoặc kế toán lập trùng phiếu chi hoàn tiền cho cùng 1 sản phẩm.
   const activeRma = await ReturnRequest.findOne({
     originalOrderId: originalOrder._id,
     status: { $in: RMA_ACTIVE_STATUSES },
@@ -123,7 +124,8 @@ export const createReturnRequest = async (rmaData, user, req) => {
     throw new Error(`Đơn ${originalOrder.orderCode} đã có phiếu ${activeRma.rmaCode} đang xử lý. Hướng dẫn: hoàn tất hoặc từ chối phiếu đó trước khi tạo phiếu mới.`);
   }
 
-  // Kiểm tra số lượng đã trả ở các phiếu trước (không tính phiếu bị từ chối)
+  // Lý do nghiệp vụ: Hỗ trợ trả hàng nhiều đợt (partial return) nhưng vẫn kiểm soát tổng số lượng đã trả ở các phiếu trước
+  // (bỏ qua phiếu đã REJECTED) để khách không thể trả vượt quá số lượng đã mua ban đầu.
   const previousRmas = await ReturnRequest.find({
     originalOrderId: originalOrder._id,
     status: { $ne: 'REJECTED' },
@@ -422,7 +424,7 @@ export const approveRefundRequest = async (rmaId, { paymentMethod = 'BANK_TRANSF
   const salesOrderId = rma.originalOrderId?._id || rma.originalOrderId;
   // [GBR-14] Mandatory Voucher Source Document Reference
   if (!salesOrderId || !rma._id) {
-    throw new Error('[BR: GBR-14] Không thể lập phiếu chi hoàn tiền do thiếu chứng từ gốc tham chiếu (originalOrderId / returnRequestId).');
+    throw new Error('Không thể lập phiếu chi hoàn tiền do thiếu chứng từ gốc tham chiếu.');
   }
 
   const amount = Number(rma.refundRequest.requestedAmount) || 0;
