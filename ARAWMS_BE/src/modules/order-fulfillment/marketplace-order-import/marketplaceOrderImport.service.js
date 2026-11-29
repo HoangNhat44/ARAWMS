@@ -644,6 +644,12 @@ export const processImportOrders = async (ordersData, sourceInfo, user, req) => 
     for (const it of processedItems) {
       await Sku.findByIdAndUpdate(it.skuId, { $inc: { reservedQty: it.orderedQty } });
     }
+
+    // Cập nhật thống kê khách hàng đồng bộ với trang Quản Lý Khách Hàng (Tổng đơn & Tổng chi tiêu)
+    await Customer.findByIdAndUpdate(customerDoc._id, {
+      $inc: { totalOrders: 1, totalSpent: totalOrderAmount },
+    });
+
     autoApprovedCount += 1;
 
     createdOrders.push(newSalesOrder);

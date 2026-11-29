@@ -43,7 +43,16 @@ const recordSystemLog = async ({ actor, majorFeature, subFeature, action, target
 };
 
 const VN_PHONE_REGEX = /^0\d{9}$/;
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Kiểm tra email tuyến tính O(n), tránh regex backtracking (SonarQube S8786)
+const isValidEmail = (value) => {
+  if (!value || /\s/.test(value)) return false;
+  const atIndex = value.indexOf('@');
+  if (atIndex <= 0 || atIndex !== value.lastIndexOf('@')) return false;
+  const domain = value.slice(atIndex + 1);
+  const dotIndex = domain.indexOf('.');
+  return dotIndex > 0 && dotIndex < domain.length - 1 && !domain.endsWith('.');
+};
 
 const createHttpError = (message, statusCode = 400) => {
   const err = new Error(message);
@@ -61,7 +70,7 @@ const validateContactFields = ({ phone, email }) => {
 
   if (email !== undefined && email !== null && String(email).trim() !== '') {
     const normalizedEmail = String(email).trim();
-    if (!EMAIL_REGEX.test(normalizedEmail)) {
+    if (!isValidEmail(normalizedEmail)) {
       throw createHttpError('Email không đúng định dạng', 400);
     }
   }
@@ -257,7 +266,63 @@ const escapeRegex = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'
  * | 6   | items[] & pagination.total   | Bảng khách hàng & Phân trang (10/trang)  | customers (search/channel/tag/sortBy/page/limit)  | countDocuments(query) + skip/limit                |
  * ====================================================================================================================================
  */
+/**
+ * Đồng bộ lại `totalOrders` và `totalSpent` trên `customers` từ dữ liệu thực tế của `sales_orders`
+ * (loại trừ đơn `CANCELLED` / đã xóa). Giúp tự động khớp 100% giữa trang Quản Lý Đơn Hàng và
+ * trang Quản Lý Khách Hàng kể cả với các đơn import trước đó hoặc đơn được chỉnh sửa giá/số lượng.
+ *
+ * @param {string|import('mongoose').Types.ObjectId|null} [targetCustomerId=null] - Truyền ID để đồng bộ 1 khách, bỏ trống để đồng bộ toàn bộ.
+ */
+const syncCustomerOrderStatsFromSalesOrders = async (targetCustomerId = null) => {
+  const orderMatch = {
+    isDeleted: { $ne: true },
+    status: { $ne: 'CANCELLED' },
+    customerId: targetCustomerId ? targetCustomerId : { $ne: null },
+  };
+
+  const orderStatsAgg = await SalesOrder.aggregate([
+    { $match: orderMatch },
+    {
+      $group: {
+        _id: '$customerId',
+        orderCount: { $sum: 1 },
+        spentTotal: { $sum: { $ifNull: ['$financialSummary.totalOrderAmount', 0] } },
+      },
+    },
+  ]);
+
+  if (orderStatsAgg.length === 0) return;
+
+  const targetIds = orderStatsAgg.map((row) => row._id);
+  const existingCustomers = await Customer.find({ _id: { $in: targetIds }, isDeleted: { $ne: true } })
+    .select('_id totalOrders totalSpent')
+    .lean();
+  const existingMap = new Map(existingCustomers.map((c) => [String(c._id), c]));
+
+  const bulkOps = [];
+  for (const row of orderStatsAgg) {
+    const cust = existingMap.get(String(row._id));
+    if (!cust) continue;
+    const expectedOrders = Number(row.orderCount) || 0;
+    const expectedSpent = Number(row.spentTotal) || 0;
+    if ((cust.totalOrders || 0) !== expectedOrders || (cust.totalSpent || 0) !== expectedSpent) {
+      bulkOps.push({
+        updateOne: {
+          filter: { _id: row._id },
+          update: { $set: { totalOrders: expectedOrders, totalSpent: expectedSpent } },
+        },
+      });
+    }
+  }
+
+  if (bulkOps.length > 0) {
+    await Customer.bulkWrite(bulkOps, { ordered: false });
+  }
+};
+
 export const getCustomerList = async (filters = {}) => {
+  await syncCustomerOrderStatsFromSalesOrders();
+
   const {
     search = '',
     tag = '',
@@ -392,13 +457,17 @@ export const getCustomerById = async (customerId) => {
   if (!customer) {
     throw new Error('Khách hàng không tồn tại');
   }
-  const latestConv = await ChatConversation.findOne({ customerId: customer._id })
-    .select('_id pageName lastMessageAt')
-    .sort({ lastMessageAt: -1 })
-    .lean();
+  await syncCustomerOrderStatsFromSalesOrders(customer._id);
+  const [freshCustomer, latestConv] = await Promise.all([
+    Customer.findOne({ _id: customer._id, isDeleted: { $ne: true } }).lean(),
+    ChatConversation.findOne({ customerId: customer._id })
+      .select('_id pageName lastMessageAt')
+      .sort({ lastMessageAt: -1 })
+      .lean(),
+  ]);
 
   return {
-    ...customer,
+    ...(freshCustomer || customer),
     latestConversationId: latestConv?._id || null,
     latestPageName: latestConv?.pageName || null,
   };
