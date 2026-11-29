@@ -483,3 +483,53 @@ test('[A] createExchangeOrder: rejects missing RMA, RETURN_FOR_REFUND RMA, dupli
   await assert.rejects(() => exchangeService.createExchangeOrder(exRma._id, { newItems: [{ skuId: sku._id, orderedQty: 1, unitSalePrice: 300000 }] }, seller), /đã được tạo đơn hàng đổi mới trước đó/);
 });
 
+test('[N][A] RMA refund approval/rejection & getRmaById/getRefundRequests: creates CashFlowVoucher with source refs and enforces state transitions', async () => {
+  const seller = await createSeller();
+  const accountant = await createSeller();
+  const { sku, order } = await seedDeliveredOrder(seller, { orderedQty: 1, unitSalePrice: 250000 });
+
+  const rma = await rmaService.createReturnRequest(
+    {
+      originalOrderId: order._id,
+      returnType: 'RETURN_FOR_REFUND',
+      reasonDescription: 'Lỗi vải sút chỉ từ xưởng',
+      refundBanking: { bankName: 'VCB', accountNumber: '0011223344', accountHolder: 'nguyen van a' },
+      returnItems: [{ skuId: sku._id, returnedQty: 1 }],
+    },
+    seller
+  );
+
+  // getRmaById returns populated document
+  const fetched = await rmaService.getRmaById(rma._id);
+  assert.equal(fetched.rmaCode, rma.rmaCode);
+
+  // Reject/approve before submit -> rejected
+  await assert.rejects(() => rmaService.approveRefundRequest(rma._id, { paymentMethod: 'CRYPTO' }, accountant), /không hợp lệ/);
+  await assert.rejects(() => rmaService.approveRefundRequest(rma._id, {}, accountant), /chờ Kế toán duyệt/);
+  await assert.rejects(() => rmaService.rejectRefundRequest(rma._id, { reason: 'Sai STK' }, accountant), /chờ Kế toán duyệt/);
+
+  // Submit -> getRefundRequests -> reject with missing reason fails -> reject with valid reason succeeds
+  await rmaService.submitRefundRequest(rma._id, { note: 'Đủ chứng từ' }, seller);
+  const pendingList = await rmaService.getRefundRequests({ status: 'PENDING_ACCOUNTANT' });
+  assert.equal(pendingList.total, 1);
+
+  await assert.rejects(() => rmaService.rejectRefundRequest(rma._id, { reason: '   ' }, accountant), /Bắt buộc nhập lý do/);
+  const rejected = await rmaService.rejectRefundRequest(rma._id, { reason: 'Sai số tài khoản ngân hàng' }, accountant);
+  assert.equal(rejected.refundRequest.status, 'REJECTED');
+
+  // Resubmit after rejection -> approve creates CashFlowVoucher linked to salesOrderId & returnRequestId
+  await rmaService.submitRefundRequest(rma._id, { note: 'Đã cập nhật đúng STK' }, seller);
+  const { rma: approvedRma, voucher } = await rmaService.approveRefundRequest(
+    rma._id,
+    { paymentMethod: 'BANK_TRANSFER', note: 'Hoàn 100% lỗi xưởng' },
+    accountant
+  );
+  assert.equal(approvedRma.refundRequest.status, 'APPROVED');
+  assert.equal(approvedRma.status, 'ACCOUNTANT_APPROVED');
+  assert.equal(voucher.flowType, 'CASH_OUT');
+  assert.equal(voucher.amount, 250000);
+  assert.equal(String(voucher.salesOrderId), String(order._id));
+  assert.equal(String(voucher.returnRequestId), String(rma._id));
+});
+
+

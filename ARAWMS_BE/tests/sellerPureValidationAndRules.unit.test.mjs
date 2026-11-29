@@ -144,11 +144,29 @@ test('[N][A] verifyWebhook: returns 200 challenge on valid token, 403 on wrong t
   assert.equal(missing.statusCode, 400);
 });
 
-test('[N][A][B] validateCreateCustomer: accepts trimmed fullName and rejects missing or whitespace-only', () => {
+test('[N][A][B] validateCreateCustomer: accepts valid fullName/phone/email and rejects invalid inputs', () => {
   assert.equal(runMiddleware(validateCreateCustomer, { body: { fullName: 'Nguyễn Minh Anh' } }).nextCalled, true);
+  assert.equal(
+    runMiddleware(validateCreateCustomer, {
+      body: { fullName: 'Nguyễn Minh Anh', phone: '0987654321', email: 'anh@arastore.vn' },
+    }).nextCalled,
+    true
+  );
 
   for (const fullName of [undefined, null, '', '   ']) {
     const r = runMiddleware(validateCreateCustomer, { body: { fullName } });
+    assert.equal(r.nextCalled, false);
+    assert.equal(r.statusCode, 400);
+  }
+
+  for (const phone of ['12345', '1987654321', '09876abcde']) {
+    const r = runMiddleware(validateCreateCustomer, { body: { fullName: 'Khách A', phone } });
+    assert.equal(r.nextCalled, false);
+    assert.equal(r.statusCode, 400);
+  }
+
+  for (const email of ['not-an-email', 'a@b', 'a@b.', '@domain.com', 'a b@domain.com', 'a@b@c.com']) {
+    const r = runMiddleware(validateCreateCustomer, { body: { fullName: 'Khách A', email } });
     assert.equal(r.nextCalled, false);
     assert.equal(r.statusCode, 400);
   }

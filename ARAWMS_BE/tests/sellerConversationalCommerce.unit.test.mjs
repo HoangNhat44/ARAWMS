@@ -12,8 +12,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { PassThrough } from 'node:stream';
 import mongoose from 'mongoose';
 import axios from 'axios';
+import { v2 as cloudinary } from 'cloudinary';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 
 import Role from '../src/models/Role.model.js';
@@ -276,6 +278,45 @@ test('[N][A][B] crmProfile.getCustomerList & getCustomerById: filters by search/
   assert.equal(detail.latestPageName, 'AraStore Main');
 
   await assert.rejects(() => crmService.getCustomerById(deletedCust._id), /không tồn tại/);
+
+  // Auto-reconcile legacy/imported customers whose cached totalOrders/totalSpent were 0 despite existing SalesOrders
+  const seller = await createSellerUser();
+  const { sku } = await createProductAndSku();
+  const importedCust = await Customer.create({
+    customerCode: 'CUST-SYNC1',
+    fullName: 'Khách Import Cũ',
+    phone: '0968638609',
+    totalOrders: 0,
+    totalSpent: 0,
+  });
+  await SalesOrder.create({
+    orderCode: 'ARA-SYNC01',
+    customerId: importedCust._id,
+    sellerId: seller._id,
+    channel: 'SHOPEE',
+    status: 'CONFIRMED_RESERVED',
+    items: [{ skuId: sku._id, skuCode: sku.skuCode, skuBarcode: sku.skuBarcode, orderedQty: 1, unitSalePrice: 410563 }],
+    financialSummary: { itemsSubtotal: 410563, shippingFee: 0, discountAmount: 0, totalOrderAmount: 410563, expectedCodAmount: 410563 },
+  });
+  await SalesOrder.create({
+    orderCode: 'ARA-SYNC02-CANCEL',
+    customerId: importedCust._id,
+    sellerId: seller._id,
+    channel: 'SHOPEE',
+    status: 'CANCELLED',
+    items: [{ skuId: sku._id, skuCode: sku.skuCode, skuBarcode: sku.skuBarcode, orderedQty: 1, unitSalePrice: 500000 }],
+    financialSummary: { itemsSubtotal: 500000, shippingFee: 0, discountAmount: 0, totalOrderAmount: 500000, expectedCodAmount: 500000 },
+  });
+
+  const syncedList = await crmService.getCustomerList({ search: '0968638609' });
+  assert.equal(syncedList.items.length, 1);
+  assert.equal(syncedList.items[0].totalOrders, 1);
+  assert.equal(syncedList.items[0].totalSpent, 410563);
+  assert.equal(syncedList.summary.totalRevenue, 1150000 + 410563);
+
+  const syncedDetail = await crmService.getCustomerById(importedCust._id);
+  assert.equal(syncedDetail.totalOrders, 1);
+  assert.equal(syncedDetail.totalSpent, 410563);
 });
 
 test('[N] crmProfile: getCustomerInteractionHistory & getCustomerPurchaseHistory return sorted histories', async () => {
@@ -580,3 +621,148 @@ test('[N][B] notificationTemplate.sendOrderNotificationToChat: strips technical 
   assert.equal(String(msg2._id), String(msg1._id));
   assert.equal(await ChatMessage.countDocuments({ conversationId: conv._id }), 1);
 });
+
+test('[N][A] notificationTemplate & sendCustomerAttachments & crmProfile contact validation: Meta standard/24h-tag/error paths and attachment delivery', async () => {
+  const seller = await createSellerUser();
+
+  // 1. crmProfile phone/email validation error branches
+  await assert.rejects(
+    () => crmService.createCustomer({ fullName: 'Khách Sai SĐT', phone: '12345' }, seller),
+    /Số điện thoại không đúng định dạng/
+  );
+  await assert.rejects(
+    () => crmService.createCustomer({ fullName: 'Khách Sai Email', email: 'bad-email@domain' }, seller),
+    /Email không đúng định dạng/
+  );
+
+  const cust = await Customer.create({
+    customerCode: 'CUST-META-ATT',
+    facebookPsid: 'PSID_META_999',
+    fullName: 'Khách Meta & Ảnh',
+  });
+  const conv = await ChatConversation.create({
+    fbConversationId: 'fb_conv_meta_att',
+    pageId: 'PAGE_TEST',
+    customerId: cust._id,
+  });
+
+  // 2. notificationTemplate: Standard Meta send success (CONFIRM_REQUEST quick_replies)
+  ENV.FB.getPageToken = () => 'VALID_TOKEN';
+  axios.post = async () => ({ data: { message_id: 'fb_tpl_ok_1' } });
+  const notifOk = await notificationTemplateService.sendOrderNotificationToChat({
+    order: { _id: new mongoose.Types.ObjectId(), orderCode: 'ORD-M1', customerId: cust._id, conversationId: conv._id },
+    messageText: 'Phiếu xác nhận đơn #ORD-M1',
+    notificationType: 'CONFIRM_REQUEST',
+    senderSellerId: seller._id,
+  });
+  assert.equal(notifOk.deliveryStatus, 'DELIVERED');
+  assert.equal(notifOk.fbMessageId, 'fb_tpl_ok_1');
+
+  // 3. notificationTemplate: 24h window error (code 10) triggers MESSAGE_TAG fallback
+  let metaCalls = 0;
+  axios.post = async (_url, payload) => {
+    metaCalls += 1;
+    if (metaCalls === 1) {
+      throw { response: { data: { error: { code: 10, message: 'Outside 24h window' } } } };
+    }
+    assert.equal(payload.messaging_type, 'MESSAGE_TAG');
+    return { data: { message_id: 'fb_tpl_tag_2' } };
+  };
+  const notifTag = await notificationTemplateService.sendOrderNotificationToChat({
+    order: { _id: new mongoose.Types.ObjectId(), orderCode: 'ORD-M2', customerId: cust._id, conversationId: conv._id },
+    messageText: 'Xác nhận chốt đơn #ORD-M2',
+    notificationType: 'CANCEL_INQUIRY',
+    senderSellerId: seller._id,
+  });
+  assert.equal(metaCalls, 2);
+  assert.equal(notifTag.deliveryStatus, 'DELIVERED');
+
+  // 4. notificationTemplate: non-24h network error does NOT waste a 2nd Meta fallback call
+  let errCalls = 0;
+  axios.post = async () => {
+    errCalls += 1;
+    throw new Error('ETIMEDOUT');
+  };
+  const notifErr = await notificationTemplateService.sendOrderNotificationToChat({
+    order: { _id: new mongoose.Types.ObjectId(), orderCode: 'ORD-M3', customerId: cust._id, conversationId: conv._id },
+    messageText: 'Cập nhật vận đơn #ORD-M3',
+    senderSellerId: seller._id,
+  });
+  assert.equal(errCalls, 1);
+  assert.equal(notifErr.deliveryStatus, 'FAILED_META_ERROR');
+
+  // 5. sendCustomerAttachments: Cloudinary memoryStorage + NOT_CONNECTED, DELIVERED, FAILED_24H_EXPIRED & fallback local
+  const origUploadStream = cloudinary.uploader.upload_stream;
+  const origCloudEnv = {
+    name: process.env.CLOUDINARY_CLOUD_NAME,
+    key: process.env.CLOUDINARY_API_KEY,
+    secret: process.env.CLOUDINARY_API_SECRET,
+  };
+  try {
+    process.env.CLOUDINARY_CLOUD_NAME = 'demo-cloud';
+    process.env.CLOUDINARY_API_KEY = 'demo-key';
+    process.env.CLOUDINARY_API_SECRET = 'demo-secret';
+    cloudinary.uploader.upload_stream = (opts, cb) => {
+      const stream = new PassThrough();
+      stream.on('finish', () => {
+        cb(null, {
+          secure_url: `https://res.cloudinary.com/demo-cloud/image/upload/${opts.folder}/${opts.public_id}.png`,
+          public_id: `${opts.folder}/${opts.public_id}`,
+        });
+      });
+      return stream;
+    };
+
+    const memoryFiles = [
+      {
+        originalname: 'anh-dan-clipboard.png',
+        mimetype: 'image/png',
+        size: 16,
+        buffer: Buffer.from('fake-png-payload'),
+      },
+    ];
+    ENV.FB.getPageToken = () => '';
+    const attCloud = await chatInterfaceService.sendCustomerAttachments(conv._id, memoryFiles, 'Ảnh sản phẩm', seller);
+    assert.equal(attCloud.deliveryStatus, 'NOT_CONNECTED');
+    assert.equal(attCloud.attachments.length, 1);
+    assert.match(attCloud.attachments[0].url, /^https:\/\/res\.cloudinary\.com\/demo-cloud\/image\/upload\/ARASTORE\/tep-tin-chat\//);
+
+    ENV.FB.getPageToken = () => 'VALID_TOKEN';
+    axios.post = async () => ({ data: { message_id: 'fb_att_ok_1' } });
+    const attOk = await chatInterfaceService.sendCustomerAttachments(conv._id, memoryFiles, '', seller);
+    assert.equal(attOk.deliveryStatus, 'DELIVERED');
+    assert.match(attOk.attachments[0].url, /^https:\/\/res\.cloudinary\.com\//);
+
+    axios.post = async () => {
+      throw { response: { data: { error: { code: 10, message: '24h expired' } } } };
+    };
+    const att24h = await chatInterfaceService.sendCustomerAttachments(conv._id, memoryFiles, 'Gửi ảnh', seller);
+    assert.equal(att24h.deliveryStatus, 'FAILED_24H_EXPIRED');
+
+    // Fallback local khi môi trường offline chưa khai báo CLOUDINARY_*
+    delete process.env.CLOUDINARY_CLOUD_NAME;
+    delete process.env.CLOUDINARY_API_KEY;
+    delete process.env.CLOUDINARY_API_SECRET;
+    const legacyPathFiles = [
+      {
+        filename: 'anh-dan-1.png',
+        originalname: 'anh-dan-1.png',
+        mimetype: 'image/png',
+        size: 1234,
+        path: new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'),
+      },
+    ];
+    ENV.FB.getPageToken = () => '';
+    const attFallback = await chatInterfaceService.sendCustomerAttachments(conv._id, legacyPathFiles, '', seller);
+    assert.equal(attFallback.attachments[0].url, '/uploads/chat/anh-dan-1.png');
+  } finally {
+    cloudinary.uploader.upload_stream = origUploadStream;
+    if (origCloudEnv.name === undefined) delete process.env.CLOUDINARY_CLOUD_NAME;
+    else process.env.CLOUDINARY_CLOUD_NAME = origCloudEnv.name;
+    if (origCloudEnv.key === undefined) delete process.env.CLOUDINARY_API_KEY;
+    else process.env.CLOUDINARY_API_KEY = origCloudEnv.key;
+    if (origCloudEnv.secret === undefined) delete process.env.CLOUDINARY_API_SECRET;
+    else process.env.CLOUDINARY_API_SECRET = origCloudEnv.secret;
+  }
+});
+

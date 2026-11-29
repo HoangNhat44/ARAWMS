@@ -491,9 +491,74 @@ test('[N][A] marketplaceOrderImport.processImportOrders & approveImportedOrdersB
   assert.equal(importRes.rejectedOrders.length, 2);
   assert.equal((await Sku.findById(activeSku._id)).reservedQty, 2);
 
+  // Kiểm tra khách hàng tạo từ import được cập nhật đúng totalOrders và totalSpent
+  const importedCustomer = await Customer.findById(importRes.orders[0].customerId).lean();
+  assert.equal(importedCustomer.totalOrders, 1);
+  assert.equal(importedCustomer.totalSpent, 400000);
+
   // Idempotent approve on already APPROVED imported order & bulk approve empty check
   const approved = await marketplaceService.approveImportedOrder(importRes.orders[0]._id, warehouse);
   assert.equal(approved.status, 'CONFIRMED_RESERVED');
 
   await assert.rejects(() => marketplaceService.approveImportedOrdersBulk([], warehouse), /ít nhất một đơn hàng/);
 });
+
+test('[N][A] orderService.getOrderById, syncOrderWithGhn, switchOrderGhnStatus, and background GHN grace fallback', async () => {
+  const seller = await createUser('SELLER');
+  const { sku } = await seedSku({ onHandQty: 20, reservedQty: 0 });
+
+  // 1. POS order skips GHN sync cleanly
+  const posOrder = await orderService.createPosDirectOrder(
+    { items: [{ skuId: sku._id, orderedQty: 1, unitSalePrice: 200000 }] },
+    seller
+  );
+  const posSync = await orderService.syncOrderWithGhn(posOrder._id, seller);
+  assert.equal(posSync.chatNotified, false);
+
+  // 2. PENDING order cannot sync GHN until confirmed; getOrderById succeeds
+  const pendingOrder = await orderService.createDirectOrder(
+    {
+      shippingRecipient: { name: 'Khách GHN', phone: '0987654321', address: '12 Cầu Giấy, Hà Nội' },
+      items: [{ skuId: sku._id, orderedQty: 1, unitSalePrice: 200000 }],
+      autoConfirm: false,
+    },
+    seller
+  );
+  const detail = await orderService.getOrderById(pendingOrder._id);
+  assert.equal(detail.orderCode, pendingOrder.orderCode);
+  await assert.rejects(() => orderService.syncOrderWithGhn(pendingOrder._id, seller), /Chờ xác nhận/);
+
+  // 3. Confirm order -> syncOrderWithGhn updates status -> switchOrderGhnStatus transitions to delivering
+  await orderService.confirmOrderReserve(pendingOrder._id, seller);
+  const synced = await orderService.syncOrderWithGhn(pendingOrder._id, seller);
+  assert.ok(synced.warehouseFulfillment.waybillCode);
+
+  const switched = await orderService.switchOrderGhnStatus(pendingOrder._id, 'delivering', seller);
+  assert.equal(switched.warehouseFulfillment.ghnStatus, 'delivering');
+  assert.equal(switched.status, 'CARRIER_PICKED_UP');
+  await assert.rejects(() => orderService.switchOrderGhnStatus(pendingOrder._id, '', seller), /chọn trạng thái GHN/);
+
+  // 4. Slow GHN (>1200ms) returns CONFIRMED_RESERVED immediately without hanging HTTP response, then persists waybill in background
+  ghnService.createShippingOrderFromSalesOrder = async (ord) => {
+    await new Promise((r) => setTimeout(r, 1350));
+    return {
+      waybillCode: `GHN-ASYNC-${ord.orderCode}`,
+      ghnStatus: 'ready_to_pick',
+      ghnStatusName: 'Chờ lấy hàng',
+    };
+  };
+  const asyncOrder = await orderService.createDirectOrder(
+    {
+      shippingRecipient: { name: 'Khách Async', phone: '0911222333', address: '20 Xuân Thủy, HN' },
+      items: [{ skuId: sku._id, orderedQty: 1, unitSalePrice: 200000 }],
+      autoConfirm: true,
+    },
+    seller
+  );
+  assert.equal(asyncOrder.status, 'CONFIRMED_RESERVED');
+  // Wait briefly for background GHN task to persist waybillCode into MongoDB
+  await new Promise((r) => setTimeout(r, 350));
+  const persisted = await SalesOrder.findById(asyncOrder._id).lean();
+  assert.equal(persisted.warehouseFulfillment.waybillCode, `GHN-ASYNC-${asyncOrder.orderCode}`);
+});
+
