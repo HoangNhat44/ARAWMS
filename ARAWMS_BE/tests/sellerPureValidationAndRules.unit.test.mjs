@@ -201,7 +201,7 @@ test('[N][B] notificationTemplate builders: format confirmation, confirmed, canc
   const confirmText = buildOrderConfirmationText(sampleOrder);
   assert.match(confirmText, /#ORD-00088/);
   assert.match(confirmText, /Giảm giá/);
-  assert.match(confirmText, /Size: M/);
+  assert.match(confirmText, /Kích cỡ: M/);
 
   const noDiscountText = buildOrderConfirmationText({
     orderCode: 'ORD-00089',

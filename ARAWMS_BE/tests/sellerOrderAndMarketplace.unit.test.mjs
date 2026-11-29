@@ -389,10 +389,13 @@ test('[N][A] Facebook chat order actions & getOrderList: allow FB orders, block 
   await assert.rejects(() => orderService.simulateCustomerConfirm(shopeeOrder._id, sellerB), /Facebook/);
   await assert.rejects(() => orderService.sendCancelConfirmationInquiry(shopeeOrder._id, 'Lý do', sellerB), /Facebook/);
 
-  // getOrderList filtering & statusCounts
-  const ownOnly = await orderService.getOrderList({}, sellerA);
+  // getOrderList filtering & statusCounts (mặc định xem tất cả; sellerId='ME' lọc đơn của mình)
+  const ownOnly = await orderService.getOrderList({ sellerId: 'ME' }, sellerA);
   assert.equal(ownOnly.items.length, 1);
   assert.equal(ownOnly.statusCounts.CONFIRMED_RESERVED, 1);
+
+  const allDefault = await orderService.getOrderList({}, sellerA);
+  assert.equal(allDefault.items.length, 2);
 
   const viewAll = await orderService.getOrderList({ viewAll: 'true', channel: 'SHOPEE' }, sellerA);
   assert.equal(viewAll.items.length, 1);
