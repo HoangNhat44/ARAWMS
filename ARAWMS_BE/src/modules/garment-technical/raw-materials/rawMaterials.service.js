@@ -401,6 +401,48 @@ export const getRawMaterialById = async (id) => {
   };
 };
 
+const toMaterialCodePart = (value) => String(value ?? '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .replace(/[đĐ]/g, 'D')
+  .toUpperCase()
+  .replace(/[^A-Z0-9]/g, '');
+
+const generateRawMaterialCode = async ({ materialType, materialName, color }) => {
+  const prefix = materialType === 'FABRIC' ? 'NVL' : 'NPL';
+  const nameCode = materialName
+    .split(/[^\p{L}\p{N}\p{M}]+/u)
+    .map(toMaterialCodePart)
+    .filter(Boolean)
+    .join('-') || 'VAT-LIEU';
+  const colorCode = toMaterialCodePart(color) || 'KHONG-MAU';
+  const codePrefix = `${prefix}-${nameCode}-${colorCode}`;
+  const [latest] = await RawMaterial.aggregate([
+    { $match: { materialCode: new RegExp(`^${codePrefix}-\\d+$`) } },
+    { $project: { suffix: { $regexFind: { input: '$materialCode', regex: /-(\d+)$/ } } } },
+    {
+      $group: {
+        _id: null,
+        maximum: {
+          $max: {
+            $convert: { input: { $arrayElemAt: ['$suffix.captures', 0] }, to: 'long', onError: null, onNull: null },
+          },
+        },
+      },
+    },
+  ]);
+
+  return CounterSequence.getNextSequence(`RAW_MATERIAL_CODE_${codePrefix}`, codePrefix, 3, {
+    minimum: Number(latest?.maximum ?? 0),
+  });
+};
+
+const duplicateRawMaterialCode = (code) => {
+  const error = new Error(`Mã nguyên phụ liệu "${code}" đã tồn tại trong hệ thống. Vui lòng chọn mã khác.`);
+  error.status = 409;
+  return error;
+};
+
 /**
  * Tạo mới một nguyên phụ liệu.
  *
@@ -438,17 +480,9 @@ export const createRawMaterial = async (data = {}, user) => {
     throw error;
   }
 
-  let code = String(data.materialCode || '').trim().toUpperCase();
-  if (!code) {
-    const prefix = data.materialType === 'FABRIC' ? 'RM-FAB' : 'RM-AUX';
-    code = await CounterSequence.getNextSequence('RAW_MATERIAL_CODE', prefix, 5);
-  } else {
-    const existing = await RawMaterial.findOne({ materialCode: code });
-    if (existing) {
-      const error = new Error(`Mã nguyên phụ liệu "${code}" đã tồn tại trong hệ thống. Vui lòng chọn mã khác.`);
-      error.status = 409;
-      throw error;
-    }
+  const manualCode = String(data.materialCode || '').trim().toUpperCase();
+  if (manualCode && await RawMaterial.exists({ materialCode: manualCode })) {
+    throw duplicateRawMaterialCode(manualCode);
   }
 
   // Phân quyền nghiệp vụ: Định mức tồn kho, giá vốn và nhà cung cấp do Owner quyết định
@@ -461,7 +495,6 @@ export const createRawMaterial = async (data = {}, user) => {
   }
 
   const newMaterial = new RawMaterial({
-    materialCode: code,
     materialName: data.materialName.trim(),
     materialType: data.materialType,
     category: data.category.trim().toUpperCase(),
@@ -480,7 +513,16 @@ export const createRawMaterial = async (data = {}, user) => {
     pendingPutawayQty: 0,
   });
 
-  await newMaterial.save();
+  for (let attempt = 1; ; attempt += 1) {
+    newMaterial.materialCode = manualCode || await generateRawMaterialCode(newMaterial);
+    try {
+      await newMaterial.save();
+      break;
+    } catch (error) {
+      if (error.code !== 11000 || !error.keyPattern?.materialCode) throw error;
+      if (manualCode || attempt >= 3) throw duplicateRawMaterialCode(newMaterial.materialCode);
+    }
+  }
   return getRawMaterialById(newMaterial._id);
 };
 
