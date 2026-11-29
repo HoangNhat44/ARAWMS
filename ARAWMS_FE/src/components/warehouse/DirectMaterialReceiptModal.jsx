@@ -1,28 +1,30 @@
 /*
  * File: DirectMaterialReceiptModal.jsx
- * Description: Receives direct purchases and technician-request deliveries through the shared stock, label, and putaway flow.
+ * Mô tả: UC-062, UC-061, UC-057 - Nhận hàng mua trực tiếp và hàng giao theo yêu cầu của kỹ thuật qua luồng chung: nhập tồn, in tem và phân bổ kệ.
  */
 import { useEffect, useRef, useState } from 'react';
 import { materialInboundService as api } from '../../services/materialInboundService';
-import { MATERIAL_UNIT_OPTIONS, isFractionalMaterialUnit } from '../../utils/materialUnits';
+import { MATERIAL_UNIT_OPTIONS, isFractionalMaterialUnit, materialUnitLabel } from '../../utils/materialUnits';
 import { toId as id } from '../../utils/warehouseFormat';
 
 const field = { width: '100%', padding: '10px', border: '1px solid #ded0bf', borderRadius: 8, background: '#fff' };
 const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 14 };
-/** Formats a stored timestamp as the viewer's calendar date (YYYY-MM-DD), not the UTC date. */
+/** Định dạng thời điểm đã lưu thành ngày theo lịch của người xem (YYYY-MM-DD), không phải ngày UTC. */
 const localDate = (value) => {
   const date = value ? new Date(value) : new Date();
   return Number.isNaN(date.getTime()) ? ''
     : new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
+// Các hàm tiện ích: ngày hôm nay, ép số, làm tròn 3 chữ số thập phân
 const today = () => localDate();
 const qty = (value) => Number(value || 0);
 const round = (value) => Math.round((Number(value) + Number.EPSILON) * 1000) / 1000;
+// Bổ sung danh sách cuộn / lô (rỗng) cho mỗi dòng nếu chưa có
 const withReceiptObjects = (lines = []) => lines.map((line) => ({ ...line,
   rolls: Array.isArray(line.rolls) ? line.rolls : [],
   lots: Array.isArray(line.lots) ? line.lots.map((lot) => ({ ...lot,
     allocations: Array.isArray(lot.allocations) ? lot.allocations : [] })) : [] }));
-const unitName = Object.fromEntries(MATERIAL_UNIT_OPTIONS.map(({ value, shortLabel }) => [value, shortLabel]));
+// Gom các ô kệ theo kệ để hiển thị trong ô chọn vị trí
 const rackOptionGroups = (locations) => {
   const groups = new Map();
   for (const location of locations) {
@@ -33,11 +35,14 @@ const rackOptionGroups = (locations) => {
   }
   return [...groups.values()].sort((a, b) => a.rackCode.localeCompare(b.rackCode, 'vi'));
 };
+// Nhãn hiển thị của một ô kệ trong ô chọn
 const rackBinOptionLabel = (location) =>
   `Kệ ${location.rackCode || '—'} · ${location.rackName || location.rackCode || 'Chưa đặt tên'} — Ô ${location.locationCode || location.displayName || '—'}`;
 const statusName = { DRAFT: 'Nháp', WAITING_QC: 'Chờ kiểm tra', READY_TO_CONFIRM: 'Sẵn sàng xác nhận', COMPLETED: 'Đã xác nhận' };
+// Khóa lưu bản nháp phiếu nhập trực tiếp trên máy theo tài khoản
 const storageKey = (user) => `arawms-material-direct-drafts:${id(user)}`;
 
+// Đọc / lưu / xóa bản nháp phiếu nhập trực tiếp trong localStorage
 export function getDirectLocalDrafts(user) {
   try { return JSON.parse(localStorage.getItem(storageKey(user)) || '[]'); } catch { return []; }
 }
@@ -49,8 +54,10 @@ function removeLocalDraft(user, key) {
   localStorage.setItem(storageKey(user), JSON.stringify(getDirectLocalDrafts(user)
     .filter((item) => item.form.draftKey !== key)));
 }
+// Tạo form phiếu nhập trống và một dòng nguyên phụ liệu trống
 const blankForm = (user, locations) => {
-  const available = locations.filter((item) => item.warehouseType === 'RAW_MATERIAL' && item.layoutBin && item.zoneCode === 'A');
+  // UC-062 - [QUẢN LÝ KHU KHO] Vị trí nhận của phiếu nhập ngoài kế hoạch: ô kệ của mọi khu nguyên phụ liệu trên sơ đồ kho
+  const available = locations.filter((item) => item.warehouseType === 'RAW_MATERIAL' && item.layoutBin);
   const preferred = available.find((item) => id(item) === id(user?.currentWarehouseId || user?.warehouseId)) || available[0];
   return { receiptSource: 'DIRECT', draftKey: crypto.randomUUID(), receivedAt: today(),
     receivingLocationId: id(preferred), supplierId: '', purchaseSourceName: '',
@@ -61,7 +68,7 @@ const blankLine = (material) => ({ clientLineId: crypto.randomUUID(), rawMateria
   inspectionConclusion: '', rolls: material.materialType === 'FABRIC' ? [{ clientLineId: crypto.randomUUID(),
     widthCm: material.widthCm || '', lengthMeters: '', quality: '', locationId: '' }] : [], lots: [] });
 
-/** Builds a warehouse allocation row from the technician-approved request snapshot. */
+/** Tạo dòng phân bổ của kho từ dữ liệu yêu cầu đã được kỹ thuật duyệt. */
 function requestReceiptLine(source, index) {
   const material = source.rawMaterialId;
   const acceptedQty = qty(source.acceptedQty ?? source.requestedQty);
@@ -86,7 +93,7 @@ function requestReceiptLine(source, index) {
     inspectedByUserId: id(source.inspectedByUserId), rolls, lots };
 }
 
-/** Each accessory line creates at most one barcode per quality lot, never one barcode per piece. */
+/** Mỗi dòng phụ liệu tạo tối đa một barcode cho mỗi lô chất lượng, không bao giờ mỗi chiếc một barcode. */
 function updateLine(line, patch, material) {
   const next = { ...line, ...patch };
   if (material?.materialType === 'FABRIC') {
@@ -115,6 +122,7 @@ function updateLine(line, patch, material) {
   return next;
 }
 
+/** Hộp thoại phiếu nhập nguyên phụ liệu: nhập thông tin giao hàng, kiểm hàng, chọn kệ, lưu nháp, xác nhận nhập kho và in tem. */
 export default function DirectMaterialReceiptModal({ target, options, user, onClose, onChanged, onMaterialCreated }) {
   const [form, setForm] = useState(() => blankForm(user, options.locations));
   const [inboundRequest, setInboundRequest] = useState(null);
@@ -132,7 +140,7 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
     category: 'BUTTON', unit: 'PIECE', unitCost: 0, color: '', widthCm: '' });
   const [putaway, setPutaway] = useState({ objectBarcode: '', locationBarcode: '', quantity: '' });
   const [availableLocations, setAvailableLocations] = useState(options.locations);
-  // Supplier names typed on earlier unplanned receipts (not in the supplier catalog), newest first.
+  // Tên nhà cung cấp được gõ trên các phiếu nhập ngoài kế hoạch trước đây (không có trong danh mục), mới nhất trước.
   const [externalSuppliers, setExternalSuppliers] = useState(options.externalSuppliers || []);
   const [locationOpen, setLocationOpen] = useState(false);
   const [newLocation, setNewLocation] = useState({ locationCode: '', rackCode: '', shelfCode: '',
@@ -146,7 +154,7 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
   const requestMode = Boolean(form.inboundRequestId);
   const receiving = availableLocations.find((item) => id(item) === form.receivingLocationId);
   const acceptedBins = availableLocations.filter((item) => item.warehouseType === 'RAW_MATERIAL' &&
-    item.layoutBin && item.zoneCode === 'A' && item.rackCode && item.rackActive !== false);
+    item.layoutBin && item.rackCode && item.rackActive !== false); // UC-062 - [QUẢN LÝ KHU KHO] ô kệ đạt chuẩn thuộc mọi khu nguyên phụ liệu
   const acceptedRackGroups = rackOptionGroups(acceptedBins);
   const rejectedBins = availableLocations.filter((item) => item.warehouseType === 'DEFECT_QUARANTINE');
   const totals = new Map();
@@ -191,6 +199,7 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
     if (target.kind === 'new') return;
     if (target.kind === 'request') {
       let active = true;
+      // Mở phiếu nhận hàng từ yêu cầu nhập của kỹ thuật
       const openRequest = async () => {
         const request = target.request;
         setInboundRequest(request);
@@ -205,7 +214,7 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
         const requestedBin = options.locations.find((item) => id(item) === id(request.receivingLocationId) &&
           item.warehouseType === 'RAW_MATERIAL');
         const suggestedBin = requestedBin || options.locations.find((item) =>
-          item.warehouseType === 'RAW_MATERIAL' && (item.layoutBin && item.zoneCode === 'A' || request.ticketType === 'INBOUND_REQUEST') &&
+          item.warehouseType === 'RAW_MATERIAL' && (item.layoutBin || request.ticketType === 'INBOUND_REQUEST') &&
           (request.ticketType === 'INBOUND_REQUEST' || !item.capacityUnit || matchingUnits.every((unit) => unit === item.capacityUnit)));
         const supplierIds = [...new Set(request.requestLines.map((line) => id(line.supplierId)).filter(Boolean))];
         const sourceValues = { supplierId: supplierIds.length === 1 ? supplierIds[0] : '',
@@ -238,6 +247,7 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
       openRequest().catch((failure) => { if (active) setError(failure.message); });
       return () => { active = false; };
     }
+    // Tải phiếu nhập đã có (hoặc bản nháp) để tiếp tục chỉnh sửa
     const load = async () => {
       try {
         let saved;
@@ -275,11 +285,12 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
     load();
   }, [target.kind, target.id]);
 
+  // Cập nhật form và cập nhật một dòng nguyên phụ liệu
   const change = (patch) => setForm((current) => ({ ...current, ...patch }));
   const changeLine = (index, patch) => setForm((current) => ({ ...current,
     receiptLines: current.receiptLines.map((line, row) => row === index
       ? updateLine(line, patch, materials.get(id(line.rawMaterialId))) : line) }));
-  // Older drafts and plan tickets saved rolls without a width; fill it from the material catalog when known.
+  // Bản nháp và phiếu kế hoạch cũ lưu cuộn vải không có khổ; lấy khổ từ danh mục nguyên phụ liệu nếu biết.
   useEffect(() => {
     if (locked || !form.receiptLines?.length) return;
     let filled = false;
@@ -291,20 +302,24 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
     });
     if (filled) setForm((current) => ({ ...current, receiptLines }));
   }, [form.receiptLines, options.materials, savedMaterials, locked]);
+  // Cập nhật một cuộn vải trong dòng
   const changeRoll = (lineIndex, rollIndex, patch) => {
     const line = form.receiptLines[lineIndex];
     changeLine(lineIndex, { rolls: line.rolls.map((roll, row) => row === rollIndex ? { ...roll, ...patch } : roll) });
   };
+  // Thêm một nguyên phụ liệu vào phiếu
   const addMaterial = (material) => {
     change({ receiptLines: [...form.receiptLines, blankLine(material)] });
     setMaterialSearch('');
   };
+  // Lưu bản nháp trên máy (localStorage)
   const saveLocal = (currentForm = form, currentReceipt = receipt) => {
     keepLocalDraft(user, { form: currentForm, receipt: currentReceipt,
       confirmationKey: confirmationKey.current, savedAt: new Date().toISOString() });
     savedSignature.current = JSON.stringify(currentForm);
     onChanged();
   };
+  // Lưu bản nháp phiếu nhập lên máy chủ
   const saveDraft = async () => {
     try {
       let saved;
@@ -332,17 +347,20 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
       return null;
     }
   };
+  // Chạy tác vụ bất đồng bộ, hiển thị trạng thái bận và lỗi
   const run = async (task) => {
     if (busyRef.current) return;
     busyRef.current = true; setBusy(true); setError(''); setNotice('');
     try { await task(); } catch (failure) { setError(failure.message); }
     finally { busyRef.current = false; setBusy(false); }
   };
+  // Đóng hộp thoại (hỏi lại nếu còn thay đổi chưa lưu)
   const close = () => {
     if (!locked && JSON.stringify(form) !== savedSignature.current &&
       !window.confirm('Phiếu có dữ liệu chưa lưu. Đóng phiếu?')) return;
     onClose();
   };
+  // UC-062 - Xác nhận phiếu nhập kho
   const confirm = () => run(async () => {
     if (!form.receiptLines.length || form.receiptLines.some((line) => !qty(line.actualQty)))
       throw new Error('Mỗi dòng cần có số lượng thực nhận lớn hơn 0.');
@@ -415,7 +433,7 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
             setNewLocation((current) => ({ ...current,
               capacityUnit: current.capacityUnit || materials.get(id(form.receiptLines[0]?.rawMaterialId))?.unit || 'PIECE' }));
             setLocationOpen((current) => !current);
-          }}>{locationOpen ? 'Ẩn tạo vị trí' : 'Thêm vị trí Khu A'}</button>
+          }}>{locationOpen ? 'Ẩn tạo vị trí' : 'Thêm vị trí kho nguyên phụ liệu'}</button>
             {requestMode && form.receiptLines.some((line) => !acceptedBins.some((bin) =>
               !bin.capacityUnit || bin.capacityUnit === materials.get(id(line.rawMaterialId))?.unit)) &&
               <p>Chưa có ô kho nguyên phụ liệu phù hợp đơn vị vật tư. Hãy chọn hoặc thêm vị trí trước khi nhập kho.</p>}
@@ -444,7 +462,7 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
               !form.receiptLines.some((line) => id(line.rawMaterialId) === id(item.rawMaterialId)))
               .map((item) => <button type="button" className="btn-ara-secondary"
                 key={id(item.rawMaterialId)} onClick={() => addMaterial(item.rawMaterialId)}>
-                + {item.rawMaterialId.materialName} · còn {qty(item.remainingQty)} {unitName[item.rawMaterialId.unit] || item.rawMaterialId.unit}
+                + {item.rawMaterialId.materialName} · còn {qty(item.remainingQty)} {materialUnitLabel(item.rawMaterialId.unit)}
               </button>)}
           </div>}
           {!locked && !requestMode && <div className="material-reference-add-controls"><label>Tìm mã hoặc tên nguyên phụ liệu…
@@ -478,7 +496,7 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
             const eligibleQuarantine = rejectedBins.filter((item) => !item.capacityUnit || item.capacityUnit === material.unit);
             return <div className="material-line material-entry" key={line.clientLineId}>
               <div className="material-line-heading"><div><h3>{material.materialName}{material.color ? ` · ${material.color}` : ''}</h3>
-                <small>{material.materialCode} · {material.widthCm ? `${material.widthCm} cm · ` : ''}{unitName[material.unit] || material.unit}</small></div>
+                <small>{material.materialCode} · {material.widthCm ? `${material.widthCm} cm · ` : ''}{materialUnitLabel(material.unit)}</small></div>
                 {!locked && !requestMode && <button type="button" className="btn-ara-secondary" onClick={() => {
                   if (qty(line.actualQty) && !window.confirm(`Xóa dòng ${material.materialName} đã nhập dữ liệu?`)) return;
                   change({ receiptLines: form.receiptLines.filter((_, row) => row !== index) });
@@ -487,20 +505,20 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
               {requestMode && <><div><span>Nhà cung cấp</span><strong>{line.supplierNameSnapshot || 'Chưa xác định'}</strong></div>
                 <div><span>Đơn giá</span><strong>{line.unitCost === '' || line.unitCost == null ? 'Chưa có dữ liệu' : Number(line.unitCost).toLocaleString('vi-VN')}</strong></div>
                 <div><span>Ngày kiểm tra</span><strong>{line.inspectedAt ? new Date(line.inspectedAt).toLocaleDateString('vi-VN') : '—'}</strong></div></>}
-              {requestMode ? <div><span>Số lượng đạt</span><strong>{qty(line.acceptedQty)} {unitName[material.unit]}</strong></div> : fabric ? <div><span>Thực nhận</span><strong>{qty(line.actualQty)} {unitName[material.unit] || material.unit}</strong></div> :
-                  <label>Thực nhận ({unitName[material.unit]})<input style={field} type="number" min="0" disabled={locked}
+              {requestMode ? <div><span>Số lượng đạt</span><strong>{qty(line.acceptedQty)} {materialUnitLabel(material.unit)}</strong></div> : fabric ? <div><span>Thực nhận</span><strong>{qty(line.actualQty)} {materialUnitLabel(material.unit)}</strong></div> :
+                  <label>Thực nhận ({materialUnitLabel(material.unit)})<input style={field} type="number" min="0" disabled={locked}
                     step={isFractionalMaterialUnit(material.unit) ? '.001' : '1'} value={line.actualQty}
                     onChange={(event) => changeLine(index, { actualQty: event.target.value })} /></label>}
-              {!requestMode && (fabric ? <div><span>Không đạt</span><strong>{qty(line.rejectedQty)} m</strong></div> :
+              {!requestMode && (fabric ? <div><span>Không đạt</span><strong>{qty(line.rejectedQty)} mét</strong></div> :
                   <label>Không đạt<input style={field} type="number" min="0" disabled={locked}
                     step={isFractionalMaterialUnit(material.unit) ? '.001' : '1'} value={line.rejectedQty}
                     onChange={(event) => changeLine(index, { rejectedQty: event.target.value })} /></label>)}
-                <div><span>Nhập kho</span><strong className="material-reference-accepted">{qty(line.acceptedQty)} {unitName[material.unit]}</strong></div>
+                <div><span>Nhập kho</span><strong className="material-reference-accepted">{qty(line.acceptedQty)} {materialUnitLabel(material.unit)}</strong></div>
               </div>
               {fabric ? <><p className="material-reference-detail-heading">Chi tiết cây vải</p>
                 {line.rolls.map((roll, rollIndex) => <div key={roll.clientLineId} style={grid}>
-                  {requestMode && <small>Cây {roll.supplierRollCode || roll.lotCode || rollIndex + 1} · {roll.lengthMeters} m</small>}
-                  <label>Cây {rollIndex + 1} · chiều dài (m)<input style={field} type="number" min="0" step=".001" disabled={locked || requestMode}
+                  {requestMode && <small>Cây {roll.supplierRollCode || roll.lotCode || rollIndex + 1} · {roll.lengthMeters} mét</small>}
+                  <label>Cây {rollIndex + 1} · chiều dài (mét)<input style={field} type="number" min="0" step=".001" disabled={locked || requestMode}
                     value={roll.lengthMeters ?? ''} onChange={(event) => changeRoll(index, rollIndex, { lengthMeters: event.target.value })} /></label>
                   {!requestMode && <label>Kết quả<select style={field} value={roll.quality || ''} disabled={locked} onChange={(event) =>
                     changeRoll(index, rollIndex, { quality: event.target.value, locationId: '' })}>
@@ -521,7 +539,7 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
                 {!locked && !requestMode && <button type="button" className="btn-ara-secondary" onClick={() => changeLine(index, { rolls: [...line.rolls,
                   { clientLineId: crypto.randomUUID(), widthCm: material.widthCm || '', lengthMeters: '', quality: '', locationId: '' }] })}>+ Thêm cây vải</button>}
               </> : <>{line.lots.filter((lot) => requestMode || lot.quality === 'ACCEPTED').map((lot, lotIndex) => <label key={lot.clientLineId}>
-                {requestMode ? `Vị trí dự kiến · lô ${lot.supplierLotCode || lotIndex + 1} · ${lot.countedQty} ${unitName[material.unit]}` : `Vị trí dự kiến trong Khu ${receiving?.zoneCode || 'A'}`}<select style={field} disabled={locked}
+                {requestMode ? `Vị trí dự kiến · lô ${lot.supplierLotCode || lotIndex + 1} · ${lot.countedQty} ${materialUnitLabel(material.unit)}` : `Vị trí dự kiến trong Khu ${receiving?.zoneCode || 'nguyên phụ liệu'}`}<select style={field} disabled={locked}
                 value={id(lot.allocations?.[0]?.locationId)} onChange={(event) => changeLine(index, { lots: line.lots.map((item) => item.clientLineId === lot.clientLineId
                   ? { ...item, allocations: [{ locationId: event.target.value, quantity: item.countedQty }] } : item) })}>
                 <option value="">Chọn ô lưu trữ</option>{rackOptionGroups(eligibleBins).map((group) =>
@@ -540,16 +558,16 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
         </section>
         <section className="material-reference-summary"><div><h3>3. Tóm tắt nhập kho</h3>
           <p>{new Set(form.receiptLines.map((line) => id(line.rawMaterialId))).size} loại nguyên phụ liệu · {form.receiptLines.length} dòng nhập</p>
-          <p>{[...totals].map(([unit, amount]) => `${amount} ${unitName[unit] || unit}`).join(' · ') || 'Chưa có hàng nhập kho'}</p></div>
+          <p>{[...totals].map(([unit, amount]) => `${amount} ${materialUnitLabel(unit)}`).join(' · ') || 'Chưa có hàng nhập kho'}</p></div>
         </section>
         {locked && receipt?.status === 'COMPLETED' && <section className="material-card"><h3>In tem và xếp hàng</h3>
           <p>{labels.length} nguồn nhập đã có barcode. Phụ liệu nhỏ dùng một barcode cho mỗi lô; vải dùng barcode riêng cho từng cây.</p>
           <div className="material-table-wrap"><table className="material-inline-table"><thead><tr><th>Nguyên phụ liệu</th><th>Nhà cung cấp</th><th>Lô / cây vải</th><th>Barcode</th><th>Nhập</th><th>Còn lại</th><th>Trạng thái</th><th>Đơn giá</th><th>Thao tác</th></tr></thead><tbody>
             {labels.map((label) => <tr key={label.barcode}><td>{label.materialName}{label.color ? ` · ${label.color}` : ''}<small>{label.materialCode}{label.widthCm ? ` · ${label.widthCm} cm` : ''}</small></td>
               <td>{label.supplierName}</td><td>{label.lotOrRollCode || '—'}</td><td><code>{label.barcode}</code><small>Phiếu {label.receiptCode}</small></td>
-              <td>{label.quantity} {label.unit}</td><td>{label.remainingQuantity} {label.unit}</td>
+              <td>{label.quantity} {materialUnitLabel(label.unit)}</td><td>{label.remainingQuantity} {materialUnitLabel(label.unit)}</td>
               <td>{label.quality === 'REJECTED' ? 'Cách ly' : label.putawayComplete ? 'Đã xếp kho' : 'Chờ xếp kho'}</td>
-              <td>{label.unitCost == null ? 'Chưa có dữ liệu' : `${Number(label.unitCost).toLocaleString('vi-VN')} / ${label.unit}`}</td>
+              <td>{label.unitCost == null ? 'Chưa có dữ liệu' : `${Number(label.unitCost).toLocaleString('vi-VN')} / ${materialUnitLabel(label.unit)}`}</td>
               <td><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><button type="button" className="btn-ara-secondary"
                 onClick={() => setDetailLabel(label)}>Xem chi tiết</button><button type="button" className="btn-ara-secondary" onClick={async () => { const tab = window.open('', '_blank');
                 try { const { printMaterialLabels } = await import('../../utils/materialLabelPrint'); printMaterialLabels([label], tab); }
@@ -559,7 +577,7 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
               {detailLabel.color ? ` · ${detailLabel.color}` : ''}{detailLabel.widthCm ? ` · khổ ${detailLabel.widthCm} cm` : ''}</p>
               <p>Nhà cung cấp: {detailLabel.supplierName} · Phiếu nhập: {detailLabel.receiptCode}</p>
               <p>Lô / cây: {detailLabel.lotOrRollCode || '—'} · Ngày nhận: {(detailLabel.receivedAt && localDate(detailLabel.receivedAt)) || '—'}</p>
-              <p>Đơn giá: {detailLabel.unitCost == null ? 'Chưa có dữ liệu' : `${Number(detailLabel.unitCost).toLocaleString('vi-VN')} / ${detailLabel.unit}`} · Nhập ban đầu: {detailLabel.quantity} {detailLabel.unit} · Còn lại: {detailLabel.remainingQuantity} {detailLabel.unit}</p>
+              <p>Đơn giá: {detailLabel.unitCost == null ? 'Chưa có dữ liệu' : `${Number(detailLabel.unitCost).toLocaleString('vi-VN')} / ${materialUnitLabel(detailLabel.unit)}`} · Nhập ban đầu: {detailLabel.quantity} {detailLabel.unit} · Còn lại: {detailLabel.remainingQuantity} {detailLabel.unit}</p>
               <p>Trạng thái nguồn: {detailLabel.stockStatus} · Chất lượng: {detailLabel.quality === 'REJECTED' ? 'Không đạt / cách ly' : 'Đạt'}</p>
               <p>Vị trí dự kiến: {detailLabel.plannedLocationCodes?.join(', ') || '—'} · Vị trí thực tế: {detailLabel.actualLocationCodes?.join(', ') || 'Chưa xếp kho'}</p></div>
             <button type="button" className="btn-ara-secondary" onClick={() => setDetailLabel(null)}>Đóng chi tiết</button>

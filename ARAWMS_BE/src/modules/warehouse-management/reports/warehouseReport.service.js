@@ -2,10 +2,10 @@
  * File: warehouseReport.service.js
  * Author: Duy Anh
  * Date: 2026-11-19
- * Description: Warehouse statistics reports written by the warehouse manager for the Owner. A report is a
- * ManagerReport of type INVENTORY: the data is built by warehouseReportSnapshot.js (never typed by hand),
- * the manager adds a comment per section, then sends it. Sending freezes the data for good and stamps it
- * with a SHA-256 hash; the Owner reads it under "Báo cáo quản lý".
+ * Mô tả: UC-105, UC-106, UC-107 - Báo cáo thống kê kho do Quản lý kho lập gửi Chủ cửa hàng. Một báo cáo là
+ * ManagerReport loại INVENTORY: số liệu do warehouseReportSnapshot.js tạo (không bao giờ nhập tay),
+ * quản lý thêm nhận xét cho từng phần rồi gửi đi. Khi gửi, số liệu bị khóa vĩnh viễn và được đóng dấu
+ * bằng hash SHA-256; Chủ cửa hàng xem báo cáo tại mục "Báo cáo quản lý".
  */
 import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
@@ -20,14 +20,14 @@ const MAX_DAYS = 366;
 const DAY = 24 * 60 * 60 * 1000;
 const TZ = '+07:00';
 
-/** "YYYY-MM-DD" (Vietnam time) -> Date at the start of that day. */
+/** "YYYY-MM-DD" (giờ Việt Nam) -> Date tại thời điểm đầu ngày đó. */
 const startOfDay = (value) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return null;
   const date = new Date(`${value}T00:00:00${TZ}`);
   return Number.isNaN(date.getTime()) ? null : date;
 };
 
-/** Validates an inclusive day range and returns the half-open [from, to) used by the snapshot. */
+/** Kiểm tra khoảng ngày (tính cả hai đầu) và trả về khoảng nửa mở [from, to) dùng cho snapshot. */
 export const parsePeriod = (body) => {
   const from = startOfDay(body?.periodStart);
   const lastDay = startOfDay(body?.periodEnd);
@@ -39,7 +39,7 @@ export const parsePeriod = (body) => {
   return { from, to };
 };
 
-/** Comments typed by the manager: one per section, up to 2000 characters each. */
+/** Nhận xét do quản lý nhập: mỗi phần một nhận xét, tối đa 2000 ký tự. */
 const parseComments = (body) => {
   const source = body?.comments || {};
   if (typeof source !== 'object' || Array.isArray(source)) throw requestError('Nhận xét không hợp lệ', 'INVALID_COMMENTS');
@@ -50,14 +50,16 @@ const parseComments = (body) => {
   }));
 };
 
+// Kiểm tra id báo cáo hợp lệ
 const assertId = (reportId) => {
   if (!mongoose.isValidObjectId(reportId)) throw requestError('Mã báo cáo không hợp lệ', 'INVALID_REPORT_ID');
 };
 
+// Định dạng tiền VNĐ và ngày dd/mm/yyyy theo giờ Việt Nam
 const vnd = (value) => `${Math.round(Number(value) || 0).toLocaleString('vi-VN')} đ`;
 const day = (date) => new Date(date.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10).split('-').reverse().join('/');
 
-/** One-line summary shown in the Owner's report list. */
+/** Tóm tắt một dòng hiển thị trong danh sách báo cáo của Chủ cửa hàng. */
 const summaryOf = (snapshot) => {
   const fg = snapshot.finishedGoods;
   const issues = Object.values(fg.attention.groups).reduce((sum, list) => sum + list.length, 0) +
@@ -66,9 +68,10 @@ const summaryOf = (snapshot) => {
     `Nguyên phụ liệu: giá trị ${vnd(snapshot.materials.overview.value)}. ${issues} mục cần xử lý.`;
 };
 
+// Tính hash SHA-256 của nội dung báo cáo để chống sửa sau khi gửi
 const hashOf = (content) => createHash('sha256').update(JSON.stringify(content)).digest('hex');
 
-/** Report fields the warehouse page needs. */
+/** Các trường báo cáo mà trang kho cần. */
 const view = (report) => {
   const data = report.toJSON ? report.toJSON() : report;
   return { id: String(data._id || data.id), code: data.code, title: data.title, status: data.status,
@@ -77,19 +80,21 @@ const view = (report) => {
     reviewedAt: data.reviewedAt || null, ownerComment: data.ownerComment || '' };
 };
 
+// Tìm báo cáo kho (loại INVENTORY) theo id
 const findInventoryReport = async (reportId) => {
   assertId(reportId);
   const report = await ManagerReport.findOne({ _id: reportId, reportType: 'INVENTORY', isDeleted: { $ne: true } });
   if (!report) throw requestError('Không tìm thấy báo cáo', 'REPORT_NOT_FOUND', 404);
   return report;
 };
+// Chỉ cho phép thao tác khi báo cáo còn là bản nháp
 const assertDraft = (report) => {
   if (report.status !== 'DRAFT') {
     throw requestError('Báo cáo đã gửi Owner, số liệu đã khóa và không sửa được', 'REPORT_LOCKED', 409);
   }
 };
 
-/** Report history, newest first (drafts and sent reports). */
+/** UC-107 - Lịch sử báo cáo, mới nhất trước (gồm bản nháp và báo cáo đã gửi). */
 export async function listWarehouseReports() {
   const reports = await ManagerReport.find({ reportType: 'INVENTORY', isDeleted: { $ne: true } })
     .select('code title status periodStart periodEnd summary createdAt submittedAt reviewedAt')
@@ -97,11 +102,12 @@ export async function listWarehouseReports() {
   return { items: reports.map(view) };
 }
 
+// UC-107 - Xem chi tiết một báo cáo
 export async function getWarehouseReport(reportId) {
   return view(await findInventoryReport(reportId));
 }
 
-/** Creates a draft for the period with freshly built data. */
+/** UC-105 - Tạo báo cáo nháp cho khoảng thời gian với số liệu vừa tổng hợp. */
 export async function createWarehouseReport(body, user) {
   const range = parsePeriod(body);
   const author = await User.findById(user._id).select('fullName employeeCode roleCode').lean();
@@ -118,7 +124,7 @@ export async function createWarehouseReport(body, user) {
   return view(report);
 }
 
-/** Rebuilds the data of a draft (optionally for a new period); the manager's comments are kept. */
+/** UC-106 - Tổng hợp lại số liệu của bản nháp (có thể đổi khoảng thời gian); nhận xét của quản lý được giữ nguyên. */
 export async function refreshWarehouseReport(reportId, body) {
   const report = await findInventoryReport(reportId);
   assertDraft(report);
@@ -134,7 +140,7 @@ export async function refreshWarehouseReport(reportId, body) {
   return view(report);
 }
 
-/** Saves the manager's comments on a draft. */
+/** UC-106 - Lưu nhận xét của quản lý trên bản nháp. */
 export async function saveWarehouseReportDraft(reportId, body) {
   const report = await findInventoryReport(reportId);
   assertDraft(report);
@@ -144,7 +150,7 @@ export async function saveWarehouseReportDraft(reportId, body) {
   return view(report);
 }
 
-/** Sends the report: saves the last comments, freezes the data and stamps it with a hash. */
+/** UC-106 - Gửi báo cáo: lưu nhận xét cuối cùng, khóa số liệu và đóng dấu hash. */
 export async function submitWarehouseReport(reportId, body, user) {
   const report = await findInventoryReport(reportId);
   assertDraft(report);
@@ -153,14 +159,14 @@ export async function submitWarehouseReport(reportId, body, user) {
   const submittedAt = new Date();
   content.seal = { hash: hashOf({ ...content, seal: undefined }), sealedAt: submittedAt.toISOString(),
     sealedBy: content.author?.name || '' };
-  // Only a draft can be sent; the condition stops two sends racing each other.
+  // Chỉ bản nháp mới gửi được; điều kiện này chặn hai lần gửi chạy song song.
   const sent = await ManagerReport.findOneAndUpdate({ _id: report._id, status: 'DRAFT' },
     { $set: { content, status: 'SUBMITTED', submittedAt, submittedBy: user._id } }, { new: true });
   if (!sent) throw requestError('Báo cáo đã được gửi', 'REPORT_LOCKED', 409);
   return view(sent);
 }
 
-/** Drafts can be thrown away; a sent report stays for good. */
+/** Bản nháp có thể xóa; báo cáo đã gửi được giữ vĩnh viễn. */
 export async function deleteWarehouseReportDraft(reportId) {
   const report = await findInventoryReport(reportId);
   assertDraft(report);

@@ -9,6 +9,7 @@ import { createServer } from 'node:http';
 import app from './src/app.js';
 import connectDB from './src/config/db.js';
 import { initSocket } from './src/config/socket.js';
+import { startStocktakeScheduleRunner } from './src/modules/inventory-auditing/stocktake-session/stocktakeSession.service.js';
 
 dotenv.config();
 
@@ -27,6 +28,8 @@ const startServer = async () => {
     console.log(`⚙️  Môi trường: ${process.env.NODE_ENV || 'development'}`);
     console.log(`=================================`);
   });
+  // UC-068 - [CẬP NHẬT LỊCH KIỂM KÊ] Sinh phiên kiểm kê từ lịch định kỳ khi khởi động và mỗi 15 phút
+  startStocktakeScheduleRunner();
 };
 
 startServer();

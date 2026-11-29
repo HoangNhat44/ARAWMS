@@ -2,13 +2,13 @@
  * File: defectWarehouse.controller.js
  * Author: Duy Anh
  * Date: 2026-11-19
- * Description: HTTP handlers for the finished-goods defect warehouse: list defective units and take them out
- * with a typed reason. Business rules live in defectWarehouse.service.js.
+ * Mô tả: Các hàm xử lý HTTP của kho hàng lỗi thành phẩm: xem danh sách hàng lỗi và tạo phiếu xuất hàng lỗi
+ * kèm loại lý do (UC-066). Quy tắc nghiệp vụ nằm trong defectWarehouse.service.js.
  */
 import { handle, requestError } from '../shared/warehouseHttp.js';
-import { listDefectUnits, takeOutDefectUnits } from './defectWarehouse.service.js';
+import { listDefectUnits, listDefectOutboundTickets, takeOutDefectUnits } from './defectWarehouse.service.js';
 
-/** Validates the defect outbound body: 1-500 distinct unit barcodes and a 1-500 character reason. */
+/** Kiểm tra body phiếu xuất hàng lỗi: 1-500 barcode không trùng và lý do dài 1-500 ký tự. */
 const parseDefectOutbound = (body) => {
   const reason = String(body?.reason ?? '').trim();
   if (!reason) throw requestError('Vui lòng nhập lý do xuất hàng lỗi', 'REASON_REQUIRED');
@@ -21,6 +21,10 @@ const parseDefectOutbound = (body) => {
   return { barcodes, reason };
 };
 
+// UC-066 - Xem danh sách hàng lỗi
 export const defectUnits = handle('Kho hàng lỗi', () => listDefectUnits());
+// UC-066 - Xem danh sách phiếu xuất hàng lỗi đã tạo
+export const defectOutboundTickets = handle('Phiếu xuất hàng lỗi', () => listDefectOutboundTickets());
+// UC-066 - Tạo phiếu xuất hàng lỗi (trả xưởng sửa hoặc hủy)
 export const defectOutbound = handle('Đã xuất hàng lỗi', (req) => takeOutDefectUnits(parseDefectOutbound(req.body), req.user),
   { status: 201, conflict: { message: 'Hàng lỗi vừa được thay đổi, hãy thử lại', code: 'DEFECT_OUTBOUND_CONFLICT' } });

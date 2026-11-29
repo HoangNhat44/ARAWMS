@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * @title        : Technical Outbound Page (Lệnh Xuất Thành Phẩm)
+ * @title        : Trang lệnh xuất thành phẩm (UC-065 - Tạo phiếu xuất thành phẩm)
  * @author       : AraWMS Team
  * @createdDate  : 2026-11-11
  * @lastModified : 2026-11-11
@@ -8,8 +8,8 @@
  *                 - Chuyên biệt quản lý các chứng từ xuất kho thành phẩm (không trùng với Xuất NPL).
  *                 - Xuất kho thành phẩm kiểm mẫu, trả hàng, hoặc xuất kho hàng loạt.
  *                 - Tra cứu số chứng từ, người nhận / mục đích, số lượng sản phẩm và trạng thái.
- * @module       : Warehouse / Technical Finished Goods Outbound
- * @layer        : Front-end (Page)
+ * @module       : Kho / Xuất thành phẩm
+ * @layer        : Giao diện (Page)
  * ============================================================================
  */
 
@@ -29,7 +29,10 @@ import { productService } from '../../services/productService';
 import { useAuth } from '../../hooks/useAuth';
 import WarehouseRequestDialog from '../../components/warehouse/WarehouseRequestDialog';
 import '../../styles/finishedGoods.css';
+// Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
+import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
 
+/** UC-065 - Trang danh sách và chi tiết phiếu xuất thành phẩm của Quản lý kho. */
 export default function TechnicalOutboundPage() {
   const { user } = useAuth();
   const ownerId = user?.id || user?._id;
@@ -39,7 +42,7 @@ export default function TechnicalOutboundPage() {
   const [error, setError] = useState('');
   const [outboundDetail, setOutboundDetail] = useState(null);
 
-  // Bộ lọc & Tìm kiếm
+  // Bộ lọc và tìm kiếm
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [page, setPage] = useState(1);
@@ -64,7 +67,7 @@ export default function TechnicalOutboundPage() {
     loadOutbound();
   }, [ownerId]);
 
-  // Lọc và tìm kiếm
+  // Lọc và tìm kiếm phiếu xuất
   const filteredDocuments = useMemo(() => {
     return finishedDocuments.filter((item) => {
       if (statusFilter !== 'ALL') {
@@ -89,8 +92,8 @@ export default function TechnicalOutboundPage() {
   const visibleDocuments = filteredDocuments.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   return (
-    <main className="finished-goods-page" style={{ padding: '1.5rem', maxWidth: '1440px', margin: '0 auto' }}>
-      {/* Breadcrumb */}
+    <main className="finished-goods-page" style={PAGE_CONTAINER_STYLE}>
+      {/* Đường dẫn điều hướng (breadcrumb) */}
       <nav className="product-breadcrumb" aria-label="Đường dẫn" style={{ marginBottom: '1rem' }}>
         <Link to="/">Trang chủ</Link>
         <span>/</span>
@@ -99,7 +102,7 @@ export default function TechnicalOutboundPage() {
         <strong>Lệnh xuất thành phẩm</strong>
       </nav>
 
-      {/* Page Header */}
+      {/* Tiêu đề trang */}
       <div className="product-page-head finished-goods-hero" style={{ marginBottom: '1.5rem' }}>
         <div className="finished-goods-intro">
           <div

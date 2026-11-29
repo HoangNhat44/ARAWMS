@@ -2,7 +2,7 @@
  * File: BulkStockForm.jsx
  * Author: Duy Anh
  * Date: 2026-10-22
- * Description: Collects finished-goods inspection, proposed bins, and stock documents with local draft recovery.
+ * Mô tả: UC-062, UC-061 - Nhập kết quả kiểm hàng thành phẩm, đề xuất ô kệ và lập phiếu kho, có khôi phục bản nháp lưu trên máy.
  */
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -11,11 +11,11 @@ import { finishedGoodsOffline, syncFinishedGoodsConfirmations } from '../../serv
 import RackAvailability from './RackAvailability';
 
 const input = { width: '100%', padding: '.65rem', border: '1px solid var(--ara-border)', borderRadius: 8, font: 'inherit' };
-/** Assigns a stable row key so local edits and proposed bins remain linked after a reload. */
+/** Gán khóa dòng cố định để chỉnh sửa cục bộ và ô đề xuất vẫn liên kết sau khi tải lại. */
 const createEmptyStockLine = () => ({ key: crypto.randomUUID(), productId: '', skuId: '', expectedQty: '', receivedQty: '', quantity: '', repairQty: '' });
 
-/** Validates the factory handoff and inspection counts before moving to bin selection.
- * Accepted units must be an integer subset of the physically received units; rejected units are derived. */
+/** Kiểm tra số lượng bàn giao từ xưởng và số lượng kiểm hàng trước khi sang bước chọn ô.
+ * Số đạt phải là số nguyên và không vượt quá số thực nhận; số bị loại được tự tính. */
 const receivingQuantityError = (line) => {
   const expected = Number(line.expectedQty);
   const received = Number(line.receivedQty);
@@ -29,11 +29,12 @@ const receivingQuantityError = (line) => {
   return null;
 };
 
-/** Collects SKU quantities for a finished-goods receipt or issue.
- * Restores and saves drafts locally; only an explicit online confirmation enters the stock retry queue. */
+/** UC-062 - Form nhập số lượng theo SKU cho phiếu nhập hoặc xuất thành phẩm.
+ * Khôi phục và lưu bản nháp trên máy; chỉ khi bấm xác nhận lúc có mạng mới đưa vào hàng đợi thử lại. */
 export default function BulkStockForm({ direction, products, ownerId, sourceTicket = null,
   initialSkuIds = [], initialProductId = '', onDone, onQueued, onCancel }) {
   const draftKey = direction === 'IN' ? `IN:${sourceTicket?.id || 'missing'}` : direction;
+  // Tạo các dòng phiếu từ phiếu yêu cầu nhập của kỹ thuật
   const requestLines = () => (sourceTicket?.lines || []).map((item) => ({
     key: item.skuId, productId: item.productId, skuId: item.skuId,
     expectedQty: String(item.expectedQty), receivedQty: String(item.expectedQty),
@@ -55,7 +56,7 @@ export default function BulkStockForm({ direction, products, ownerId, sourceTick
   const [restored, setRestored] = useState(false);
   const [localStatus, setLocalStatus] = useState('');
   const [needsRevision, setNeedsRevision] = useState(false);
-  // Restore the account's last draft before autosave starts, avoiding an empty form overwriting it.
+  // Khôi phục bản nháp gần nhất của tài khoản trước khi tự động lưu, tránh form trống ghi đè bản nháp.
   useEffect(() => {
     let active = true;
     if (!ownerId) return undefined;
@@ -73,7 +74,7 @@ export default function BulkStockForm({ direction, products, ownerId, sourceTick
         setAllocations(draft.allocations || []);
         if (draft.confirmationKey) {
           setConfirmationKey(draft.confirmationKey);
-          // A rejected confirmation keeps its original ID and payload for audit; editing needs a new ID.
+          // Lần xác nhận bị từ chối giữ nguyên id và dữ liệu gốc để kiểm toán; sửa tiếp thì phải dùng id mới.
           finishedGoodsOffline.confirmations(ownerId).then((items) => {
             if (active) setNeedsRevision(items.some((item) => item.operationId === draft.confirmationKey &&
               item.status === 'REVIEW'));
@@ -88,7 +89,7 @@ export default function BulkStockForm({ direction, products, ownerId, sourceTick
     }).catch((failure) => { if (active) { setError(failure.message); setRestored(true); } });
     return () => { active = false; };
   }, [ownerId, draftKey]);
-  // Debounce local writes, but report success only after the IndexedDB transaction completes.
+  // Trì hoãn ghi cục bộ, nhưng chỉ báo thành công sau khi transaction IndexedDB hoàn tất.
   useEffect(() => {
     if (!restored || !ownerId) return undefined;
     const timer = window.setTimeout(() => {
@@ -98,7 +99,7 @@ export default function BulkStockForm({ direction, products, ownerId, sourceTick
     }, 400);
     return () => window.clearTimeout(timer);
   }, [restored, ownerId, draftKey, documentCode, note, lines, allocations, confirmationKey]);
-  // Apply navigation defaults only to an empty draft, never over an inspection already in progress.
+  // Chỉ áp dụng giá trị mặc định khi bản nháp trống, không bao giờ ghi đè lên phần kiểm hàng đang làm dở.
   useEffect(() => {
     if (!products.length || !restored || sourceTicket) return;
     if (documentCode || lines.some((line) => line.productId)) return;
@@ -114,25 +115,29 @@ export default function BulkStockForm({ direction, products, ownerId, sourceTick
     if (selected.length) setLines(selected);
   }, [initialSkuIds.join(','), initialProductId, products, restored]);
   const selectedSkuIds = [...new Set(lines.map((line) => line.skuId).filter(Boolean))];
-  // Show cached bin capacity when disconnected; the backend rechecks actual capacity on confirmation.
+  // UC-061 - Phiếu nhập hàng lỗi (PNHL) chỉ được chọn ô của khu hàng lỗi; các phiếu khác chọn ô kho thành phẩm
+  const binWarehouseType = sourceTicket?.ticketType === 'DEFECT_QUARANTINE_INBOUND' || sourceTicket?.code?.startsWith('PNHL')
+    ? 'DEFECT_QUARANTINE' : 'FINISHED_GOODS';
+  const binCacheKey = `${binWarehouseType}:${selectedSkuIds.join(',')}`;
+  // Hiển thị sức chứa ô đã lưu khi mất mạng; backend sẽ kiểm tra lại sức chứa thực tế khi xác nhận.
   useEffect(() => {
     if (direction !== 'IN' || !selectedSkuIds.length) return;
     let active = true;
     setLoadingBins(true);
-    finishedGoodsOffline.getCached(ownerId, 'bins', selectedSkuIds.join(',')).then((cached) => {
+    finishedGoodsOffline.getCached(ownerId, 'bins', binCacheKey).then((cached) => {
       if (active && cached) { setBins(cached.value.bins); setRacks(cached.value.racks || []);
         setBinDiagnostics(cached.value.diagnostics); }
     }).catch(() => {});
     if (!navigator.onLine) { setLoadingBins(false); return () => { active = false; }; }
-    productService.binOptions(selectedSkuIds).then(async (response) => {
+    productService.binOptions(selectedSkuIds, binWarehouseType).then(async (response) => {
       if (active) { setBins(response.data.bins); setRacks(response.data.racks || []);
         setBinDiagnostics(response.data.diagnostics); }
-      await finishedGoodsOffline.cache(ownerId, 'bins', selectedSkuIds.join(','), response.data);
+      await finishedGoodsOffline.cache(ownerId, 'bins', binCacheKey, response.data);
     }).catch((requestError) => { if (active) setError(requestError.message); })
       .finally(() => { if (active) setLoadingBins(false); });
     return () => { active = false; };
-  }, [direction, selectedSkuIds.join(','), ownerId]);
-  // Start each accepted SKU with one editable destination; extra rows are for split placement.
+  }, [direction, binCacheKey, ownerId]);
+  // Mỗi SKU đạt bắt đầu với một ô đích có thể sửa; các dòng thêm dùng để chia ra nhiều ô.
   useEffect(() => {
     if (!restored || direction !== 'IN') return;
     setAllocations((current) => {
@@ -145,15 +150,15 @@ export default function BulkStockForm({ direction, products, ownerId, sourceTick
     });
   }, [restored, direction, lines]);
 
-  /** Flushes the complete inspection and allocation draft before a network attempt or manual save. */
+  /** Ghi toàn bộ bản nháp kiểm hàng và phân bổ trước khi gửi lên mạng hoặc khi lưu thủ công. */
   const saveNow = async () => {
     if (!ownerId) throw new Error('Cần đăng nhập để lưu phiếu trên thiết bị.');
     await finishedGoodsOffline.saveDraft(ownerId, draftKey, { documentCode, recipient, note, lines, allocations, confirmationKey });
     setLocalStatus('Nháp · Đã lưu trên máy');
   };
 
-  /** Updates one document line and clears a SKU that no longer belongs to its product.
-   * The repair count is calculated from physical receipt minus accepted units, never entered separately. */
+  /** Cập nhật một dòng phiếu và xóa SKU không còn thuộc sản phẩm của dòng.
+   * Số trả xưởng sửa được tính bằng số thực nhận trừ số đạt, không nhập riêng. */
   const updateStockLine = (key, field, value) => {
     if (direction === 'IN' && field === 'quantity') setAllocations((current) => {
       const matching = current.filter((row) => row.lineKey === key);
@@ -179,9 +184,9 @@ export default function BulkStockForm({ direction, products, ownerId, sourceTick
     }));
   };
 
-  /** Validates quantities and planned bins, then saves locally before attempting server confirmation.
-   * Offline submission remains a draft; an online attempt is queued with one immutable confirmation key.
-   * A lost response is retried under that key, while business rejection stays visible for review. */
+  /** UC-062 - Kiểm tra số lượng và ô dự kiến, lưu cục bộ rồi mới thử xác nhận lên máy chủ.
+   * Gửi khi mất mạng vẫn chỉ là bản nháp; khi có mạng thì đưa vào hàng đợi với một khóa xác nhận cố định.
+   * Mất response sẽ được gửi lại với cùng khóa đó, còn lỗi nghiệp vụ được giữ lại để xem xét. */
   const submitBulkStockDocument = async (event) => {
     event.preventDefault();
     if (saving) return;
@@ -198,7 +203,7 @@ export default function BulkStockForm({ direction, products, ownerId, sourceTick
         throw new Error('Lệnh kỹ thuật có SKU không hợp lệ. Hãy tải lại lệnh.');
       const requested = allocations;
       if (direction === 'IN') {
-        // Allocation remains a proposal until the backend checks current capacity and reserves bins.
+        // Phân bổ vẫn chỉ là đề xuất cho tới khi backend kiểm tra sức chứa hiện tại và giữ chỗ ô.
         const used = new Set();
         const totals = new Map();
         const byBin = new Map();
@@ -216,6 +221,9 @@ export default function BulkStockForm({ direction, products, ownerId, sourceTick
           throw new Error('Cần chọn đủ ô kệ cho toàn bộ số lượng đạt của từng SKU.');
         for (const [binId, quantity] of byBin) if (quantity > bins.find((bin) => bin.id === binId).available)
           throw new Error('Ô đã chọn không đủ chỗ theo số liệu đang hiển thị.');
+        // UC-062 - Phiếu hàng lỗi nhận toàn bộ hàng vào một ô kho hàng lỗi (không lập kế hoạch xếp kệ)
+        if (binWarehouseType === 'DEFECT_QUARANTINE' && byBin.size > 1)
+          throw new Error('Hàng lỗi của một phiếu nhập vào cùng một ô kho hàng lỗi. Hãy chọn một ô cho tất cả các dòng.');
       }
       await saveNow();
       if (!navigator.onLine) {
@@ -225,12 +233,16 @@ export default function BulkStockForm({ direction, products, ownerId, sourceTick
       const payload = {
         direction, documentCode, recipient, note, confirmationKey,
         ...(direction === 'IN' ? { sourceTicketId: sourceTicket?.id, draftKey } : {}),
-        ...(direction === 'IN' ? { allocations: requested.map((row) => ({
-          skuId: row.skuId, targetLocationId: row.locationId, allocatedQuantity: Number(row.quantity) })) } : {}),
+        // UC-062 - Phiếu hàng lỗi: ô đã chọn là vị trí nhận hàng (locationId), không gửi kế hoạch xếp kệ;
+        // phiếu thường: gửi kế hoạch xếp kệ theo từng ô (allocations).
+        ...(direction === 'IN' && binWarehouseType === 'DEFECT_QUARANTINE'
+          ? { locationId: requested[0]?.locationId, allocations: [] }
+          : direction === 'IN' ? { allocations: requested.map((row) => ({
+            skuId: row.skuId, targetLocationId: row.locationId, allocatedQuantity: Number(row.quantity) })) } : {}),
         items: lines.map(({ productId, skuId, expectedQty, quantity, receivedQty }) => ({ productId, skuId: skuId || undefined,
           quantity: Number(quantity), ...(direction === 'IN' ? { expectedQty: Number(expectedQty), receivedQty: Number(receivedQty) } : {}) })),
       };
-      // Persist the exact request before sending; retry must never allocate stock under a fresh ID.
+      // Lưu chính xác yêu cầu trước khi gửi; gửi lại không bao giờ được phân bổ tồn kho dưới một id mới.
       await finishedGoodsOffline.queueConfirmation(ownerId, payload);
       await syncFinishedGoodsConfirmations(ownerId);
       const operation = (await finishedGoodsOffline.confirmations(ownerId)).find((item) => item.operationId === confirmationKey);
@@ -251,7 +263,7 @@ export default function BulkStockForm({ direction, products, ownerId, sourceTick
     [line.expectedQty, line.receivedQty, line.quantity].every((value) => value === '')
       ? null : receivingQuantityError(line)).find(Boolean) : null;
   const invalidInspection = Boolean(inspectionError);
-  // Count every row sharing a bin so a plan cannot exceed its last downloaded capacity.
+  // Đếm mọi dòng dùng chung một ô để kế hoạch không vượt quá sức chứa đã tải về lần cuối.
   const invalidAllocationRows = allocations.some((row) => {
     const accepted = Number(lines.find((line) => line.key === row.lineKey)?.quantity || 0);
     const allocated = allocations.filter((item) => item.lineKey === row.lineKey)
@@ -316,7 +328,7 @@ export default function BulkStockForm({ direction, products, ownerId, sourceTick
       </label>
       {error && <p role="alert" style={{ color: '#a32121' }}>{error}</p>}
       {needsRevision && <button className="btn-ara-secondary" type="button" onClick={() => {
-        // Keep the rejected operation for review and bind subsequent edits to a new confirmation ID.
+        // Giữ thao tác bị từ chối để xem xét và gắn các chỉnh sửa tiếp theo với một id xác nhận mới.
         setConfirmationKey(crypto.randomUUID()); setNeedsRevision(false); setError('');
       }}>Tạo bản điều chỉnh sau khi kiểm tra lỗi</button>}
       {localStatus && <p role="status">{localStatus}</p>}
@@ -329,7 +341,7 @@ export default function BulkStockForm({ direction, products, ownerId, sourceTick
           {binDiagnostics?.totalBins === 0 ? 'Kho thành phẩm chưa có ô kệ đang áp dụng.'
             : binDiagnostics?.withCapacity === 0 ? `Có ${binDiagnostics.totalBins} ô kệ nhưng chưa ô nào được đặt sức chứa lớn hơn 0.`
               : 'Chưa có ô hoạt động và còn chỗ.'}
-          {' '}Vào <Link to="/warehouse/layout">Cấu hình vị trí kho</Link> để đặt sức chứa cho ô khu B, rồi quay lại phân bổ.
+          {' '}Vào <Link to="/warehouse/layout">Cấu hình vị trí kho</Link> để đặt sức chứa cho ô kệ khu thành phẩm, rồi quay lại phân bổ.
         </p>}
         <label>Tìm ô kệ<input style={input} value={binSearch} onChange={(event) => setBinSearch(event.target.value)} placeholder="Kệ, tầng hoặc mã ô" /></label>
         {lines.map((line) => {

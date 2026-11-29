@@ -23,7 +23,7 @@
 * **Quản lý Vật tư & Vải cuộn độc bản**: Mã hóa Barcode từng cuộn vải, quản lý vị trí kho theo định dạng Zone / Rack / Bin và tận dụng tối đa vải vụn/cuộn dở.
 * **Kỹ thuật May, BOM & MRP**: Quản lý định mức kỹ thuật (BOM), tính toán nhu cầu nguyên vật liệu (MRP) và kiểm soát tỷ lệ hao hụt vải (vượt 3% phải duyệt cấp chủ shop).
 * **Social Commerce LiveChat**: Tích hợp Facebook Messenger LiveChat giúp kiểm tra tồn kho real-time theo SKU và chốt đơn tự động giữ kho.
-* **Fulfillment & Quản lý Đổi trả**: Hỗ trợ Pick-list, in vận đơn, bàn giao vận chuyển (GHN/GHTK) và kiểm tra phân loại hàng đổi trả (sạc 0% nếu bẩn/mất tag).
+* **Fulfillment & Quản lý Đổi trả**: Hỗ trợ Pick-list, in vận đơn, bàn giao vận chuyển (GHN) và kiểm tra phân loại hàng đổi trả (sạc 0% nếu bẩn/mất tag).
 * **Kế toán Quản trị & P&L Real-time**: Tự động tính giá vốn hàng bán (COGS), đối soát chênh lệch COD và xuất báo cáo Lợi nhuận P&L thời gian thực.
 
 ---
@@ -45,41 +45,48 @@
 | Layer | Technology | Usage |
 | :--- | :--- | :--- |
 | **Frontend** | React.js (Single Page Application) | Giao diện người dùng Web App |
-| **State Management** | Redux Toolkit / Zustand | Quản lý trạng thái client-side tập trung |
-| **UI Library** | TailwindCSS / Ant Design | Thiết kế giao diện hiện đại, responsive |
+| **Build Tool & Routing** | Vite 5 / React Router 6 | Dev server, build production và điều hướng theo vai trò |
+| **State Management** | React Context | Quản lý phiên đăng nhập và trạng thái dùng chung |
+| **UI Library** | Ant Design / React-Bootstrap | Thiết kế giao diện hiện đại, responsive |
 | **HTTP Client** | Axios | Gửi request tương tác REST API backend |
 | **Social API** | Facebook Graph API & Messenger API | Tích hợp tin nhắn, LiveChat và CSKH |
-| **Logistics API** | GHN / GHTK / Viettel Post API | Kết nối tạo đơn hàng và đẩy thông tin vận chuyển |
+| **Logistics API** | Giao Hàng Nhanh (GHN) API | Kết nối tạo đơn hàng và đẩy thông tin vận chuyển |
 
 ---
 
 ## Kiến trúc Code (Code Architecture)
 
-Hệ thống Backend ARAWMS được thiết kế theo kiến trúc **Layered Architecture (Phân lớp)** kết hợp mô hình **Controller - Service - Model Pattern** nhằm tối ưu tính mở rộng, dễ bảo trì và tách biệt rõ ràng giữa Business Logic và Data Access Layer.
+Backend tổ chức theo **module nghiệp vụ** (feature-based). Mỗi chức năng nằm trong một thư mục con của `src/modules/` và tự chứa các tầng `*.routes.js → *.controller.js → *.service.js` (kèm `*.validation.js` khi cần). Models Mongoose và các thành phần dùng chung được tách riêng để mọi module cùng sử dụng.
 
 ```mermaid
 graph TD
-    Client[React.js Frontend / External Apps] -->|HTTP REST Requests| Router[Routes Layer /src/routes]
-    Router -->|Check Auth & Roles| Middleware[Middlewares Layer /src/middlewares]
-    Middleware -->|Pass Request| Controller[Controller Layer /src/controllers]
-    Controller -->|Input Validation & Call Business Logic| Service[Service Layer /src/services]
-    Service -->|Execute Complex Business Rules & MRP/COGS| Service
-    Service -->|Database Queries| Model[Model Layer /src/models Mongoose]
+    Client[React.js Frontend / External Apps] -->|HTTP REST /api| Router[src/routes - gắn module vào /api]
+    Router -->|Check Auth & Roles| Middleware[src/common/middlewares]
+    Middleware -->|Pass Request| Controller[src/modules/*/*.controller.js]
+    Controller -->|Validate & Call Business Logic| Service[src/modules/*/*.service.js]
+    Service -->|Shared helpers| Common[src/common/services, utils]
+    Service -->|Database Queries| Model[src/models - Mongoose]
     Model -->|Read/Write Data| MongoDB[(MongoDB Atlas)]
-    Service -->|External Integration| External[Facebook Graph API / GHN API]
+    Service -->|External Integration| External[Facebook Graph API / GHN API / Cloudinary / SMTP]
+    Service -->|Realtime events| Socket[Socket.IO - src/config/socket.js]
     Controller -->|Format Standard JSON Response| Client
 ```
 
 ### Chi tiết Phân lớp Architecture:
-1. **Routes Layer (`/src/routes`)**: Định nghĩa các API endpoints (URL pattern & HTTP methods), ánh xạ request tới middleware xác thực và controller tương ứng.
-2. **Middlewares Layer (`/src/middlewares`)**:
-   - `authMiddleware.js`: Xác thực JWT Token, phân quyền người dùng theo vai trò (RBAC).
-   - `errorHandler.js`: Bắt lỗi tập trung (Global Error Handling) và phản hồi lỗi chuẩn hóa (404 Not Found, 500 Internal Error).
-   - `validationMiddleware.js`: Kiểm tra tính hợp lệ của dữ liệu đầu vào.
-3. **Controller Layer (`/src/controllers`)**: Tiếp nhận request từ client, extract tham số (params, query, body), gọi Service layer xử lý và trả về phản hồi HTTP chuẩn JSON.
-4. **Service Layer (`/src/services`)**: Chứa toàn bộ **Business Logic chuyên sâu** của hệ thống (tính toán định mức BOM, MRP, kiểm soát tỷ lệ hao hụt vải 3%, đối soát COD, tự động tính COGS, giữ kho real-time,...).
-5. **Model Layer (`/src/models`)**: Khai báo Mongoose Schemas & Data Models (User, FabricRoll, ProductionOrder, SalesOrder, BOM,...) cùng các quy tắc ràng buộc dữ liệu.
-6. **Utils & Config (`/src/utils`, `/src/config`)**: Quản lý kết nối Database MongoDB Atlas, cấu hình môi trường và các hàm trợ giúp dùng chung.
+1. **Routes (`src/routes/`)**: `index.js` và `api.js` gắn route của từng module vào tiền tố `/api` (ví dụ `/api/auth`, `/api/stocktake`, `/api/carriers/ghn`) và cung cấp `/api/health`.
+2. **Middlewares dùng chung (`src/common/middlewares/`)**:
+   - `authenticate.js`: Xác thực JWT và phiên đăng nhập.
+   - `authorizeRole.js`, `authorizePermission.js`: Phân quyền theo vai trò (RBAC) và theo quyền chi tiết.
+   - `errorHandler.js`: Bắt lỗi tập trung, trả lỗi chuẩn hóa (404, 500).
+   - `chatUpload.js`: Nhận file đính kèm chat của Seller.
+3. **Module nghiệp vụ (`src/modules/<nhóm>/<chức năng>/`)**: Mỗi chức năng gồm:
+   - `*.routes.js`: Khai báo endpoint và middleware.
+   - `*.validation.js`: Kiểm tra dữ liệu đầu vào.
+   - `*.controller.js`: Đọc params/query/body, gọi service, trả JSON.
+   - `*.service.js`: Business logic (giữ kho, kiểm kê, đối soát COD, tạo vận đơn GHN,...).
+4. **Services & Utils dùng chung (`src/common/services/`, `src/common/utils/`, `src/common/constants/`)**: Sinh mã vạch, lưu media lên Cloudinary, gửi thông báo realtime, quyền truy cập kho, chuẩn hóa response, enum vai trò và trạng thái.
+5. **Models (`src/models/`)**: Mongoose schema (User, Role, Product, Sku, RawMaterial, FabricRoll, SalesOrder, StocktakeSession,...); `index.js` nạp toàn bộ model khi khởi động.
+6. **Config (`src/config/`)**: `db.js` (kết nối MongoDB), `env.js` (đọc biến môi trường), `socket.js` (Socket.IO), `cloudinaryFolders.js`.
 
 ---
 
@@ -90,17 +97,38 @@ ARAWMS_BE/
 ├── .env                  # Biến môi trường (PORT, MONGO_URI, JWT_SECRET,...)
 ├── .gitignore            # Khai báo file bỏ qua khi commit Git
 ├── package.json          # Quản lý dependencies và npm scripts
-├── server.js             # Entry point khởi tạo server Node.js / Express
-├── README.md             # Tài liệu dự án
-└── src/                  # Thư mục mã nguồn chính Backend
-    ├── app.js            # Khởi tạo Express App & cấu hình Middlewares chung
-    ├── config/           # Cấu hình hệ thống & Kết nối Database (db.js)
-    ├── controllers/      # Tầng xử lý Request/Response HTTP
-    ├── middlewares/      # Tầng Middlewares (Auth, RBAC, Catch Error, Validation)
-    ├── models/           # Tầng Mongoose Models & Schemas (User, BOM, Roll, Order...)
-    ├── routes/           # Tầng khai báo Routes API (/api/v1/...)
-    ├── services/         # Tầng chứa Business Logic chuyên sâu (MRP, COGS, Inventory...)
-    └── utils/            # Helper utilities (Token helper, Formatter, Response handler...)
+├── server.js             # Entry point: kết nối MongoDB, khởi tạo Socket.IO, mở cổng
+├── README.md             # Tài liệu backend
+├── scripts/              # Script migrate index, seed dữ liệu demo, tạo tài khoản
+├── uploads/              # File đính kèm chat (phục vụ tĩnh qua /uploads)
+└── src/
+    ├── app.js            # Khởi tạo Express: JSON parser, CORS, Morgan, /api, xử lý lỗi
+    ├── config/           # db.js, env.js, socket.js, cloudinaryFolders.js
+    ├── routes/           # index.js, api.js – gắn các module vào /api
+    ├── models/           # Mongoose models & schemas
+    ├── common/
+    │   ├── constants/    # Enum vai trò, trạng thái, đơn vị vật tư
+    │   ├── middlewares/  # authenticate, authorizeRole, authorizePermission, errorHandler...
+    │   ├── services/     # Dịch vụ dùng chung (barcode, media, realtime, quyền kho...)
+    │   └── utils/        # apiResponse, httpError, productCode...
+    └── modules/          # Nghiệp vụ theo phân hệ
+        ├── system-administration/          # Đăng nhập, Google, quên mật khẩu, cài đặt hệ thống
+        ├── user-management/                # Nhân viên, phân quyền, nhật ký hoạt động
+        ├── master-data/                    # Danh mục vật tư, sản phẩm, cấu trúc kho
+        ├── warehouse-management/           # Sản phẩm, sơ đồ kho, cất hàng, báo cáo kho
+        ├── raw-material-warehousing/       # Nhập / xuất kho nguyên phụ liệu
+        ├── raw-material-inventory/         # Định giá tồn kho nguyên phụ liệu
+        ├── finished-goods-warehousing/     # Cất hàng thành phẩm, cách ly hàng lỗi, định giá
+        ├── garment-technical/              # Kỹ thuật may / KCS
+        ├── inventory-auditing/             # Kiểm kê
+        ├── order-fulfillment/              # QR đơn hàng, đóng gói có video
+        ├── shipping/, ghn/                 # Vận chuyển, tích hợp & webhook GHN
+        ├── reverse-logistics/              # Hoàn trả
+        ├── conversational-commerce/        # Chat Facebook Messenger, CRM, tra tồn kho
+        ├── supplier-contracts/             # Hợp đồng nhà cung cấp
+        ├── financial-intelligence/         # Đối soát COD, công nợ, định giá tồn kho, dashboard kế toán
+        ├── managerial-financial-analytics/ # Báo cáo quản trị cho Owner
+        └── notifications/                  # Thông báo
 ```
 
 ---
@@ -127,7 +155,7 @@ ARAWMS_BE/
 | **Technical Spec & BOM** | Quản lý thông số kỹ thuật garment spec, sơ đồ giác sơ đồ (Pattern Layout), quản lý phiên bản BOM (v1.0, v1.1). |
 | **Production & MRP** | Lệnh sản xuất (Production Order), tính toán nguyên vật liệu (MRP), giữ vải kho và kiểm soát hao hụt vải. |
 | **Social Commerce** | Tích hợp Facebook Messenger LiveChat, tra cứu tồn kho real-time theo SKU, chốt đơn trực tiếp. |
-| **Sales Order & Fulfillment** | Đơn bán hàng, tự động giữ kho tạm thời, quy trình Pick-list, in nhãn vận chuyển và bàn giao GHN/GHTK. |
+| **Sales Order & Fulfillment** | Đơn bán hàng, tự động giữ kho tạm thời, quy trình Pick-list, in nhãn vận chuyển và bàn giao GHN. |
 | **Returns & Inspection** | Tiếp nhận yêu cầu đổi/trả hàng, kiểm định tình trạng sản phẩm (sạc 0% với hàng bẩn/mất tag). |
 | **Finance & Accounting** | Đối soát COD đơn vận chuyển, xử lý chênh lệch COD, quản lý công nợ NCC và tự động tính COGS. |
 | **BI & Analytics** | Dashboard báo cáo quản trị real-time, phân tích định giá tồn kho và báo cáo Lợi nhuận P&L. |
@@ -152,7 +180,7 @@ ARAWMS_BE/
 ## Tích hợp Bên thứ ba (3rd Party Integrations)
 
 * **Facebook Graph API & Messenger API**: Xử lý tin nhắn CSKH và chốt đơn thời gian thực.
-* **Giao Hàng Nhanh (GHN) API / GHTK API**: Tạo vận đơn tự động, tra cứu mã vận đơn và cập nhật trạng thái giao nhận.
+* **Giao Hàng Nhanh (GHN) API**: Tạo vận đơn tự động, tra cứu mã vận đơn và cập nhật trạng thái giao nhận.
 
 > *Lưu ý*: Phiên bản v1.0 tập trung hoàn thiện kênh Facebook Messenger, không bao gồm tích hợp tự động với Shopee / TikTok Shop và không thay thế phần mềm kế toán thuế chuyên dụng.
 
@@ -173,8 +201,8 @@ Chạy `node scripts/provision-warehouse-accounts.mjs` trong thư mục `ARAWMS_
 
 1. **Clone repository về máy local:**
    ```bash
-   git clone https://github.com/your-organization/ARAWMS_BE.git
-   cd ARAWMS_BE
+   git clone https://github.com/HoangNhat44/ARAWMS.git
+   cd ARAWMS/ARAWMS_BE
    ```
 
 2. **Cài đặt các gói phụ thuộc (Dependencies):**
@@ -188,8 +216,8 @@ Chạy `node scripts/provision-warehouse-accounts.mjs` trong thư mục `ARAWMS_
    PORT=5000
    NODE_ENV=development
    MONGODB_URI=mongodb+srv://<username>:<password>@cluster.mongodb.net/arawms?retryWrites=true&w=majority
-   JWT_SECRET=arawms_super_secret_jwt_key_2026
-   CLIENT_URL=http://localhost:3000
+   JWT_SECRET=<chuỗi ngẫu nhiên ít nhất 32 ký tự>
+   CLIENT_URL=http://localhost:5173
    CLOUDINARY_CLOUD_NAME=your_cloud_name
    CLOUDINARY_API_KEY=your_api_key
    CLOUDINARY_API_SECRET=your_api_secret

@@ -2,23 +2,24 @@
  * File: location.validation.js
  * Author: Duy Anh
  * Date: 2026-10-27
- * Description: Input validation for warehouse layout and putaway requests that is not done by the services.
+ * Mô tả: Kiểm tra dữ liệu đầu vào cho sơ đồ kho và xếp hàng mà service không kiểm tra.
  */
 import mongoose from 'mongoose';
 import { requestError } from '../shared/warehouseHttp.js';
 
-/** Rotating a bin barcode invalidates printed labels, so a reason is required. */
+/** Đổi barcode ô làm tem đã in mất hiệu lực, nên bắt buộc có lý do. */
 export const parseRotateReason = (body) => {
   const reason = String(body?.reason || '').trim();
   if (!reason) throw requestError('Cần ghi lý do đổi mã', 'REASON_REQUIRED');
   return reason;
 };
 
+// Kiểm tra id phiếu nhập là ObjectId hợp lệ
 export const assertReceiptId = (value) => {
   if (!mongoose.isValidObjectId(value)) throw requestError('Phiếu nhập không hợp lệ', 'INVALID_RECEIPT');
 };
 
-/** A manager accepts a reported shortage (true) or sends the line back for picking (false). */
+/** Quản lý chấp nhận báo thiếu (true) hoặc trả dòng về để nhân viên lấy / xếp lại (false). */
 export const parseShortageDecision = (body) => {
   if (typeof body?.accept !== 'boolean') throw requestError('Cần chọn chấp nhận hoặc trả lại để xếp tiếp', 'INVALID_DECISION');
   return body.accept;

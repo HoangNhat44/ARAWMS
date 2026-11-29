@@ -139,8 +139,9 @@ export const createFinishedGoodsInboundTicket = async (payload = {}, user) => {
     throw err;
   }
 
-  if (passed < 0 || failed < 0) {
-    const err = new Error('Số lượng đạt và số lượng lỗi không được âm');
+  // UC-054 - Tổng may, số đạt, số lỗi của cả lệnh phải là số nguyên không âm (tổng may > 0 đã kiểm ở trên)
+  if (![total, passed, failed].every(Number.isSafeInteger) || passed < 0 || failed < 0) {
+    const err = new Error('Tổng may, số lượng đạt và số lượng lỗi phải là số nguyên không âm');
     err.status = 400;
     throw err;
   }
@@ -225,6 +226,13 @@ export const createFinishedGoodsInboundTicket = async (payload = {}, user) => {
     }
     const itemTotal =
       item.totalQty !== undefined && item.totalQty !== '' ? Number(item.totalQty) : itemExpected + itemFailed;
+    // UC-054 - Tổng may của dòng phải là số nguyên lớn hơn 0; cùng điều kiện tổng = đạt + lỗi (đạt, lỗi ≥ 0)
+    // nên tổng may luôn là số lớn nhất trong 3 trường.
+    if (!Number.isSafeInteger(itemTotal) || itemTotal <= 0) {
+      const err = new Error(`SKU ${sku.skuCode}: Tổng may phải là số nguyên lớn hơn 0`);
+      err.status = 400;
+      throw err;
+    }
     if (itemExpected + itemFailed !== itemTotal) {
       const err = new Error(
         `SKU ${sku.skuCode}: Tổng may (${itemTotal}) phải bằng số đạt (${itemExpected}) + số lỗi (${itemFailed})`

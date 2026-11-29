@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * @title        : Finished Goods Page (Kho Thành Phẩm - Tồn Kho Theo SKU)
+ * @title        : Trang kho thành phẩm - tồn kho theo SKU (UC-030, UC-033, UC-034, UC-083)
  * @author       : AraWMS Team
  * @createdDate  : 2026-10-22
  * @lastModified : 2026-11-11
@@ -8,46 +8,60 @@
  *                 tạo yêu cầu xuất kho hàng loạt và cấu hình thông số sản phẩm.
  *                 (Các mục Lệnh nhập từ kỹ thuật, Lệnh xuất từ kỹ thuật, Tiến độ nhập kho
  *                 đã được tách thành các trang độc lập trên Sidebar menu).
- * @module       : Warehouse / Finished Goods
- * @layer        : Front-end (Page)
+ * @module       : Kho / Kho thành phẩm
+ * @layer        : Giao diện (Page)
  * ============================================================================
  */
 
-import { useEffect, useState } from 'react';
-import { Link, useLocation, useSearchParams, useNavigate } from 'react-router-dom';
-import { ArrowRightLeft, CirclePlus, RefreshCw } from 'lucide-react';
-import { productService } from '../../services/productService';
-import { useAuth } from '../../hooks/useAuth';
-import { getPendingCatalogChanges, subscribeCatalogChanges } from '../../services/offlineCatalogSync';
-import { finishedGoodsOffline } from '../../services/offlineFinishedGoods';
-import BulkStockForm from '../../components/warehouse/BulkStockForm';
-import FinishedGoodsOverview from '../../components/warehouse/FinishedGoodsOverview';
-import '../../styles/finishedGoods.css';
+import { useEffect, useState } from "react";
+import {
+  Link,
+  useLocation,
+  useSearchParams,
+  useNavigate,
+} from "react-router-dom";
+import { ArrowRightLeft, CirclePlus, RefreshCw } from "lucide-react";
+import { productService } from "../../services/productService";
+import { useAuth } from "../../hooks/useAuth";
+import {
+  getPendingCatalogChanges,
+  subscribeCatalogChanges,
+} from "../../services/offlineCatalogSync";
+import { finishedGoodsOffline } from "../../services/offlineFinishedGoods";
+import BulkStockForm from "../../components/warehouse/BulkStockForm";
+import FinishedGoodsOverview from "../../components/warehouse/FinishedGoodsOverview";
+import "../../styles/finishedGoods.css";
+// Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
+import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
 
 const panel = {
-  background: '#fff',
-  border: '1px solid var(--ara-border)',
-  borderRadius: 'var(--radius-md)',
-  padding: '1.25rem',
-  boxShadow: 'var(--ara-shadow-sm)',
+  background: "#fff",
+  border: "1px solid var(--ara-border)",
+  borderRadius: "var(--radius-md)",
+  padding: "1.25rem",
+  boxShadow: "var(--ara-shadow-sm)",
 };
 const input = {
-  width: '100%',
-  padding: '.65rem',
-  border: '1px solid var(--ara-border)',
+  width: "100%",
+  padding: ".65rem",
+  border: "1px solid var(--ara-border)",
   borderRadius: 8,
-  font: 'inherit',
+  font: "inherit",
 };
+// Định dạng tiền VNĐ
 const money = (value) =>
-  new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 }).format(
-    Number(value) || 0
-  );
+  new Intl.NumberFormat("vi-VN", {
+    style: "currency",
+    currency: "VND",
+    maximumFractionDigits: 0,
+  }).format(Number(value) || 0);
 
+/** Trang kho thành phẩm; isStaffMode = true thì Nhân viên kho chỉ được xem (không sửa / xuất). */
 export default function FinishedGoodsPage({ isStaffMode = false }) {
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const isStaff = isStaffMode || location.pathname.includes('/staff');
+  const isStaff = isStaffMode || location.pathname.includes("/staff");
   const { user } = useAuth();
   const ownerId = user?.id || user?._id;
 
@@ -57,42 +71,48 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
   const [pendingConfirmations, setPendingConfirmations] = useState([]);
   const [savedDrafts, setSavedDrafts] = useState({});
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   // Form xuất kho nhanh cho 1 SKU
   const [movement, setMovement] = useState(null);
-  const [quantity, setQuantity] = useState('');
-  const [skuId, setSkuId] = useState('');
-  const [note, setNote] = useState('');
+  const [quantity, setQuantity] = useState("");
+  const [skuId, setSkuId] = useState("");
+  const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
 
   // Form xuất kho hàng loạt
-  const [bulkDirection, setBulkDirection] = useState('');
+  const [bulkDirection, setBulkDirection] = useState("");
   const [handoffSkuIds, setHandoffSkuIds] = useState([]);
-  const [initialProductId, setInitialProductId] = useState('');
+  const [initialProductId, setInitialProductId] = useState("");
   const [recentDocuments, setRecentDocuments] = useState([]);
 
-  const movementSku = movement?.product.skus.find((sku) => String(sku.id) === String(skuId));
+  const movementSku = movement?.product.skus.find(
+    (sku) => String(sku.id) === String(skuId),
+  );
   const movementUnitCogs = Number(movementSku?.unitCogs || 0);
   const outboundValue = movementUnitCogs * (Number(quantity) || 0);
 
   // Điều hướng tương thích ngược nếu người dùng truy cập link cũ có ?tab=
   useEffect(() => {
-    const tab = searchParams.get('tab');
-    if (tab === 'requests') {
-      navigate('/warehouse/technical-inbound', { replace: true });
-    } else if (tab === 'outbound') {
-      navigate('/warehouse/technical-outbound', { replace: true });
-    } else if (tab === 'progress') {
-      navigate(isStaff ? '/warehouse/putaway' : '/warehouse/inbound-progress', { replace: true });
+    const tab = searchParams.get("tab");
+    if (tab === "requests") {
+      navigate("/warehouse/technical-inbound", { replace: true });
+    } else if (tab === "outbound") {
+      navigate("/warehouse/technical-outbound", { replace: true });
+    } else if (tab === "progress") {
+      navigate(isStaff ? "/warehouse/putaway" : "/warehouse/inbound-progress", {
+        replace: true,
+      });
     }
   }, [searchParams, isStaff, navigate]);
-
+  // UC-030 - Xem danh sách sản phẩm
   // Tải danh sách sản phẩm và tồn kho theo SKU
   const loadProducts = async () => {
     if (ownerId) {
-      const cached = await finishedGoodsOffline.getCached(ownerId, 'products', 'list').catch(() => null);
+      const cached = await finishedGoodsOffline
+        .getCached(ownerId, "products", "list")
+        .catch(() => null);
       if (cached) {
         setProducts(cached.value);
         setCacheTime(cached.updatedAt);
@@ -107,12 +127,21 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
       const response = await productService.list();
       setProducts(response.data?.products || []);
       if (ownerId) {
-        const snapshot = await finishedGoodsOffline.cache(ownerId, 'products', 'list', response.data?.products || []);
+        const snapshot = await finishedGoodsOffline.cache(
+          ownerId,
+          "products",
+          "list",
+          response.data?.products || [],
+        );
         setCacheTime(snapshot.updatedAt);
       }
-      setError('');
+      setError("");
     } catch (requestError) {
-      const snapshot = ownerId && (await finishedGoodsOffline.getCached(ownerId, 'products', 'list').catch(() => null));
+      const snapshot =
+        ownerId &&
+        (await finishedGoodsOffline
+          .getCached(ownerId, "products", "list")
+          .catch(() => null));
       if (snapshot) {
         setProducts(snapshot.value);
         setCacheTime(snapshot.updatedAt);
@@ -127,7 +156,9 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
   // Tải chứng từ kho gần đây
   const loadRecentStockDocuments = async () => {
     if (ownerId) {
-      const cached = await finishedGoodsOffline.getCached(ownerId, 'documents', 'recent').catch(() => null);
+      const cached = await finishedGoodsOffline
+        .getCached(ownerId, "documents", "recent")
+        .catch(() => null);
       if (cached) setRecentDocuments(cached.value);
     }
     if (!navigator.onLine) return;
@@ -135,11 +166,19 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
       const response = await productService.recentDocuments();
       setRecentDocuments(response.data?.documents || []);
       if (ownerId) {
-        await finishedGoodsOffline.cache(ownerId, 'documents', 'recent', response.data?.documents || []);
+        await finishedGoodsOffline.cache(
+          ownerId,
+          "documents",
+          "recent",
+          response.data?.documents || [],
+        );
       }
     } catch (requestError) {
       const snapshot =
-        ownerId && (await finishedGoodsOffline.getCached(ownerId, 'documents', 'recent').catch(() => null));
+        ownerId &&
+        (await finishedGoodsOffline
+          .getCached(ownerId, "documents", "recent")
+          .catch(() => null));
       if (snapshot) setRecentDocuments(snapshot.value);
       else setError(requestError.message);
     }
@@ -160,19 +199,24 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
       setPendingConfirmations([]);
       return undefined;
     }
+    // Tải lại dữ liệu khi có sự kiện thay đổi từ vai trò khác
     const refresh = () =>
       finishedGoodsOffline
         .confirmations(ownerId)
         .then((items) =>
-          setPendingConfirmations(items.filter((item) => !['DONE', 'SUPERSEDED'].includes(item.status)))
+          setPendingConfirmations(
+            items.filter(
+              (item) => !["DONE", "SUPERSEDED"].includes(item.status),
+            ),
+          ),
         )
         .catch(() => {});
     refresh();
     const unsubscribe = finishedGoodsOffline.subscribe(refresh);
-    window.addEventListener('arawms-finished-goods-synced', refresh);
+    window.addEventListener("arawms-finished-goods-synced", refresh);
     return () => {
       unsubscribe();
-      window.removeEventListener('arawms-finished-goods-synced', refresh);
+      window.removeEventListener("arawms-finished-goods-synced", refresh);
     };
   }, [ownerId]);
 
@@ -182,8 +226,14 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
       return undefined;
     }
     const refresh = () =>
-      Promise.all(['IN', 'OUT'].map((direction) => finishedGoodsOffline.getDraft(ownerId, direction)))
-        .then(([inbound, outbound]) => setSavedDrafts({ IN: inbound, OUT: outbound }))
+      Promise.all(
+        ["IN", "OUT"].map((direction) =>
+          finishedGoodsOffline.getDraft(ownerId, direction),
+        ),
+      )
+        .then(([inbound, outbound]) =>
+          setSavedDrafts({ IN: inbound, OUT: outbound }),
+        )
         .catch(() => {});
     refresh();
     return finishedGoodsOffline.subscribe(refresh);
@@ -196,23 +246,34 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
         loadRecentStockDocuments();
       }
     };
-    window.addEventListener('arawms-finished-goods-synced', refresh);
-    return () => window.removeEventListener('arawms-finished-goods-synced', refresh);
+    window.addEventListener("arawms-finished-goods-synced", refresh);
+    return () =>
+      window.removeEventListener("arawms-finished-goods-synced", refresh);
   }, [ownerId]);
 
   useEffect(() => {
     const refreshStock = (event) => {
-      if (event.detail?.warehouseType === 'FINISHED_GOODS') {
+      if (event.detail?.warehouseType === "FINISHED_GOODS") {
         loadProducts();
         loadRecentStockDocuments();
       }
     };
+    // Tải lại danh mục sản phẩm
     const refreshCatalog = () => loadProducts();
-    window.addEventListener('arawms-finished-goods-realtime', refreshStock);
-    window.addEventListener('arawms-product-description-realtime', refreshCatalog);
+    window.addEventListener("arawms-finished-goods-realtime", refreshStock);
+    window.addEventListener(
+      "arawms-product-description-realtime",
+      refreshCatalog,
+    );
     return () => {
-      window.removeEventListener('arawms-finished-goods-realtime', refreshStock);
-      window.removeEventListener('arawms-product-description-realtime', refreshCatalog);
+      window.removeEventListener(
+        "arawms-finished-goods-realtime",
+        refreshStock,
+      );
+      window.removeEventListener(
+        "arawms-product-description-realtime",
+        refreshCatalog,
+      );
     };
   }, [ownerId]);
 
@@ -220,8 +281,8 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
     const refresh = (event) => {
       if (String(event.detail?.ownerId) === String(ownerId)) loadProducts();
     };
-    window.addEventListener('arawms-catalog-synced', refresh);
-    return () => window.removeEventListener('arawms-catalog-synced', refresh);
+    window.addEventListener("arawms-catalog-synced", refresh);
+    return () => window.removeEventListener("arawms-catalog-synced", refresh);
   }, [ownerId]);
 
   useEffect(() => {
@@ -235,39 +296,43 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
           setLocalCatalog(
             items.filter(
               (item) =>
-                ['CREATE', 'IMPORT_PRODUCT'].includes(item.operationType) &&
-                !['DONE', 'DISCARDED', 'SUPERSEDED'].includes(item.status)
-            )
-          )
+                ["CREATE", "IMPORT_PRODUCT"].includes(item.operationType) &&
+                !["DONE", "DISCARDED", "SUPERSEDED"].includes(item.status),
+            ),
+          ),
         )
         .catch(() => setLocalCatalog([]));
     refresh();
     return subscribeCatalogChanges(refresh);
   }, [ownerId]);
 
-  const openStockMovementForm = (product, direction, selectedSkuId = '') => {
+  // Mở form nhập / xuất tồn nhanh cho một sản phẩm (có thể chọn sẵn SKU)
+  const openStockMovementForm = (product, direction, selectedSkuId = "") => {
     setMovement({ product, direction });
-    setSkuId(selectedSkuId || (product.skus.length === 1 ? product.skus[0].id : ''));
-    setQuantity('');
-    setNote('');
-    setError('');
-    setNotice('');
+    setSkuId(
+      selectedSkuId || (product.skus.length === 1 ? product.skus[0].id : ""),
+    );
+    setQuantity("");
+    setNote("");
+    setError("");
+    setNotice("");
   };
 
+  // Gửi yêu cầu nhập / xuất tồn cho SKU đã chọn
   const submitStockMovement = async (event) => {
     event.preventDefault();
     if (saving || !movement) return;
     if (movement.product.skus.length > 1 && !skuId) {
-      setError('Vui lòng chọn SKU.');
+      setError("Vui lòng chọn SKU.");
       return;
     }
     const parsedQty = Number(quantity);
     if (!Number.isInteger(parsedQty) || parsedQty < 1 || parsedQty > 100000) {
-      setError('Số lượng nhập/xuất phải là số nguyên từ 1 đến 100.000.');
+      setError("Số lượng nhập/xuất phải là số nguyên từ 1 đến 100.000.");
       return;
     }
     setSaving(true);
-    setError('');
+    setError("");
     try {
       await productService.moveStock(movement.product.id, {
         direction: movement.direction,
@@ -276,7 +341,7 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
         note,
       });
       setNotice(
-        `Đã ${movement.direction === 'IN' ? 'nhập' : 'xuất'} ${quantity} sản phẩm ${movement.product.productCode}.`
+        `Đã ${movement.direction === "IN" ? "nhập" : "xuất"} ${quantity} sản phẩm ${movement.product.productCode}.`,
       );
       setMovement(null);
       await loadProducts();
@@ -288,14 +353,17 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
   };
 
   return (
-    <main className="finished-goods-page" style={{ padding: '1.5rem', maxWidth: '1440px', margin: '0 auto' }}>
-      {/* Breadcrumb */}
+    <main
+      className="finished-goods-page"
+      style={PAGE_CONTAINER_STYLE}
+    >
+      {/* Đường dẫn điều hướng (breadcrumb) */}
       <nav className="product-breadcrumb" aria-label="Đường dẫn">
         <Link to="/">Trang chủ</Link>
         <span>/</span>
         {isStaff ? (
           <>
-            <Link to="/warehouse/putaway">Nhân viên kho</Link>
+            <Link to="/warehouse/staff/dashboard">Nhân viên kho</Link>
             <span>/</span>
             <strong>Kho thành phẩm (Tồn kho theo SKU)</strong>
           </>
@@ -304,17 +372,17 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
         )}
       </nav>
 
-      {/* Hero Header */}
+      {/* Phần tiêu đề lớn */}
       <div className="product-page-head finished-goods-hero">
         <div className="finished-goods-intro">
           <p className="product-eyebrow">
-            {isStaff ? 'VẬN HÀNH KHO THÀNH PHẨM' : 'QUẢN LÝ KHO THÀNH PHẨM'}
+            {isStaff ? "VẬN HÀNH KHO THÀNH PHẨM" : "QUẢN LÝ KHO THÀNH PHẨM"}
           </p>
           <h1>Kho thành phẩm</h1>
           <p>
             {isStaff
-              ? 'Theo dõi tồn kho theo SKU, lượng khả dụng trên kệ và tra cứu vị trí cất hàng.'
-              : 'Theo dõi tồn theo SKU, lượng tạm giữ, xuất kho thành phẩm và cấu hình sản phẩm.'}
+              ? "Theo dõi tồn kho theo SKU, lượng khả dụng trên kệ và tra cứu vị trí cất hàng."
+              : "Theo dõi tồn theo SKU, lượng tạm giữ, xuất kho thành phẩm và cấu hình sản phẩm."}
           </p>
         </div>
         <div className="finished-goods-main-actions">
@@ -327,7 +395,7 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
               loadRecentStockDocuments();
             }}
           >
-            <RefreshCw size={17} className={loading ? 'animate-spin' : ''} />
+            <RefreshCw size={17} className={loading ? "animate-spin" : ""} />
             Làm mới
           </button>
           {!isStaff && (
@@ -337,11 +405,11 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
                 type="button"
                 onClick={() => {
                   setHandoffSkuIds([]);
-                  setInitialProductId('');
-                  setBulkDirection('OUT');
+                  setInitialProductId("");
+                  setBulkDirection("OUT");
                   setMovement(null);
-                  setError('');
-                  setNotice('');
+                  setError("");
+                  setNotice("");
                 }}
               >
                 <ArrowRightLeft size={17} />
@@ -368,38 +436,41 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
       )}
 
       {/* Phiếu nháp lưu offline */}
-      {!isStaff && bulkDirection !== 'IN' && savedDrafts.OUT && (
+      {!isStaff && bulkDirection !== "IN" && savedDrafts.OUT && (
         <section style={panel} aria-label="Phiếu đang lưu trên thiết bị">
           <h2>Phiếu đang lưu trên thiết bị</h2>
-          {['OUT']
+          {["OUT"]
             .filter((direction) => savedDrafts[direction])
             .map((direction) => (
               <button
                 key={direction}
                 className="btn-ara-secondary"
                 type="button"
-                style={{ marginRight: '.5rem' }}
+                style={{ marginRight: ".5rem" }}
                 onClick={() => {
                   setBulkDirection(direction);
-                  setInitialProductId('');
+                  setInitialProductId("");
                   setHandoffSkuIds([]);
                 }}
               >
-                Mở nháp {direction === 'IN' ? 'nhập' : 'xuất'} · {savedDrafts[direction].documentCode || 'Chưa có mã'}
+                Mở nháp {direction === "IN" ? "nhập" : "xuất"} ·{" "}
+                {savedDrafts[direction].documentCode || "Chưa có mã"}
               </button>
             ))}
         </section>
       )}
 
-      {bulkDirection !== 'IN' && cacheTime && (
+      {bulkDirection !== "IN" && cacheTime && (
         <p role="status">
-          Dữ liệu tồn tải lần cuối lúc {new Date(cacheTime).toLocaleString('vi-VN')}. Kiểm tra lại trước khi xác nhận
-          xuất kho.
+          Dữ liệu tồn tải lần cuối lúc{" "}
+          {new Date(cacheTime).toLocaleString("vi-VN")}. Kiểm tra lại trước khi
+          xác nhận xuất kho.
         </p>
       )}
       {!navigator.onLine && (
         <p role="status">
-          Mất kết nối — bản nháp đang mở có thể lưu trên thiết bị; cần kết nối để xác nhận phiếu kho.
+          Mất kết nối — bản nháp đang mở có thể lưu trên thiết bị; cần kết nối
+          để xác nhận phiếu kho.
         </p>
       )}
 
@@ -409,12 +480,12 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
           <h2>Dữ liệu chờ đồng bộ</h2>
           {pendingConfirmations.map((item) => (
             <p key={item.operationId}>
-              {item.payload.documentCode} ·{' '}
-              {item.status === 'REVIEW'
-                ? 'Cần kiểm tra'
-                : item.status === 'SYNCING'
-                ? 'Đang gửi lên máy chủ'
-                : 'Chưa được máy chủ xác nhận'}
+              {item.payload.documentCode} ·{" "}
+              {item.status === "REVIEW"
+                ? "Cần kiểm tra"
+                : item.status === "SYNCING"
+                  ? "Đang gửi lên máy chủ"
+                  : "Chưa được máy chủ xác nhận"}
               {item.lastError && ` · ${item.lastError}`}
             </p>
           ))}
@@ -432,19 +503,23 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
               ownerId={ownerId}
               initialSkuIds={handoffSkuIds}
               initialProductId={initialProductId}
-              onCancel={() => setBulkDirection('')}
+              onCancel={() => setBulkDirection("")}
               onQueued={(msg) => {
-                setBulkDirection('');
+                setBulkDirection("");
                 setNotice(msg);
               }}
               onDone={async (document) => {
-                setBulkDirection('');
+                setBulkDirection("");
                 setHandoffSkuIds([]);
                 setNotice(
-                  `Đã tạo yêu cầu xuất kho hàng loạt ${document.documentCode} (${document.totalQuantity} sản phẩm). Yêu cầu đã được chuyển đến Nhân viên kho để lấy hàng và quét mã.`
+                  `Đã tạo yêu cầu xuất kho hàng loạt ${document.documentCode} (${document.totalQuantity} sản phẩm). Yêu cầu đã được chuyển đến Nhân viên kho để lấy hàng và quét mã.`,
                 );
                 setRecentDocuments((current) => [
-                  { ...document, createdAt: new Date().toISOString(), items: document.items || [] },
+                  {
+                    ...document,
+                    createdAt: new Date().toISOString(),
+                    items: document.items || [],
+                  },
                   ...current,
                 ]);
                 await loadProducts();
@@ -457,9 +532,14 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
 
       {/* Sản phẩm trên thiết bị chờ đồng bộ */}
       {!isStaff && localCatalog.length > 0 && (
-        <section className="finished-goods-catalog" aria-label="Sản phẩm trên thiết bị chờ đồng bộ">
+        <section
+          className="finished-goods-catalog"
+          aria-label="Sản phẩm trên thiết bị chờ đồng bộ"
+        >
           <h2>Sản phẩm trên thiết bị</h2>
-          <p>Các sản phẩm này chưa được dùng để nhập, xuất kho hoặc chốt đơn.</p>
+          <p>
+            Các sản phẩm này chưa được dùng để nhập, xuất kho hoặc chốt đơn.
+          </p>
           <div className="product-table-scroll">
             <table className="product-table">
               <thead>
@@ -473,13 +553,13 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
                 {localCatalog.map((item) => (
                   <tr key={item.operationId}>
                     <td>{item.payload.productName}</td>
-                    <td>{item.payload.productCode || 'Cấp khi đồng bộ'}</td>
+                    <td>{item.payload.productCode || "Cấp khi đồng bộ"}</td>
                     <td>
-                      {item.status === 'REVIEW'
-                        ? 'Cần kiểm tra'
-                        : item.status === 'SYNCING'
-                        ? 'Đang đồng bộ'
-                        : 'Chờ đồng bộ'}
+                      {item.status === "REVIEW"
+                        ? "Cần kiểm tra"
+                        : item.status === "SYNCING"
+                          ? "Đang đồng bộ"
+                          : "Chờ đồng bộ"}
                     </td>
                   </tr>
                 ))}
@@ -498,11 +578,15 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
         loading={loading}
         canIssue={!isStaff}
         canConfigure={!isStaff}
-        detailBasePath={isStaff ? '/warehouse/staff/finished-goods' : '/warehouse/finished-goods'}
+        detailBasePath={
+          isStaff
+            ? "/warehouse/staff/finished-goods"
+            : "/warehouse/finished-goods"
+        }
         onIssue={(product, sku) => {
           if (isStaff) return;
-          setBulkDirection('');
-          openStockMovementForm(product, 'OUT', sku.id);
+          setBulkDirection("");
+          openStockMovementForm(product, "OUT", sku.id);
         }}
         onError={setError}
       />
@@ -514,13 +598,16 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
             className="fg-movement-drawer"
             role="dialog"
             aria-modal="true"
-            aria-label={`${movement.direction === 'IN' ? 'Nhập kho' : 'Xuất kho'} ${movement.product.productCode}`}
+            aria-label={`${movement.direction === "IN" ? "Nhập kho" : "Xuất kho"} ${movement.product.productCode}`}
           >
             <header className="fg-movement-head">
               <div>
-                <span>{movement.direction === 'IN' ? 'NHẬP KHO' : 'XUẤT KHO'}</span>
+                <span>
+                  {movement.direction === "IN" ? "NHẬP KHO" : "XUẤT KHO"}
+                </span>
                 <h2>
-                  {movement.direction === 'IN' ? 'Nhập kho' : 'Xuất kho'} · {movement.product.productCode}
+                  {movement.direction === "IN" ? "Nhập kho" : "Xuất kho"} ·{" "}
+                  {movement.product.productCode}
                 </h2>
                 <p>{movement.product.productName}</p>
               </div>
@@ -528,9 +615,14 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
                 type="button"
                 aria-label="Đóng bảng xuất kho"
                 onClick={() => {
-                  if (!window.confirm('Hủy thao tác nhập hoặc xuất kho đang thực hiện?')) return;
+                  if (
+                    !window.confirm(
+                      "Hủy thao tác nhập hoặc xuất kho đang thực hiện?",
+                    )
+                  )
+                    return;
                   setMovement(null);
-                  setError('');
+                  setError("");
                 }}
               >
                 ×
@@ -546,10 +638,13 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
                     value={skuId}
                     onChange={(event) => setSkuId(event.target.value)}
                   >
-                    {movement.product.skus.length > 1 && <option value="">Chọn SKU</option>}
+                    {movement.product.skus.length > 1 && (
+                      <option value="">Chọn SKU</option>
+                    )}
                     {movement.product.skus.map((sku) => (
                       <option key={sku.id} value={sku.id}>
-                        {sku.skuCode} · {sku.color} / {sku.size} · khả dụng {sku.availableQty}
+                        {sku.skuCode} · {sku.color} / {sku.size} · khả dụng{" "}
+                        {sku.availableQty}
                       </option>
                     ))}
                   </select>
@@ -570,7 +665,7 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
                   onChange={(event) => setQuantity(event.target.value)}
                 />
               </label>
-              {movement.direction === 'OUT' && (
+              {movement.direction === "OUT" && (
                 <div className="fg-movement-value" aria-live="polite">
                   <div>
                     <span>Giá vốn / đơn vị</span>
@@ -581,7 +676,8 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
                     <strong>{money(outboundValue)}</strong>
                   </div>
                   <small>
-                    Tạm tính theo giá vốn của SKU và số lượng xuất. Sổ giao dịch lưu ảnh chụp giá vốn tại thời điểm xác nhận.
+                    Tạm tính theo giá vốn của SKU và số lượng xuất. Sổ giao dịch
+                    lưu ảnh chụp giá vốn tại thời điểm xác nhận.
                   </small>
                 </div>
               )}
@@ -596,22 +692,31 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
                 />
               </label>
               {error && (
-                <p role="alert" style={{ color: '#a32121' }}>
+                <p role="alert" style={{ color: "#a32121" }}>
                   {error}
                 </p>
               )}
               <footer>
-                <button className="btn-ara-primary" disabled={saving} type="submit">
-                  {saving ? 'Đang lưu...' : 'Xác nhận'}
+                <button
+                  className="btn-ara-primary"
+                  disabled={saving}
+                  type="submit"
+                >
+                  {saving ? "Đang lưu..." : "Xác nhận"}
                 </button>
                 <button
                   className="btn-ara-secondary"
                   disabled={saving}
                   type="button"
                   onClick={() => {
-                    if (!window.confirm('Hủy thao tác nhập hoặc xuất kho đang thực hiện?')) return;
+                    if (
+                      !window.confirm(
+                        "Hủy thao tác nhập hoặc xuất kho đang thực hiện?",
+                      )
+                    )
+                      return;
                     setMovement(null);
-                    setError('');
+                    setError("");
                   }}
                 >
                   Hủy

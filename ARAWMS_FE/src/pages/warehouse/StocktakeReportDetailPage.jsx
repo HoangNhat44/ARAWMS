@@ -2,20 +2,24 @@
  * File: StocktakeReportDetailPage.jsx
  * Author: Duy Anh
  * Date: 2026-11-20
- * Description: Quản lý kho xem báo cáo kiểm kê nhân viên kỹ thuật đã nộp: đối chiếu tồn chốt và thực đếm,
- * duyệt chênh lệch nhỏ, hoặc trả về và phát lệnh kiểm kê lại khi báo cáo không hợp lý.
+ * Mô tả: UC-073, UC-074 - Quản lý kho xem báo cáo kiểm kê nhân viên kỹ thuật đã nộp: đối chiếu tồn chốt và thực đếm,
+ * duyệt báo cáo và điều chỉnh tồn kho theo báo cáo đã duyệt.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { stocktakeService as api } from '../../services/stocktakeService';
 import '../../styles/stocktake.css';
 import { useRealtimeRefresh } from '../../hooks/useRealtimeRefresh';
+import { materialUnitLabel } from '../../utils/materialUnits';
+// Khung căn lề chuẩn của trang kho (lấy theo trang Lệnh nhập thành phẩm)
+import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
 
 export const STOCKTAKE_STATUS = { WAITING: 'Chờ thực hiện', FROZEN_COUNTING: 'Đang kiểm', VARIANCE_REVIEW: 'Chờ duyệt',
   APPROVED_PENDING_ADJUSTMENT: 'Đã duyệt · chờ điều chỉnh', APPROVED_COMPLETED: 'Đã kết thúc',
-  RECOUNT_REQUESTED: 'Đã yêu cầu kiểm lại', CANCELLED: 'Đã hủy' };
+  CANCELLED: 'Đã hủy' };
 const WAREHOUSE = { RAW_MATERIAL: 'Kho nguyên phụ liệu', FINISHED_GOODS: 'Kho thành phẩm', ALL: 'Nguyên phụ liệu + thành phẩm' };
 const ITEM_TYPE = { RAW_MATERIAL: 'Nguyên phụ liệu', FABRIC_ROLL: 'Cuộn vải', SKU_BATCH: 'Thành phẩm' };
+// Các hàm định dạng: số lượng, tiền VNĐ, ngày giờ, người thực hiện, số có dấu, phạm vi kiểm kê, thông báo lỗi
 const nf = (value) => (Number(value) || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
 const vnd = (value) => (typeof value === 'number' ? `${Math.round(value).toLocaleString('vi-VN')} đ` : '—');
 const when = (value) => (value ? new Date(value).toLocaleString('vi-VN') : '—');
@@ -25,6 +29,7 @@ const scopeOf = (s) => (s.scopeType === 'ZONE' ? `Khu ${s.zoneCode || ''}` : s.s
   : s.scopeType === 'ITEM' ? 'Một mặt hàng' : 'Toàn kho');
 const errorText = (e) => e?.response?.data?.message || e?.message || 'Có lỗi xảy ra';
 
+/** UC-073 - Trang chi tiết báo cáo chênh lệch kiểm kê. */
 export default function StocktakeReportDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -32,17 +37,20 @@ export default function StocktakeReportDetailPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [onlyVariance, setOnlyVariance] = useState(false);
-  const [dialog, setDialog] = useState(null); // 'approve' | 'recount'
+  const [dialog, setDialog] = useState(null); // 'approve' (duyệt) | 'adjust' (điều chỉnh tồn)
 
   // Tự tải lại khi role khác thay đổi dữ liệu liên quan (không cần reload trang)
   useRealtimeRefresh(['arawms-stocktake-realtime'], () => load());
+  // UC-073 - Tải báo cáo kiểm kê
   const load = useCallback(async () => {
     setError('');
     try { setData((await api.report(id)).data); } catch (e) { setError(errorText(e)); }
   }, [id]);
   useEffect(() => { setData(null); setNotice(''); load(); }, [load]);
 
+  // Lọc chỉ các dòng có chênh lệch (nếu bật)
   const rows = useMemo(() => (data?.records || []).filter((row) => !onlyVariance || row.varianceQty !== 0), [data, onlyVariance]);
+  // Thống kê tổng: số dòng, thừa, thiếu, giá trị chênh lệch
   const stats = useMemo(() => {
     const records = data?.records || [];
     const sum = (pick) => records.reduce((total, r) => total + (Number(pick(r)) || 0), 0);
@@ -54,22 +62,21 @@ export default function StocktakeReportDetailPage() {
   }, [data]);
 
   if (!data) {
-    return <main className="stocktake-page"><StocktakeCrumbs code="" />
+    return <main className="stocktake-page" style={PAGE_CONTAINER_STYLE}><StocktakeCrumbs code="" />
       {error ? <p className="stocktake-error" role="alert">{error}</p> : <p className="stocktake-empty">Đang tải báo cáo…</p>}
       <button type="button" onClick={() => navigate('/warehouse/stocktake')}>Quay lại danh sách</button></main>;
   }
   const { stocktake: s } = data;
+  // Đóng hộp thoại, hiện thông báo và tải lại sau khi thao tác xong
   const done = (message) => { setDialog(null); setNotice(message); load(); };
 
-  return <main className="stocktake-page">
+  return <main className="stocktake-page" style={PAGE_CONTAINER_STYLE}>
     <StocktakeCrumbs code={s.sessionCode} />
     <header className="stocktake-hero"><div><h1>Báo cáo kiểm kê {s.sessionCode}</h1>
       <p>{s.name || 'Phiên kiểm kê'} · {WAREHOUSE[s.warehouseType] || s.warehouseType} · {scopeOf(s)}</p></div>
       <div className="stocktake-actions"><span className={`stocktake-status is-${s.status}`}>{STOCKTAKE_STATUS[s.status] || s.status}</span>
         <button type="button" onClick={load}>Làm mới</button></div></header>
     {error && <p className="stocktake-error" role="alert">{error}</p>}{notice && <p className="stocktake-notice">{notice}</p>}
-
-    {s.recountOfSessionId && <p className="stocktake-banner">Đây là phiên kiểm lại của <Link to={`/warehouse/stocktake/${s.recountOfSessionId._id}`}>{s.recountOfSessionId.sessionCode}</Link>.</p>}
 
     <section className="stocktake-card stocktake-info">
       <div><small>Người kiểm (kỹ thuật xưởng)</small><strong>{person(s.inspectorId)}</strong></div>
@@ -97,7 +104,7 @@ export default function StocktakeReportDetailPage() {
         <tbody>{rows.map((row) => <tr key={row.id} className={row.varianceQty ? 'has-variance' : ''}>
           <td>{row.locationCode || '—'}</td>
           <td><strong>{row.itemName || row.barcode}</strong><small>{ITEM_TYPE[row.itemType] || row.itemType} · {row.barcode}</small></td>
-          <td>{nf(row.systemSnapshotQty)}{row.unit ? ` ${row.unit}` : ''}</td><td>{nf(row.actualScannedQty)}</td>
+          <td>{nf(row.systemSnapshotQty)}{row.unit ? ` ${materialUnitLabel(row.unit)}` : ''}</td><td>{nf(row.actualScannedQty)}</td>
           <td className={row.varianceQty > 0 ? 'is-over' : row.varianceQty < 0 ? 'is-short' : ''}>{signed(row.varianceQty)}</td>
           <td>{row.damagedQty ? <><span className="is-short">{nf(row.damagedQty)}</span>{row.conditionNote && <small>{row.conditionNote}</small>}</> : '—'}</td>
           <td>{vnd(row.unitCost)}</td><td>{row.isAgingThresholdExceeded ? `${nf(row.agingDaysAtCount)} ngày` : 'Không'}</td>
@@ -106,16 +113,17 @@ export default function StocktakeReportDetailPage() {
       {!rows.length && <p className="stocktake-empty">{data.records.length ? 'Không có dòng chênh lệch.' : 'Nhân viên kỹ thuật chưa ghi nhận dòng nào.'}</p>}
     </section>
 
-    <Decision data={data} onApprove={() => setDialog('approve')} onRecount={() => setDialog('recount')} onAdjust={() => setDialog('adjust')} />
+    <Decision data={data} onApprove={() => setDialog('approve')} onAdjust={() => setDialog('adjust')} />
     {dialog === 'approve' && <ApproveDialog data={data} onClose={() => setDialog(null)} onDone={done} />}
     {dialog === 'adjust' && <AdjustDialog data={data} onClose={() => setDialog(null)} onDone={done} />}
-    {dialog === 'recount' && <RecountDialog data={data} onClose={() => setDialog(null)} onDone={done} />}
   </main>;
 }
 
+// Đường dẫn breadcrumb của trang
 function StocktakeCrumbs({ code }) {
   return <nav className="stocktake-crumbs"><Link to="/">Trang chủ</Link> / <Link to="/warehouse/stocktake">Kiểm kê kho</Link>{code ? ` / ${code}` : ''}</nav>;
 }
+// Ô hiển thị một chỉ số thống kê
 function Metric({ label, value, hint, tone = '' }) {
   return <div className="stocktake-metric"><small>{label}</small><strong className={tone}>{value}</strong>{hint && <small>{hint}</small>}</div>;
 }
@@ -136,21 +144,15 @@ function AdjustmentCell({ row }) {
     {plan.defaultReason && <small>{REASON[plan.defaultReason]}</small>}</span>;
 }
 
-function Decision({ data, onApprove, onRecount, onAdjust }) {
+/** UC-074 - Khối quyết định: duyệt báo cáo đang chờ duyệt hoặc điều chỉnh tồn theo báo cáo đã duyệt. */
+function Decision({ data, onApprove, onAdjust }) {
   const { stocktake: s } = data;
   if (s.status === 'VARIANCE_REVIEW') {
     const issues = reportIssues(data);
     return <section className="stocktake-card stocktake-decision"><div><h2>Xử lý báo cáo</h2>
-      <p>Báo cáo chấp nhận được thì duyệt, kể cả khi còn lệch. Nếu số đếm bất thường (nghi đếm nhầm, sót cả kệ) thì trả về và phát lệnh kiểm kê lại cho nhân viên kỹ thuật.</p>
+      <p>Kiểm tra số đếm và các cảnh báo bên dưới rồi duyệt báo cáo, kể cả khi còn lệch.</p>
       {issues.length > 0 && <ul className="stocktake-warn stocktake-issues">{issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>}</div>
-      <div className="stocktake-actions"><button type="button" disabled={!data.canRequestRecount} onClick={onRecount}>Yêu cầu kiểm kê lại</button>
-        <button type="button" className="primary" disabled={!data.canApprove} onClick={onApprove}>Duyệt báo cáo</button></div></section>;
-  }
-  if (s.status === 'RECOUNT_REQUESTED') {
-    const info = s.recountInfo || {};
-    return <section className="stocktake-card stocktake-decision"><div><h2>Đã trả về để kiểm kê lại</h2>
-      <p>{person(info.requestedByUserId)} · {when(info.requestedAt)}</p><p className="stocktake-pre">Lý do: {info.reason || '—'}</p>
-      {info.recountSessionId && <p>Phiên kiểm lại: <Link to={`/warehouse/stocktake/${info.recountSessionId._id}`}>{info.recountSessionId.sessionCode}</Link> · {STOCKTAKE_STATUS[info.recountSessionId.status] || info.recountSessionId.status}</p>}</div></section>;
+      <div className="stocktake-actions"><button type="button" className="primary" disabled={!data.canApprove} onClick={onApprove}>Duyệt báo cáo</button></div></section>;
   }
   if (s.approvalInfo?.approvedAt) {
     const info = s.approvalInfo;
@@ -171,6 +173,7 @@ function Decision({ data, onApprove, onRecount, onAdjust }) {
   return null;
 }
 
+// Khung hộp thoại dùng chung
 function Dialog({ title, subtitle, busy, error, onClose, onSubmit, submitLabel, children, wide = false }) {
   return <div className="stocktake-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
     <form className={`stocktake-modal ${wide ? '' : 'stocktake-modal-sm'}`} onSubmit={onSubmit}>
@@ -189,8 +192,10 @@ function reportIssues(data) {
   return issues;
 }
 
+/** UC-074 - Hộp thoại duyệt báo cáo kiểm kê. */
 function ApproveDialog({ data, onClose, onDone }) {
   const [reason, setReason] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  // Gửi yêu cầu duyệt
   const submit = async (event) => {
     event.preventDefault();
     if (!reason.trim()) { setError('Nhập lý do duyệt.'); return; }
@@ -212,12 +217,15 @@ function ApproveDialog({ data, onClose, onDone }) {
   </Dialog>;
 }
 
+/** UC-074 - Hộp thoại điều chỉnh tồn kho theo từng dòng chênh lệch. */
 function AdjustDialog({ data, onClose, onDone }) {
   const lines = data.records.filter((row) => row.plan && row.plan.kind !== 'NONE');
   const [choice, setChoice] = useState(() => Object.fromEntries(lines.map((row) => [row.id, { reason: row.plan.defaultReason, note: '' }])));
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const auto = lines.filter((row) => row.plan.kind !== 'MANUAL');
+  // Cập nhật lựa chọn điều chỉnh của một dòng
   const set = (rowId, patch) => setChoice((current) => ({ ...current, [rowId]: { ...current[rowId], ...patch } }));
+  // Gửi yêu cầu điều chỉnh tồn kho
   const submit = async (event) => {
     event.preventDefault(); setBusy(true); setError('');
     try {
@@ -236,46 +244,12 @@ function AdjustDialog({ data, onClose, onDone }) {
         <td><strong>{row.itemName || row.barcode}</strong><small>{row.barcode} · {row.locationCode || '—'}</small>
           {row.conditionNote && <small>Kỹ thuật ghi: {row.conditionNote}</small>}</td>
         <td>{row.plan.kind === 'MANUAL' ? <small>{row.plan.note}</small>
-          : <>{ADJUST_PLAN[row.plan.kind]}{row.plan.kind === 'QTY_ADJUST' ? ` ${signed(row.plan.quantity)}${row.unit ? ` ${row.unit}` : ''}` : ''}</>}</td>
+          : <>{ADJUST_PLAN[row.plan.kind]}{row.plan.kind === 'QTY_ADJUST' ? ` ${signed(row.plan.quantity)}${row.unit ? ` ${materialUnitLabel(row.unit)}` : ''}` : ''}</>}</td>
         <td>{row.plan.kind === 'MANUAL' || !row.plan.defaultReason ? '—' : row.plan.reasonFixed ? REASON[row.plan.defaultReason]
           : <select value={choice[row.id].reason} disabled={busy} onChange={(e) => set(row.id, { reason: e.target.value })}>
             <option value="LOST">Thất lạc</option><option value="DAMAGED">Hỏng</option></select>}</td>
         <td>{row.plan.kind === 'MANUAL' ? '—' : <input maxLength={300} value={choice[row.id].note} disabled={busy}
           placeholder="Tuỳ chọn" onChange={(e) => set(row.id, { note: e.target.value })} />}</td></tr>)}</tbody></table></div>}
     <p className="wide">Sau khi xác nhận: trừ tồn SKU, tồn lô và sức chứa ô; ghi phiếu điều chỉnh kiểm kê; phiên chuyển sang "Đã kết thúc". Không hoàn tác được.</p>
-  </Dialog>;
-}
-
-function RecountDialog({ data, onClose, onDone }) {
-  const s = data.stocktake;
-  const today = new Date().toLocaleDateString('sv-SE');
-  const [form, setForm] = useState({ reason: '', inspectorId: s.inspectorId?._id || '', date: today, startTime: '', endTime: '' });
-  const [inspectors, setInspectors] = useState(s.inspectorId ? [s.inspectorId] : []);
-  const [busy, setBusy] = useState(false); const [error, setError] = useState('');
-  useEffect(() => { api.options().then((res) => { if (res.data?.inspectors?.length) setInspectors(res.data.inspectors); }).catch(() => {}); }, []);
-  const submit = async (event) => {
-    event.preventDefault();
-    if (!form.reason.trim()) { setError('Nhập lý do kiểm kê lại.'); return; }
-    if (!form.startTime || !form.endTime || form.endTime <= form.startTime) { setError('Chọn khung giờ kiểm kê lại: giờ kết thúc phải sau giờ bắt đầu.'); return; }
-    if (new Date(`${form.date}T${form.endTime}`) <= new Date()) { setError('Khung giờ kiểm kê lại đã qua, hãy chọn giờ khác.'); return; }
-    setBusy(true); setError('');
-    try {
-      const res = await api.recount(s.id, { expectedVersion: s.approvalRevision || 0, reason: form.reason, inspectorId: form.inspectorId, date: form.date, startTime: form.startTime, endTime: form.endTime });
-      onDone(`${res.message || 'Đã phát lệnh kiểm kê lại.'} Phiên mới: ${res.data?.recount?.sessionCode || ''}`);
-    } catch (e) { setError(errorText(e)); setBusy(false); }
-  };
-  return <Dialog title={`Yêu cầu kiểm kê lại ${s.sessionCode}`} subtitle="Báo cáo này sẽ bị trả về; hệ thống phát phiên kiểm mới cùng phạm vi vào khung giờ bạn chọn."
-    busy={busy} error={error} onClose={onClose} onSubmit={submit} submitLabel="Phát lệnh kiểm lại">
-    <label className="wide">Lý do báo cáo không hợp lý *<textarea required maxLength={1000} value={form.reason} disabled={busy}
-      onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="Ví dụ: kệ A-02 lệch 40%, nghi đếm sót tầng trên; cần đếm lại toàn bộ" /></label>
-    <label>Người kiểm lại (kỹ thuật xưởng) *<select required value={form.inspectorId} disabled={busy} onChange={(e) => setForm({ ...form, inspectorId: e.target.value })}>
-      <option value="">Chọn nhân viên kỹ thuật xưởng</option>
-      {inspectors.map((p) => <option key={p._id} value={p._id}>{p.employeeCode ? `${p.employeeCode} · ` : ''}{p.fullName}</option>)}</select></label>
-    <fieldset className="wide stocktake-window"><legend>Thời gian kiểm kê lại *</legend>
-      <label>Ngày<input type="date" required min={today} value={form.date} disabled={busy} onChange={(e) => setForm({ ...form, date: e.target.value })} /></label>
-      <label>Từ giờ<input type="time" required value={form.startTime} disabled={busy} onChange={(e) => setForm({ ...form, startTime: e.target.value })} /></label>
-      <label>Đến giờ<input type="time" required min={form.startTime} value={form.endTime} disabled={busy} onChange={(e) => setForm({ ...form, endTime: e.target.value })} /></label>
-      <p>Nhân viên kỹ thuật và nhân viên kho sẽ nhận thông báo.{['FINISHED_GOODS', 'ALL'].includes(s.warehouseType) && ' Đóng hàng bị khóa trong khung giờ này.'}</p>
-    </fieldset>
   </Dialog>;
 }

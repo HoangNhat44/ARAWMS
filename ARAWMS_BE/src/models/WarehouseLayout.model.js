@@ -7,7 +7,10 @@
 import mongoose from 'mongoose';
 
 const { Schema } = mongoose;
-const zone = new Schema({ code: String, name: String, type: String,
+// UC-023, UC-024 - [QUẢN LÝ KHU KHO] Khu (zone) của sơ đồ. warehouseType cho biết khu thuộc kho nguyên phụ liệu
+// (RAW_MATERIAL) hay kho thành phẩm (FINISHED_GOODS); khu chưa lưu trường này thì khu "A" được hiểu là
+// nguyên phụ liệu, các khu khác là thành phẩm (xem zoneWarehouseType trong layout.service.js).
+const zone = new Schema({ code: String, name: String, type: String, warehouseType: String,
   status: String, note: String }, { _id: false });
 const rack = new Schema({ id: Schema.Types.ObjectId, code: String, name: String, zoneCode: String,
   status: String, note: String,

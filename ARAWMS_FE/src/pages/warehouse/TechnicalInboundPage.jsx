@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * @title        : Technical Inbound Page (Lệnh Nhập Thành Phẩm Từ Kỹ Thuật)
+ * @title        : Trang lệnh nhập thành phẩm từ kỹ thuật (UC-055, UC-061, UC-062)
  * @author       : AraWMS Team
  * @createdDate  : 2026-11-11
  * @lastModified : 2026-11-11
@@ -9,8 +9,8 @@
  *                 - Phiếu KCS thành phẩm may mới / xưởng may gia công (INBOUND_FROM_SEWING).
  *                 - Phiếu KCS hàng hoàn/trả đạt tiêu chuẩn gửi nhập kho (INBOUND_FROM_RETURN).
  *                 - Hỗ trợ kiểm nhận, chọn vị trí kệ (Putaway) và xác nhận nhập kho thành phẩm.
- * @module       : Warehouse / Technical Finished Goods Inbound
- * @layer        : Front-end (Page)
+ * @module       : Kho / Nhập thành phẩm từ kỹ thuật
+ * @layer        : Giao diện (Page)
  * ============================================================================
  */
 
@@ -36,7 +36,10 @@ import BulkStockForm from '../../components/warehouse/BulkStockForm';
 import WarehouseRequestDialog from '../../components/warehouse/WarehouseRequestDialog';
 import '../../styles/finishedGoods.css';
 import { useRealtimeRefresh } from '../../hooks/useRealtimeRefresh';
+// Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
+import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
 
+/** UC-055 - Xem yêu cầu nhập thành phẩm; UC-061 - chọn kệ; UC-062 - xác nhận phiếu nhập thành phẩm. */
 export default function TechnicalInboundPage() {
   const { user } = useAuth();
   const ownerId = user?.id || user?._id;
@@ -49,12 +52,12 @@ export default function TechnicalInboundPage() {
 
   // Bộ lọc & Tìm kiếm
   const [searchQuery, setSearchQuery] = useState('');
-  const [typeFilter, setTypeFilter] = useState('ALL'); // 'ALL' | 'INBOUND_FROM_SEWING' | 'INBOUND_FROM_RETURN'
-  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'READY_TO_CONFIRM' | 'COMPLETED'
+  const [typeFilter, setTypeFilter] = useState('ALL'); // 'ALL' (tất cả) | 'INBOUND_FROM_SEWING' (từ xưởng may) | 'INBOUND_FROM_RETURN' (hàng hoàn)
+  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' (tất cả) | 'READY_TO_CONFIRM' (chờ xác nhận) | 'COMPLETED' (đã hoàn tất)
   const [page, setPage] = useState(1);
   const pageSize = 15;
 
-  // Dialog & Form states
+  // Trạng thái hộp thoại và form
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [bulkDirection, setBulkDirection] = useState('');
   const [inboundDetail, setInboundDetail] = useState(null);
@@ -62,6 +65,7 @@ export default function TechnicalInboundPage() {
   // Tải danh mục sản phẩm (phục vụ chọn kệ kho thành phẩm)
   // Tự tải lại khi role khác thay đổi dữ liệu liên quan (không cần reload trang)
   useRealtimeRefresh(['arawms-technical-inbound-realtime', 'arawms-finished-goods-realtime'], () => loadRequests());
+  // Tải danh mục sản phẩm
   const loadProducts = async () => {
     if (!navigator.onLine) return;
     try {
@@ -72,7 +76,7 @@ export default function TechnicalInboundPage() {
     }
   };
 
-  // Tải danh sách lệnh nhập thành phẩm từ kỹ thuật
+  // UC-055 - Tải danh sách lệnh nhập thành phẩm từ kỹ thuật
   const loadRequests = async () => {
     if (!navigator.onLine) return;
     setLoading(true);
@@ -147,7 +151,7 @@ export default function TechnicalInboundPage() {
     (item) => item.ticketType === 'INBOUND_FROM_RETURN' || item.code?.startsWith('PNHH')
   ).length;
 
-  // Bắt đầu kiểm nhận & chọn kệ
+  // UC-061, UC-062 - Bắt đầu kiểm nhận và chọn kệ
   const handleStartReceiving = (request) => {
     setInboundDetail(null);
     setSelectedRequest({
@@ -160,8 +164,8 @@ export default function TechnicalInboundPage() {
   };
 
   return (
-    <main className="finished-goods-page" style={{ padding: '1.5rem', maxWidth: '1440px', margin: '0 auto' }}>
-      {/* Breadcrumb */}
+    <main className="finished-goods-page" style={PAGE_CONTAINER_STYLE}>
+      {/* Đường dẫn điều hướng (breadcrumb) */}
       <nav className="product-breadcrumb" aria-label="Đường dẫn" style={{ marginBottom: '1rem' }}>
         <Link to="/">Trang chủ</Link>
         <span>/</span>
@@ -170,7 +174,7 @@ export default function TechnicalInboundPage() {
         <strong>Lệnh nhập thành phẩm từ kỹ thuật</strong>
       </nav>
 
-      {/* Page Header */}
+      {/* Tiêu đề trang */}
       <div className="product-page-head finished-goods-hero" style={{ marginBottom: '1.5rem' }}>
         <div className="finished-goods-intro">
           <div
@@ -211,7 +215,7 @@ export default function TechnicalInboundPage() {
         </div>
       </div>
 
-      {/* KPI Cards */}
+      {/* Thẻ KPI */}
       <div
         style={{
           display: 'grid',

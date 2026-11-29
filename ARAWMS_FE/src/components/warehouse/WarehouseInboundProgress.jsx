@@ -1,11 +1,17 @@
+/*
+ * File: WarehouseInboundProgress.jsx
+ * Mô tả: UC-063 - Xem yêu cầu nhập kho: hiển thị tiến độ nhập và xếp kệ của các phiếu nhập (nguyên phụ liệu và thành phẩm).
+ */
 import React, { useMemo, useState } from 'react';
 import { RefreshCw, Shirt, Package, Layers, CheckCircle2, Clock, Eye } from 'lucide-react';
+import { materialUnitLabel } from '../../utils/materialUnits';
 
+// Định dạng số lượng và tính tổng một cột trong danh sách dòng
 const amount = (value) => Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
 const sum = (rows, key) => rows.reduce((total, row) => total + Number(row[key] || 0), 0);
 
 /**
- * Hiển thị tiến độ nhập kho và xếp kệ liền mạch chuẩn WMS Enterprise.
+ * UC-063 - Hiển thị tiến độ nhập kho và xếp kệ liền mạch chuẩn WMS Enterprise.
  * Kế thừa phong cách trực quan từ TechnicalInboundPage:
  * - Khối Card Container nguyên vẹn với viền và bo góc đồng bộ
  * - Thanh công cụ lọc gọn gàng ở dải tiêu đề
@@ -26,6 +32,7 @@ export default function WarehouseInboundProgress({
   const [page, setPage] = useState(1);
   const pageSize = 15;
 
+  // Chuẩn hóa dữ liệu phiếu nhập thành các dòng hiển thị (đã xếp / cần xếp / còn lại)
   const rows = useMemo(() => {
     const receiptByRequest = new Map();
     for (const receipt of receipts) {
@@ -85,6 +92,7 @@ export default function WarehouseInboundProgress({
     );
   }, [finishedRequests, materialRequests, receipts]);
 
+  // Áp dụng bộ lọc kho, trạng thái tiến độ và từ khóa tìm kiếm
   const filtered = useMemo(() => {
     const q = (search || '').trim().toLowerCase();
     return rows.filter((row) => {
@@ -369,7 +377,7 @@ export default function WarehouseInboundProgress({
                     }}
                   >
                     {row.lines.map((line, lineIdx) => {
-                      const unitStr = line.unit === 'PIECE' ? 'chiếc' : line.unit || '';
+                      const unitStr = line.unit === 'PIECE' ? 'chiếc' : materialUnitLabel(line.unit);
                       const isPending = (line.remaining || 0) > 0;
 
                       return (
@@ -457,7 +465,7 @@ export default function WarehouseInboundProgress({
                       .map(
                         (line) =>
                           `${line.code} (${amount(line.remaining)} ${
-                            line.unit === 'PIECE' ? 'chiếc' : line.unit || ''
+                            line.unit === 'PIECE' ? 'chiếc' : materialUnitLabel(line.unit)
                           })`
                       )
                       .join(', ')}

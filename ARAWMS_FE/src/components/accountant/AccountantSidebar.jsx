@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink, Link } from 'react-router-dom';
-import { PanelLeftClose, PanelLeftOpen, Home, X } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, Home } from 'lucide-react';
 import { ACCOUNTANT_NAV_GROUPS } from './accountantNavConfig';
 
 const AccountantSidebar = ({
@@ -44,15 +44,6 @@ const AccountantSidebar = ({
           </button>
 
           {/* Close button on Mobile Drawer */}
-          <button
-            type="button"
-            className="ara-acc-mobile-close-btn"
-            onClick={onCloseMobile}
-            aria-label="Đóng thanh điều hướng"
-            title="Đóng menu"
-          >
-            <X size={18} />
-          </button>
         </div>
       </div>
 

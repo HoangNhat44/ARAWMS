@@ -217,8 +217,10 @@ const materialTicketSchema = new Schema(
     usesPlannedLocationReservation: { type: Boolean, default: false },
     confirmedAt: Date,
     confirmedByUserId: { type: Schema.Types.ObjectId, ref: 'User' },
+    // UC-064, UC-009 - byUserId: nhân viên xếp cuộn / lô lên kệ (dùng cho số liệu "hôm nay của tôi" ở dashboard nhân viên kho)
     putawayEvents: [{ key: String, barcode: String, locationBarcode: String,
-      locationId: { type: Schema.Types.ObjectId, ref: 'WarehouseLocation' }, quantity: Number, at: Date }],
+      locationId: { type: Schema.Types.ObjectId, ref: 'WarehouseLocation' }, quantity: Number, at: Date,
+      byUserId: { type: Schema.Types.ObjectId, ref: 'User' } }],
     supplierReturns: [{ objectBarcode: { type: String, required: true },
       rawMaterialId: { type: Schema.Types.ObjectId, ref: 'RawMaterial', required: true },
       quantity: { type: Number, required: true }, defectReason: { type: String, required: true },

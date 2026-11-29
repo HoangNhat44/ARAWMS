@@ -2,7 +2,7 @@
  * File: stocktakeAdjustment.service.js
  * Author: Duy Anh
  * Date: 2026-11-20
- * Description: Điều chỉnh tồn kho theo báo cáo kiểm kê đã duyệt (APPROVED_PENDING_ADJUSTMENT -> APPROVED_COMPLETED).
+ * Mô tả: UC-074 - Điều chỉnh tồn kho theo báo cáo kiểm kê đã duyệt (APPROVED_PENDING_ADJUSTMENT -> APPROVED_COMPLETED).
  *  - Thành phẩm có barcode từng chiếc: chiếc báo hỏng hoặc không đếm thấy bị loại khỏi kho (STOCKTAKE_WRITE_OFF):
  *    trừ tồn SKU, tồn lô, sức chứa ô và ghi phiếu STOCKTAKE_ADJUSTMENT. Barcode vẫn tra cứu được tới lúc bị loại.
  *  - Lô phụ liệu (đếm theo số lượng): chỉnh số lượng lô tại ô và tồn nguyên phụ liệu theo số đếm (trừ phần hỏng).
@@ -26,6 +26,7 @@ import { announceStocktakeStep } from './stocktakeNotice.service.js';
 const active = { isDeleted: { $ne: true } };
 const REASONS = ['DAMAGED', 'LOST'];
 export const REASON_LABEL = { DAMAGED: 'Hỏng khi kiểm kê', LOST: 'Thất lạc khi kiểm kê' };
+// Chuyển id thành chuỗi
 const id = (value) => String(value || '');
 
 /**
@@ -62,6 +63,7 @@ export async function planSession(records, session = null) {
   return records.map((record) => ({ record, unit: unitByBarcode.get(record.barcode), plan: planLine(record, unitByBarcode.get(record.barcode)) }));
 }
 
+// Kiểm tra dữ liệu điều chỉnh gửi lên (lý do, ghi chú cho từng dòng)
 const validateInput = (body = {}) => {
   objectFields(body, ['expectedVersion', 'lines']);
   if (body.lines !== undefined && !Array.isArray(body.lines)) throw httpError(400, 'Danh sách dòng điều chỉnh không hợp lệ.');
@@ -76,6 +78,7 @@ const validateInput = (body = {}) => {
   return { expectedVersion: versionField(body.expectedVersion), lines };
 };
 
+// Loại một sản phẩm (barcode) khỏi kho: trừ tồn SKU, tồn lô, sức chứa ô và ghi giao dịch
 async function writeOffUnit({ req, session, stocktake, record, unit, reason, note, now }) {
   // Chiếc hàng đổi trạng thái/vị trí sau khi kiểm (vd vừa đóng đơn) thì không tự trừ nữa.
   if (unit.inventoryStatus !== 'AVAILABLE' || id(unit.warehouseId) !== id(record.locationId)) {
@@ -100,6 +103,7 @@ async function writeOffUnit({ req, session, stocktake, record, unit, reason, not
   return { action: 'WRITE_OFF', reason, quantity: -1, note };
 }
 
+// Chỉnh số lượng một lô phụ liệu tại ô theo số đếm thực tế
 async function adjustLot({ req, session, stocktake, record, delta, reason, note }) {
   const lot = await MaterialStockLot.findOne({ lotBarcode: record.barcode, ...active }).session(session);
   const allocation = lot?.allocations.find((item) => id(item.locationId) === id(record.locationId));
@@ -120,6 +124,7 @@ async function adjustLot({ req, session, stocktake, record, delta, reason, note 
   return { action: 'QTY_ADJUST', reason: delta < 0 ? reason : undefined, quantity: delta, note };
 }
 
+// UC-074 - Điều chỉnh tồn kho: áp dụng kế hoạch cho mọi dòng của phiên, chuyển phiên sang hoàn tất và mở khóa kho
 export async function adjustStocktakeInventory(req) {
   objectId(req.params.id);
   const input = validateInput(req.body || {});

@@ -55,6 +55,17 @@ const productUnitSchema = new Schema({
   }, { _id: false }), default: undefined },
   packedOrderId: { type: Schema.Types.ObjectId, ref: 'SalesOrder' },
   packedAt: Date,
+  // UC-067, UC-101 - Các vòng đời trước của cùng tem: mỗi lần hàng hoàn được nhập lại kho (giữ nguyên barcode),
+  // lưu phiếu nhập cũ, lô cũ, đơn đã đóng, thời điểm đóng và phiếu nhập lại để truy vết đủ quá trình di chuyển.
+  previousCycles: { type: [new Schema({
+    receivingDocumentId: { type: Schema.Types.ObjectId, ref: 'FinishedGoodsBulkDocument' },
+    batchId: { type: Schema.Types.ObjectId, ref: 'FinishedGoodsBatch' },
+    orderId: { type: Schema.Types.ObjectId, ref: 'SalesOrder' },
+    packedAt: Date,
+    returnInspectionId: { type: Schema.Types.ObjectId, ref: 'ReturnInspection' },
+    reentryDocumentId: { type: Schema.Types.ObjectId, ref: 'FinishedGoodsBulkDocument' },
+    endedAt: Date,
+  }, { _id: false })], default: undefined },
   packingClaim: { type: new Schema({ orderKey: { type: String, required: true },
     sessionId: { type: Schema.Types.ObjectId, ref: 'PackingSession', required: true },
     lineKey: { type: String, required: true }, claimedAt: { type: Date, required: true } },

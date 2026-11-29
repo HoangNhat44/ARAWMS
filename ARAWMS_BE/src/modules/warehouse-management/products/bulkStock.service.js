@@ -2,12 +2,12 @@
  * File: bulkStock.service.js
  * Author: Duy Anh
  * Date: 2026-10-22
- * Description: Finished-goods stock documents.
- * - Receiving (IN) from a technician ticket: issues one barcode per accepted unit, creates the batch and
- *   product units, raises stock and occupancy, optionally reserves shelf bins, and closes the ticket.
- * - Bulk outbound requests (OUT): created by the manager, picked and scanned by warehouse staff, then dispatched.
- * - Shelf allocation and receipt progress.
- * Every confirmation is idempotent through a confirmation key bound to a payload hash.
+ * Mô tả: Phiếu kho thành phẩm.
+ * - Nhập kho (IN) từ phiếu của kỹ thuật (UC-062): cấp một barcode cho mỗi sản phẩm đạt, tạo lô và
+ * các ProductUnit, tăng tồn và sức chứa, có thể giữ chỗ ô kệ, và đóng phiếu của kỹ thuật.
+ * - Yêu cầu xuất hàng loạt (OUT, UC-065): quản lý tạo, nhân viên kho soạn và quét, rồi xuất kho.
+ * - Phân bổ ô kệ (UC-061) và tiến độ phiếu nhập (UC-063).
+ * Mọi lần xác nhận đều chống trùng nhờ khóa xác nhận gắn với hash của nội dung.
  */
 import mongoose from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
@@ -31,9 +31,10 @@ import {
 } from './bulkStock.validation.js';
 
 const TECHNICAL_TICKET_TYPES = ['INBOUND_FROM_SEWING', 'INBOUND_FROM_RETURN'];
+// Kiểm tra lỗi có phải do xung đột transaction (có thể thử lại) hay không
 const isTransactionConflict = (error) => error.code === 112 || error.hasErrorLabel?.('TransientTransactionError');
 
-/** The committed document identity and issued unit barcodes, returned on an idempotent retry. */
+/** Thông tin phiếu đã ghi và barcode đã cấp, trả về khi client gửi lại cùng yêu cầu. */
 export const receiptResponse = (document) => ({ id: String(document._id), documentCode: document.documentCode,
   sourceTicketId: document.sourceTicketId ? String(document.sourceTicketId) : null,
   direction: document.direction, lineCount: document.items.length, totalQuantity: document.totalQuantity,
@@ -41,8 +42,8 @@ export const receiptResponse = (document) => ({ id: String(document._id), docume
     barcodes: item.barcodes, expectedQty: item.expectedQty, receivedQty: item.receivedQty,
     acceptedQty: item.quantity, repairQty: item.repairQty, repairStatus: item.repairStatus })) : undefined });
 
-/** Fingerprints the normalized request bound to one confirmation key; reusing the key with changed
- * stock lines, bins or notes is rejected. */
+/** Tạo hash cho yêu cầu đã chuẩn hóa gắn với một khóa xác nhận; dùng lại khóa với dòng hàng,
+ * ô kệ hoặc ghi chú khác sẽ bị từ chối. */
 export const confirmationPayloadHash = (body) => createHash('sha256').update(JSON.stringify({
   direction: body.direction, documentCode: String(body.documentCode || '').trim().toUpperCase(),
   sourceTicketId: String(body.sourceTicketId || ''),
@@ -50,7 +51,7 @@ export const confirmationPayloadHash = (body) => createHash('sha256').update(JSO
   items: body.items, allocations: body.allocations || [],
 })).digest('hex');
 
-/** Creates or returns the virtual FG-UNPLACED location that holds received units not yet on a shelf. */
+/** Tạo hoặc lấy vị trí ảo FG-UNPLACED chứa hàng đã nhận nhưng chưa lên kệ. */
 async function ensureUnplacedLocation() {
   const code = 'FG-UNPLACED';
   try {
@@ -65,9 +66,9 @@ async function ensureUnplacedLocation() {
   }
 }
 
-/* ---------------------------------------------------------------- Lists and lookups */
+/* ---------------------------------------------------------------- Danh sách và tra cứu */
 
-/** Shelf bins with free capacity, plus per-rack totals, for choosing where received units go. */
+/** UC-061 - Các ô kệ còn chỗ trống, kèm tổng theo từng kệ, để chọn nơi đặt hàng vừa nhận. */
 export async function listBinOptions() {
   const scope = { warehouseType: 'FINISHED_GOODS', layoutBin: true, isDeleted: { $ne: true } };
   const locations = await WarehouseLocation.find(scope)
@@ -96,7 +97,7 @@ export async function listBinOptions() {
     available: Math.max(0, bin.maxCapacity - (bin.currentOccupancy || 0) - (bin.plannedReservedQty || 0)) })) };
 }
 
-/** Warehouse receiving queue, sourced only from technician inspection tickets. */
+/** UC-055 - Hàng đợi nhận hàng của kho, chỉ lấy từ phiếu kiểm hàng của kỹ thuật. */
 export async function listTechnicalRequests() {
   const tickets = await FinishedGoodsTicket.find({ ticketType: { $in: TECHNICAL_TICKET_TYPES }, isDeleted: { $ne: true } })
     .sort({ createdAt: -1 })
@@ -133,7 +134,7 @@ export async function listTechnicalRequests() {
   }) };
 }
 
-/** Checks an earlier confirmation without creating inventory during retry backoff.
+/** UC-062 - Kiểm tra một lần xác nhận trước đó mà không tạo tồn kho trong lúc client chờ thử lại.
  * @returns {Promise<{ message: string, data: object }>} */
 export async function getConfirmationStatus(body, user, confirmationKey) {
   const prior = await FinishedGoodsBulkDocument.findOne({ confirmationKey }).lean();
@@ -142,8 +143,8 @@ export async function getConfirmationStatus(body, user, confirmationKey) {
     throw requestError('Mã xác nhận thuộc nội dung khác', 'CONFIRMATION_REUSED', 409);
   if (prior) return { message: 'Phiếu đã được xác nhận',
     data: { document: receiptResponse(prior), matchType: 'CONFIRMATION_KEY', confirmed: true } };
-  // A receipt may have reached the server under another local attempt. The source ticket
-  // is unique, so this local operation must not be sent again once that ticket is received.
+  // Phiếu nhập có thể đã tới máy chủ qua một lần gửi khác. Phiếu nguồn là duy nhất,
+  // nên khi phiếu nguồn đã được nhận thì thao tác cục bộ này không được gửi lại nữa.
   const sourceTicketId = String(body?.sourceTicketId || '');
   const documentCode = String(body?.documentCode || '').trim().toUpperCase();
   if (body?.direction === 'IN' && mongoose.isValidObjectId(sourceTicketId) && documentCode) {
@@ -156,10 +157,10 @@ export async function getConfirmationStatus(body, user, confirmationKey) {
     data: { confirmed: false, document: null, code: 'CONFIRMATION_NOT_FOUND' } };
 }
 
-/** Placement progress for confirmed receipts from both warehouse types. */
+/** UC-063 - Tiến độ xếp kệ của các phiếu nhập đã xác nhận ở cả hai loại kho. */
 export const listInboundProgress = async () => ({ receipts: await listWarehouseInboundProgress() });
 
-/** The 20 most recent documents with putaway progress (unallocated + pending + placed = total). */
+/** 20 phiếu gần nhất kèm tiến độ xếp hàng (chưa phân bổ + đang chờ xếp + đã xếp = tổng). */
 export async function listRecentDocuments() {
   const documents = await FinishedGoodsBulkDocument.find({ isDeleted: { $ne: true } })
     .sort({ createdAt: -1 }).limit(20).lean();
@@ -189,7 +190,7 @@ export async function listRecentDocuments() {
   })) };
 }
 
-/** Unit labels of one receipt; each image is rendered from the stored barcode at request time. */
+/** UC-057 - Tem từng sản phẩm của một phiếu nhập; ảnh được vẽ từ barcode đã lưu ngay lúc gọi. */
 export async function getDocumentBarcodes(documentId) {
   assertObjectId(documentId, 'Mã phiếu không hợp lệ', 'INVALID_DOCUMENT');
   const document = await FinishedGoodsBulkDocument.findOne({ _id: documentId, direction: 'IN', isDeleted: { $ne: true } })
@@ -203,8 +204,8 @@ export async function getDocumentBarcodes(documentId) {
       skuId: String(unit.skuId), batchId: String(unit.batchId) })) };
 }
 
-/** Receipts with units still in staging that are not yet allocated to a bin
- * (unallocated = units in staging - allocated but not placed). */
+/** UC-061 - Các phiếu nhập còn hàng ở khu tạm chưa được phân bổ ô kệ
+ * (chưa phân bổ = số hàng ở khu tạm - đã phân bổ nhưng chưa xếp). */
 export async function listPendingAllocation() {
   const receipts = await FinishedGoodsBulkDocument.find({ direction: 'IN', isDeleted: { $ne: true } })
     .select('documentCode totalQuantity').sort({ createdAt: -1 }).lean();
@@ -229,7 +230,7 @@ export async function listPendingAllocation() {
   })).filter((receipt) => receipt.unallocated > 0) };
 }
 
-/** A document with per-SKU putaway progress: accepted, unallocated, pending and placed, plus allocation rows. */
+/** UC-063 - Một phiếu kèm tiến độ xếp theo SKU: đạt, chưa phân bổ, chờ xếp và đã xếp, cùng các dòng phân bổ. */
 export async function getDocumentProgress(documentId) {
   assertObjectId(documentId, 'Mã phiếu không hợp lệ', 'INVALID_DOCUMENT');
   const document = await FinishedGoodsBulkDocument.findOne({ _id: documentId, isDeleted: { $ne: true } }).lean();
@@ -249,9 +250,9 @@ export async function getDocumentProgress(documentId) {
     }) };
 }
 
-/* ---------------------------------------------------------------- Outbound picking */
+/* ---------------------------------------------------------------- UC-065 - Soạn hàng xuất thành phẩm */
 
-/** Adds product, SKU and a current shelf location to each outbound line. */
+/** Bổ sung sản phẩm, SKU và vị trí kệ hiện tại cho từng dòng xuất. */
 async function populateOutboundDocument(doc) {
   const docObj = doc.toObject ? doc.toObject() : doc;
   const skuIds = (docObj.items || []).map((it) => it.skuId);
@@ -307,6 +308,7 @@ async function populateOutboundDocument(doc) {
   };
 }
 
+// Tìm phiếu xuất thành phẩm theo id
 const findOutboundDocument = async (documentId, lean = false) => {
   assertObjectId(documentId, 'Mã yêu cầu không hợp lệ', 'INVALID_ID');
   const query = FinishedGoodsBulkDocument.findOne({ _id: documentId, direction: 'OUT', isDeleted: { $ne: true } });
@@ -315,18 +317,20 @@ const findOutboundDocument = async (documentId, lean = false) => {
   return document;
 };
 
+// UC-065 - Danh sách phiếu xuất thành phẩm
 export async function listOutboundDocuments() {
   const documents = await FinishedGoodsBulkDocument.find({ direction: 'OUT', isDeleted: { $ne: true } })
     .sort({ createdAt: -1 }).lean();
   return { documents: await Promise.all(documents.map(populateOutboundDocument)) };
 }
 
+// UC-065 - Chi tiết một phiếu xuất thành phẩm
 export async function getOutboundDocument(documentId) {
   return { document: await populateOutboundDocument(await findOutboundDocument(documentId, true)) };
 }
 
-/** Records one picked unit. A unit barcode must belong to a requested SKU; a SKU barcode or code picks the
- * next available unit of that SKU. @returns {Promise<{ message: string, data: object }>} */
+/** UC-065 - Ghi nhận một sản phẩm đã lấy. Barcode sản phẩm phải thuộc SKU được yêu cầu; barcode hoặc mã SKU sẽ lấy
+ * sản phẩm khả dụng tiếp theo của SKU đó. @returns {Promise<{ message: string, data: object }>} */
 export async function scanOutboundBarcode(documentId, rawBarcode) {
   const document = await findOutboundDocument(documentId);
   if (document.status === 'COMPLETED') throw requestError('Yêu cầu xuất kho này đã hoàn tất', 'ALREADY_COMPLETED');
@@ -375,7 +379,7 @@ export async function scanOutboundBarcode(documentId, rawBarcode) {
   } };
 }
 
-/** Removes an accidental scan, by barcode or the last scan of a SKU. */
+/** UC-065 - Gỡ một lượt quét nhầm, theo barcode hoặc lượt quét gần nhất của một SKU. */
 export async function removeOutboundScan(documentId, rawBarcode, skuId) {
   const document = await findOutboundDocument(documentId);
   if (document.status === 'COMPLETED') throw requestError('Yêu cầu xuất kho này đã hoàn tất', 'ALREADY_COMPLETED');
@@ -403,7 +407,7 @@ export async function removeOutboundScan(documentId, rawBarcode, skuId) {
   return { document: await populateOutboundDocument(document) };
 }
 
-/** Dispatches the scanned units: lowers stock, records transactions and marks the units as gone.
+/** UC-065 - Xuất các sản phẩm đã quét: giảm tồn, ghi giao dịch và đánh dấu sản phẩm đã rời kho.
  * @returns {Promise<{ message: string, data: object }>} */
 export async function confirmOutboundDispatch(documentId, user) {
   const document = await findOutboundDocument(documentId);
@@ -461,9 +465,9 @@ export async function confirmOutboundDispatch(documentId, user) {
     data: { document: await populateOutboundDocument(document) } };
 }
 
-/* ---------------------------------------------------------------- Shelf allocation */
+/* ---------------------------------------------------------------- UC-061 - Phân bổ ô kệ */
 
-/** Reserves shelf bins for a receipt. A repeated idempotency key returns the first allocation.
+/** UC-061 - Giữ chỗ ô kệ cho một phiếu nhập. Lặp lại khóa chống trùng sẽ trả về lần phân bổ đầu tiên.
  * @returns {Promise<{ allocation: object, created: boolean }>} */
 export async function confirmAllocation(documentId, key, body, user) {
   let session;
@@ -496,9 +500,9 @@ export async function confirmAllocation(documentId, key, body, user) {
   } finally { if (session) await session.endSession(); }
 }
 
-/* ---------------------------------------------------------------- Receiving and bulk outbound requests */
+/* ---------------------------------------------------------------- Nhập kho và yêu cầu xuất hàng loạt */
 
-/** Validates a receipt against its technician ticket, which must still wait for the warehouse. */
+/** Kiểm tra phiếu nhập so với phiếu của kỹ thuật, phiếu đó phải còn đang chờ kho nhận. */
 async function loadTechnicalTicket(input) {
   if (!mongoose.isValidObjectId(input.sourceTicketId))
     throw requestError('Chỉ nhập kho từ lệnh của nhân viên kỹ thuật', 'TECHNICAL_REQUEST_REQUIRED');
@@ -511,7 +515,7 @@ async function loadTechnicalTicket(input) {
   return sourceTicket;
 }
 
-/** Resolves a line's product and SKU inside the transaction. */
+/** Lấy sản phẩm và SKU của một dòng bên trong transaction. */
 async function resolveLineSku(item, session, resolvedSkus) {
   const product = await Product.findOne({ _id: item.productId, isDeleted: { $ne: true } }).session(session);
   if (!product) throw requestError('Không tìm thấy sản phẩm trong phiếu', 'PRODUCT_NOT_FOUND', 404);
@@ -531,7 +535,7 @@ async function resolveLineSku(item, session, resolvedSkus) {
   return { product, sku };
 }
 
-/** Receives one line: raises stock and issues one barcode, one batch and product units for the accepted quantity. */
+/** Nhận một dòng: tăng tồn và cấp barcode, một lô và các ProductUnit cho số lượng đạt. */
 async function receiveLine({ product, sku }, item, { documentId, location, note, user }, session) {
   const quantity = Number(item.quantity);
   const before = sku.onHandQty || 0;
@@ -566,6 +570,7 @@ async function receiveLine({ product, sku }, item, { documentId, location, note,
     repairStatus: Number(item.receivedQty) > quantity ? 'WAITING_RETURN' : undefined, barcodes };
 }
 
+// Dữ liệu trả về sau khi tạo phiếu (id, mã phiếu, chiều nhập/xuất, số dòng, tổng số lượng)
 const createdDocumentResponse = (saved, direction) => ({ id: String(saved._id), documentCode: saved.documentCode,
   direction: saved.direction, status: saved.status, recipient: saved.recipient,
   lineCount: saved.items.length, totalQuantity: saved.totalQuantity,
@@ -576,22 +581,23 @@ const createdDocumentResponse = (saved, direction) => ({ id: String(saved._id), 
   })) });
 
 /**
- * Confirms a receipt (IN) or creates a bulk outbound request (OUT) in one transaction.
- * The confirmation key is required for both directions. A retry by the same user with an identical payload
- * returns the committed document instead of writing another stock transaction; the same key with other
- * content is rejected.
+ * UC-062 / UC-065 - Xác nhận phiếu nhập (IN) hoặc tạo yêu cầu xuất hàng loạt (OUT) trong một transaction.
+ * Khóa xác nhận bắt buộc cho cả hai chiều. Cùng người dùng gửi lại với nội dung giống hệt sẽ nhận
+ * lại phiếu đã ghi thay vì ghi thêm giao dịch tồn kho; cùng khóa nhưng nội dung
+ * khác sẽ bị từ chối.
  * @returns {Promise<{ document: object, created: boolean, direction: string }>}
  */
 export async function createBulkDocument(body, user) {
   const input = readBulkDocument(body);
   const { direction, documentCode, note, items, locationId, confirmationKey, allocations } = input;
-  // Checks run in a fixed order so the same request always gets the same error.
+  // Các bước kiểm tra chạy theo thứ tự cố định để cùng một yêu cầu luôn nhận cùng một lỗi.
   assertReceivingLines(input);
   assertConfirmation(input);
   const confirmationHash = confirmationPayloadHash(body);
+  // Kết quả trước đó chỉ được dùng lại khi cùng hash và cùng người tạo
   const priorResult = (prior) => (prior.confirmationHash === confirmationHash && String(prior.createdByUserId) === String(user._id)
     ? { document: receiptResponse(prior), created: false, direction } : null);
-  // Resolve a previously committed attempt before checking mutable stock or bin capacity.
+  // Xử lý lần gửi đã ghi thành công trước khi kiểm tra tồn kho hoặc sức chứa ô kệ (vì các giá trị này có thể đã đổi).
   if (['IN', 'OUT'].includes(direction)) {
     const prior = await FinishedGoodsBulkDocument.findOne({ confirmationKey }).lean();
     if (prior) {
@@ -628,7 +634,7 @@ export async function createBulkDocument(body, user) {
           throw requestError(`Tồn kho của ${resolved.sku.skuCode} không đủ (hiện có ${before}, yêu cầu ${quantity})`, 'INSUFFICIENT_STOCK', 409);
         }
         if (direction === 'IN') lines.push(await receiveLine(resolved, item, { documentId, location, note, user }, session));
-        // OUT: created as a bulk outbound request for warehouse staff to pick and scan.
+        // OUT: tạo yêu cầu xuất hàng loạt để nhân viên kho soạn và quét.
         else lines.push({ productId: resolved.product._id, skuId: resolved.sku._id, quantity, scannedQty: 0, scannedBarcodes: [] });
       }
       if (direction === 'IN') {
@@ -643,7 +649,7 @@ export async function createBulkDocument(body, user) {
         status: direction === 'OUT' ? 'WAITING_PICKING' : 'COMPLETED',
         recipient: input.recipient,
         ...(direction === 'IN' ? { sourceTicketId: sourceTicket._id, locationId: location._id } : {}),
-        // The document and inventory writes share a transaction and one immutable retry identity.
+        // Phiếu và các thao tác ghi tồn kho dùng chung một transaction và một định danh thử lại cố định.
         confirmationKey, confirmationHash,
         totalQuantity: lines.reduce((total, line) => total + line.quantity, 0),
         note, createdByUserId: user?._id || new mongoose.Types.ObjectId(),
@@ -669,7 +675,7 @@ export async function createBulkDocument(body, user) {
     }
     return { document: createdDocumentResponse(saved, direction), created: true, direction };
   } catch (error) {
-    // A concurrent retry may race the unique index; return the first committed result only if it matches.
+    // Lần gửi lại song song có thể đụng unique index; chỉ trả về kết quả đã ghi đầu tiên nếu nội dung khớp.
     if (error.code === 11000) {
       const prior = await FinishedGoodsBulkDocument.findOne({ confirmationKey }).lean();
       const replay = prior && priorResult(prior);

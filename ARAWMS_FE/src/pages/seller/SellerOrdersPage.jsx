@@ -116,6 +116,9 @@ const SellerOrdersPage = () => {
   const [channelFilter, setChannelFilter] = useState('ALL'); // 'ALL' | 'SHOPEE' | 'TIKTOK' | 'FACEBOOK' | 'POS' | 'EXCEL_IMPORT'
   const [subTab, setSubTab] = useState('ORDERS'); // 'ORDERS' | 'NEED_ACTION' | 'RETURNS'
   const [search, setSearch] = useState('');
+  const [sellerFilter, setSellerFilter] = useState('ALL'); // 'ALL' | 'ME' | <userId>
+  const [sortMode, setSortMode] = useState('createdAt:desc'); // '<sortBy>:<sortDir>'
+  const [sellers, setSellers] = useState([]);
 
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1);
@@ -153,7 +156,21 @@ const SellerOrdersPage = () => {
   useEffect(() => {
     setCurrentPage(1);
     fetchOrders(1);
-  }, [statusFilter, channelFilter, subTab, pageSize]);
+  }, [statusFilter, channelFilter, subTab, pageSize, sellerFilter, sortMode]);
+
+  // Tự tìm kiếm sau khi ngừng gõ 400ms
+  const isFirstSearchRun = React.useRef(true);
+  useEffect(() => {
+    if (isFirstSearchRun.current) {
+      isFirstSearchRun.current = false;
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      setCurrentPage(1);
+      fetchOrders(1);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   /**
    * Gọi API lấy danh sách đơn hàng kèm phân trang và tổng đếm từng trạng thái
@@ -161,15 +178,22 @@ const SellerOrdersPage = () => {
   const fetchOrders = async (targetPage = currentPage) => {
     try {
       setLoading(true);
+      const [sortBy, sortDir] = sortMode.split(':');
       const res = await sellerService.getOrderList({
         status: statusFilter || undefined,
         channel: channelFilter !== 'ALL' ? channelFilter : undefined,
         search: search.trim() || undefined,
+        sellerId: sellerFilter !== 'ALL' ? sellerFilter : undefined,
+        sortBy,
+        sortDir,
         page: targetPage,
         limit: pageSize,
       });
       if (res.success) {
         setOrders(res.data?.items || []);
+        if (Array.isArray(res.data?.sellers)) {
+          setSellers(res.data.sellers);
+        }
         if (res.data?.statusCounts) {
           setStatusCounts(res.data.statusCounts);
         }
@@ -477,7 +501,7 @@ const SellerOrdersPage = () => {
           <InputGroup size="sm" className="ara-search-capsule">
             <InputGroup.Text><Icon name="search" /></InputGroup.Text>
             <Form.Control
-              placeholder="Tìm theo mã đơn, SĐT, tên khách, mã sàn, SKU..."
+              placeholder="Tìm theo mã đơn, SĐT, tên khách, mã sàn, SKU, nhân viên..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => {
@@ -542,8 +566,42 @@ const SellerOrdersPage = () => {
           </button>
         </div>
 
+        {/* Lọc & sắp xếp theo nhân viên phụ trách đơn */}
+        <div className="d-flex align-items-center gap-1 flex-shrink-0 ms-auto">
+          <WmsSelect
+            size="small"
+            className="ara-wms-select-compact"
+            value={sellerFilter}
+            onChange={(e) => setSellerFilter(e.target.value)}
+            aria-label="Lọc đơn theo nhân viên"
+          >
+            <option value="ALL">Tất cả nhân viên</option>
+            <option value="ME">Đơn của tôi</option>
+            {sellers
+              .filter((s) => String(s._id) !== String(user?._id || user?.id))
+              .map((s) => (
+                <option key={s._id} value={s._id}>
+                  {s.fullName}{s.employeeCode ? ` (${s.employeeCode})` : ''}
+                </option>
+              ))}
+          </WmsSelect>
+          <Button
+            size="sm"
+            className={`btn-wms-default d-flex align-items-center gap-1 px-2 py-1 ${sortMode.startsWith('seller:') ? 'active' : ''}`}
+            onClick={() => setSortMode((prev) => (
+              prev === 'seller:asc' ? 'seller:desc' : prev === 'seller:desc' ? 'createdAt:desc' : 'seller:asc'
+            ))}
+            title="Sắp xếp theo nhân viên (A→Z, Z→A, bỏ sắp xếp)"
+          >
+            <Icon name={sortMode === 'seller:desc' ? 'sort-alpha-up' : 'sort-alpha-down'} />
+            <span className="d-none d-lg-inline">
+              {sortMode === 'seller:asc' ? 'Nhân viên A→Z' : sortMode === 'seller:desc' ? 'Nhân viên Z→A' : 'Sắp theo NV'}
+            </span>
+          </Button>
+        </div>
+
         {/* Sub-tabs: Đơn hàng / Cần xử lý / Đơn đã hoàn (Bỏ chờ kho duyệt) */}
-        <div className="ara-segmented-group text-nowrap flex-shrink-0 ms-auto">
+        <div className="ara-segmented-group text-nowrap flex-shrink-0">
           <button
             type="button"
             className={`ara-segmented-btn ${subTab === 'ORDERS' ? 'active' : ''}`}
@@ -622,6 +680,7 @@ const SellerOrdersPage = () => {
                 <th style={{ minWidth: 110 }}>Thời gian</th>
                 <th style={{ minWidth: 125 }}>Khách hàng</th>
                 <th style={{ minWidth: 105 }}>SĐT</th>
+                <th style={{ minWidth: 120 }}>Nhân viên</th>
                 <th style={{ minWidth: 190 }}>Sản phẩm & Phân loại</th>
                 <th style={{ minWidth: 105 }} className="text-end">Tổng tiền</th>
                 <th style={{ minWidth: 110 }}>Ghi chú</th>
@@ -633,14 +692,14 @@ const SellerOrdersPage = () => {
               {loading ? (
                 [1, 2, 3, 4, 5, 6].map((i) => (
                   <tr key={i}>
-                    <td colSpan="11" className="py-2">
+                    <td colSpan="12" className="py-2">
                       <SkeletonOrderRow />
                     </td>
                   </tr>
                 ))
               ) : filteredOrders.length === 0 ? (
                 <tr>
-                  <td colSpan="11" className="text-center py-5">
+                  <td colSpan="12" className="text-center py-5">
                     <EmptyState icon="bag" title="Không tìm thấy đơn hàng nào phù hợp bộ lọc" />
                   </td>
                 </tr>
@@ -784,6 +843,18 @@ const SellerOrdersPage = () => {
                             >
                               {telco.name}
                             </span>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* Nhân viên phụ trách */}
+                      <td>
+                        <div className="d-flex flex-column lh-sm">
+                          <span className="fw-semibold text-dark text-truncate" style={{ maxWidth: 130, fontSize: '0.82rem' }} title={ord.sellerId?.fullName || ''}>
+                            {ord.sellerId?.fullName || '-'}
+                          </span>
+                          {ord.sellerId?.employeeCode && (
+                            <span className="text-muted" style={{ fontSize: '0.68rem' }}>{ord.sellerId.employeeCode}</span>
                           )}
                         </div>
                       </td>
@@ -1062,6 +1133,11 @@ const SellerOrdersPage = () => {
                   {waybill && (
                     <div className="mt-1 font-monospace" style={{ fontSize: '11px', color: '#6E5233' }}>
                       Mã vận đơn: <strong>{waybill}</strong>
+                    </div>
+                  )}
+                  {ord.sellerId?.fullName && (
+                    <div className="mt-1" style={{ fontSize: '11px' }}>
+                      Nhân viên: <strong className="text-dark">{ord.sellerId.fullName}</strong>
                     </div>
                   )}
                 </div>

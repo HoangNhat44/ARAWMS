@@ -29,11 +29,18 @@ export function isValidMaterialUnit(value) {
 
 export function isValidMaterialUnitForType(value, materialType) {
   const normalized = normalizeMaterialUnit(value);
-  // Fabric may be stocked in any unit (e.g. KG for knits); storage only requires the
-  // location's capacity unit to match the material unit.
-  return isValidMaterialUnit(normalized) && Boolean(materialType);
+  // Vải (FABRIC) bắt buộc tính theo Mét (METER); phụ liệu dùng đơn vị chuẩn hoặc đơn vị tự đặt hợp lệ.
+  return isValidMaterialUnit(normalized) && Boolean(materialType) &&
+    (materialType !== 'FABRIC' || normalized === 'METER');
 }
 
 export function isFractionalMaterialUnit(value) {
   return ['METER', 'KG', 'YARD', 'GRAM', 'TON'].includes(normalizeMaterialUnit(value));
+}
+
+/** Tên đơn vị hiển thị trong thông báo: mét luôn ghi rõ là "mét", đơn vị khác giữ nguyên. */
+export function materialUnitLabel(value) {
+  const code = normalizeMaterialUnit(value);
+  if (['METER', 'METERS', 'METRE', 'M', 'MET', 'MÉT'].includes(code)) return 'mét';
+  return String(value || '').trim();
 }

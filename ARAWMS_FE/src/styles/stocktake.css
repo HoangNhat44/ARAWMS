@@ -8,7 +8,7 @@
 @media(max-width:700px){.stocktake-page{padding:18px 14px 55px}.stocktake-modal{height:100dvh;max-height:100dvh;width:100%;border-radius:0}.stocktake-form-body .stocktake-card{grid-template-columns:1fr}.stocktake-modal label.wide{grid-column:auto}}
 .stocktake-row-link{cursor:pointer}.stocktake-row-link:hover td{background:#faf5ee}.stocktake-page td a{color:#62472d;text-decoration:none}.stocktake-page td a:hover{text-decoration:underline}
 .stocktake-crumbs{margin-bottom:8px;color:#746b60;font-size:14px}.stocktake-crumbs a{color:inherit}
-.stocktake-status{display:inline-flex;align-items:center;min-height:32px;padding:4px 12px;border-radius:999px;background:#f1ebe3;color:#62472d;font-weight:600;font-size:14px}.stocktake-status.is-VARIANCE_REVIEW{background:#fff4dd;color:#8a5a00}.stocktake-status.is-APPROVED_PENDING_ADJUSTMENT,.stocktake-status.is-APPROVED_COMPLETED{background:#e9f6e9;color:#286b3a}.stocktake-status.is-RECOUNT_REQUESTED,.stocktake-status.is-CANCELLED{background:#fff0ed;color:#a12f22}
+.stocktake-status{display:inline-flex;align-items:center;min-height:32px;padding:4px 12px;border-radius:999px;background:#f1ebe3;color:#62472d;font-weight:600;font-size:14px}.stocktake-status.is-VARIANCE_REVIEW{background:#fff4dd;color:#8a5a00}.stocktake-status.is-APPROVED_PENDING_ADJUSTMENT,.stocktake-status.is-APPROVED_COMPLETED{background:#e9f6e9;color:#286b3a}.stocktake-status.is-CANCELLED{background:#fff0ed;color:#a12f22}
 .stocktake-banner{padding:11px 14px;border-radius:8px;background:#eef3fb;color:#2c4a73}.stocktake-banner a{color:inherit;font-weight:600}
 .stocktake-warn{padding:10px 13px;border-radius:8px;background:#fff7e6;color:#7a5200}
 .stocktake-pre{white-space:pre-wrap}
@@ -27,3 +27,5 @@
 .stocktake-window{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0;padding:14px 16px 10px;border:1px solid #e8dccd;border-radius:10px;background:#fcfaf7}.stocktake-window legend{padding:0 6px;color:#62472d;font-weight:600;font-size:14px}.stocktake-window p{grid-column:1/-1;margin:0;color:#74695d;font-size:13px}
 @media(max-width:700px){.stocktake-window{grid-template-columns:1fr}}
 .stocktake-modal .stocktake-window{grid-column:1/-1}
+
+.stocktake-row-actions{display:flex;gap:6px;flex-wrap:wrap;white-space:nowrap}

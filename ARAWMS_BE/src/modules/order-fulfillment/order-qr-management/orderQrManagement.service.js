@@ -2,7 +2,7 @@
  * File: orderQrManagement.service.js
  * Author: Duy Anh
  * Date: 2026-10-21
- * Description: Looks up real orders and manages their QR tokens.
+ * Mô tả: UC-091 - Tra cứu đơn hàng thật và quản lý mã QR (token) của đơn để in tem / soạn hàng.
  */
 import { randomBytes } from 'node:crypto';
 import mongoose from 'mongoose';
@@ -13,7 +13,7 @@ import FinishedGoodsBatch from '../../../models/FinishedGoodsBatch.model.js';
 import WarehouseLocation from '../../../models/WarehouseLocation.model.js';
 import { usablePickLocationFilter } from './orderReservation.service.js';
 import { ensurePackingIndexes } from '../packing-verification/packingIndexes.js';
-import { canViewOrder, canIssueQr } from '../../../common/services/orderAccessService.js';
+import { canViewOrder, canIssueQr, hasCarrierWaybill } from '../../../common/services/orderAccessService.js';
 import { qrDataUrl } from '../../../common/services/codeImageRenderer.js';
 import { carrierCodAmount, requiredNoteLabel, shippingSender } from '../../../common/services/shippingLabelData.js';
 
@@ -21,26 +21,27 @@ const QR_PREFIX = 'PACK:v1:';
 const TOKEN_PATTERN = /^[a-f0-9]{64}$/;
 const blockedStatuses = new Set(['CANCELLED', 'RETURNED', 'RETURN_COMPLETED']);
 
-/** Generates a QR value carrying only a random 256-bit token. */
+/** Sinh giá trị QR chỉ chứa một token ngẫu nhiên 256-bit. */
 export const generateOrderQrValue = () => `${QR_PREFIX}${randomBytes(32).toString('hex')}`;
 
-/** Accepts only the configured QR prefix followed by its token format. */
+/** Chỉ chấp nhận đúng tiền tố QR đã cấu hình và định dạng token của nó. */
 export const parseQrValue = (value) => {
   if (typeof value !== 'string' || !value.startsWith(QR_PREFIX)) return null;
   const token = value.slice(QR_PREFIX.length);
   return TOKEN_PATTERN.test(token) ? token : null;
 };
 
+// Đọc thông tin QR (kèm token ẩn) của đơn
 const embeddedQr = (orderId) => SalesOrder.findById(orderId).select('+qr.token').lean();
 
-/** The QR image is rendered from the token stored in MongoDB on every request; nothing is uploaded. */
+/** Ảnh QR được vẽ từ token lưu trong MongoDB ở mỗi lần gọi; không tải ảnh lên đâu cả. */
 const qrResponse = (token) => {
   const qrValue = `${QR_PREFIX}${token}`;
   return { qrValue, qrImageUrl: qrDataUrl(qrValue) };
 };
 
-/** Projects an order into customer-facing label and packing fields.
- * Resolves display values for SKU lines and omits internal cost and reservation details.
+/** Chuyển đơn hàng thành các trường dùng cho tem và đóng gói.
+ * Lấy giá trị hiển thị cho các dòng SKU và bỏ đi giá vốn, thông tin giữ hàng nội bộ.
  */
 export const publicOrderDetail = (order) => {
   const fulfillment = order.warehouseFulfillment || {};
@@ -115,7 +116,7 @@ export const publicOrderDetail = (order) => {
   };
 };
 
-/** Finds an active MongoDB order and enriches its SKU display details. */
+/** Tìm đơn MongoDB đang hoạt động và bổ sung thông tin hiển thị của SKU. */
 export const findOrder = async (idOrCode) => {
   if (typeof idOrCode !== 'string' || !idOrCode.trim()) return null;
   const value = idOrCode.trim();
@@ -136,8 +137,8 @@ export const findOrder = async (idOrCode) => {
   return order;
 };
 
-/** Lists only orders visible to the user and marks QR eligibility. */
-/** Sums unreserved shelved stock for SKUs on reserved lines that still lack a batch/location pick. */
+/** UC-091 - Chỉ liệt kê các đơn người dùng được xem và đánh dấu đơn đủ điều kiện cấp QR. */
+/** Tổng tồn trên kệ chưa giữ của các SKU ở dòng đã giữ hàng nhưng chưa có lô/vị trí lấy hàng. */
 const availableShelfStockBySku = async (orders) => {
   const skuIds = [...new Set(orders.filter((order) => ['CONFIRMED_RESERVED', 'PICKING'].includes(order.status))
     .flatMap((order) => order.items.filter((item) => !item.fifoPickList?.length).map((item) => String(item.skuId))))];
@@ -153,13 +154,14 @@ const availableShelfStockBySku = async (orders) => {
   return new Map(rows.map((row) => [String(row._id), row.available]));
 };
 
+// UC-091 - Danh sách đơn để soạn hàng và in tem QR
 export const listOrdersForQr = async (user) => {
   const isAdmin = user.roles?.some((role) => ['OWNER', 'ADMIN'].includes(role));
   const isSales = user.roles?.some((role) => ['SELLER', 'SALES'].includes(role));
   const isWarehouse = user.roles?.includes('WAREHOUSE_STAFF') || user.roles?.includes('WAREHOUSE_MANAGER');
   const query = isAdmin || isWarehouse ? {} : isSales ? { sellerId: user._id } : null;
   const realOrders = query === null ? [] : await SalesOrder.find({ ...query, isDeleted: { $ne: true } })
-    .select('_id orderCode status shippingRecipient.name recipient.name items.skuId items.quantity items.orderedQty items.fifoPickList.batchId items.fifoPickList.locationId items.fifoPickList.allocatedQty createdAt')
+    .select('_id orderCode status orderType warehouseFulfillment.waybillCode warehouseFulfillment.carrierName shippingRecipient.name recipient.name items.skuId items.quantity items.orderedQty items.fifoPickList.batchId items.fifoPickList.locationId items.fifoPickList.allocatedQty createdAt')
     .sort({ createdAt: -1 }).lean();
   const visibleRealOrders = realOrders.filter((order) => canViewOrder(user, order));
   const qrOrders = visibleRealOrders.length ? await SalesOrder.find({
@@ -169,11 +171,12 @@ export const listOrdersForQr = async (user) => {
     qrOrders.filter((order) => order.qr?.token && !order.qr.revokedAt).map((order) => String(order._id)));
   const shelfStock = await availableShelfStockBySku(visibleRealOrders);
   return visibleRealOrders.map((order) => {
-    // ADMIN can issue QR for any eligible status
-    // Others must meet canIssueQr requirements + status check
+    // ADMIN được cấp QR cho mọi đơn ở trạng thái hợp lệ
+    // Người khác phải thỏa điều kiện canIssueQr và kiểm tra trạng thái
+    // UC-091, UC-093 - Đơn giao hàng chưa có mã vận đơn GHN thì không được tạo / lấy tem
     const eligibleStatus = ['CONFIRMED_RESERVED', 'PICKING', 'PACKED'].includes(order.status);
     const canIssue = isAdmin 
-      ? eligibleStatus && !blockedStatuses.has(order.status)
+      ? eligibleStatus && !blockedStatuses.has(order.status) && hasCarrierWaybill(order)
       : canIssueQr(user, order) && eligibleStatus;
     
     return {
@@ -182,8 +185,14 @@ export const listOrdersForQr = async (user) => {
       itemCount: order.items.reduce((sum, item) => sum + (item.quantity ?? item.orderedQty ?? 0), 0),
       createdAt: order.createdAt, hasQr: issuedReal.has(String(order._id)),
       canIssueQr: canIssue,
-      // Same rule the packing station applies; lines without a pick are allocated at scan time from shelved stock.
-      canPack: ['CONFIRMED_RESERVED', 'PICKING'].includes(order.status) && order.items?.length > 0 &&
+      // UC-091 - Chỉ đơn chưa đóng hàng mới được chọn tạo / lấy tem hàng loạt; đơn đã đóng xong (Sẵn sàng vận chuyển)
+      // chỉ lấy tem từng đơn trong "Xem đơn" → "Tạo / lấy tem đơn này".
+      canBulkIssueQr: canIssue && order.status !== 'PACKED',
+      // Cùng quy tắc trạm đóng gói áp dụng; dòng chưa có vị trí lấy sẽ được phân bổ lúc quét từ tồn trên kệ.
+      // UC-091, UC-093 - Mã vận đơn GHN của đơn (rỗng nếu GHN chưa trả về) để hiển thị trong danh sách
+      waybillCode: order.warehouseFulfillment?.waybillCode || '',
+      // UC-091, UC-092 - Sẵn sàng đóng khi đã giữ hàng, đủ hàng trên kệ và đã có mã vận đơn GHN
+      canPack: hasCarrierWaybill(order) && ['CONFIRMED_RESERVED', 'PICKING'].includes(order.status) && order.items?.length > 0 &&
         order.items.every((item) => item.fifoPickList?.length
           ? item.fifoPickList.every((pick) => pick.batchId && pick.locationId && pick.allocatedQty > 0) &&
             item.fifoPickList.reduce((sum, pick) => sum + pick.allocatedQty, 0) === (item.orderedQty ?? item.quantity)
@@ -192,7 +201,7 @@ export const listOrdersForQr = async (user) => {
   });
 };
 
-/** Returns or creates a QR token for a reserved or packed order. */
+/** UC-091 - Trả về hoặc tạo token QR cho đơn đã giữ hàng hoặc đã đóng gói. */
 export const issueQr = async (order, userId) => {
   if (!['CONFIRMED_RESERVED', 'PICKING', 'PACKED'].includes(order.status)) {
     return { error: 'ORDER_NOT_CONFIRMED' };
@@ -211,7 +220,7 @@ export const issueQr = async (order, userId) => {
   return qrResponse(record.token);
 };
 
-/** Replaces an order token so previously printed QR labels stop resolving. */
+/** Thay token của đơn để các tem QR đã in trước đó không còn dùng được. */
 export const replaceQr = async (order, userId) => {
   if (!['CONFIRMED_RESERVED', 'PICKING', 'PACKED'].includes(order.status)) {
     return { error: 'ORDER_NOT_CONFIRMED' };
@@ -227,8 +236,8 @@ export const replaceQr = async (order, userId) => {
   return qrResponse(token);
 };
 
-/** Resolves a live token to its real order without exposing customer data in the QR.
- * Unknown or revoked tokens and cancelled or returned orders are rejected.
+/** Đọc token còn hiệu lực ra đơn hàng thật mà không để lộ dữ liệu khách hàng trong QR.
+ * Token không tồn tại / đã thu hồi và đơn đã hủy / đã hoàn đều bị từ chối.
  */
 export const resolveQr = async (value) => {
   const token = parseQrValue(value);

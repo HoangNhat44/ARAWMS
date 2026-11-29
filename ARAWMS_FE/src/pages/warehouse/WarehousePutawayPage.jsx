@@ -2,7 +2,7 @@
  * File: WarehousePutawayPage.jsx
  * Author: Duy Anh
  * Date: 2026-10-28
- * Description: Guides warehouse staff from a confirmed allocation through location and unit barcode scans. Shows server-confirmed progress and keeps a stable request ID when retrying after a connection failure.
+ * Mô tả: UC-056, UC-063, UC-064, UC-057 - Hướng dẫn Nhân viên kho từ phân bổ đã xác nhận qua các bước quét mã vị trí và barcode sản phẩm để xếp hàng lên kệ. Hiển thị tiến độ do máy chủ xác nhận và giữ requestId cố định khi gửi lại sau lỗi mạng.
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -10,18 +10,23 @@ import { warehousePutawayService as api } from '../../services/warehousePutawayS
 import MaterialPutawayPanel from '../../components/warehouse/MaterialPutawayPanel';
 import { useBarcodeCamera } from '../../hooks/useBarcodeCamera';
 import '../../styles/warehousePutaway.css';
+// Khung căn lề chuẩn của trang kho (lấy theo trang Lệnh nhập thành phẩm)
+import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
 
+// Khóa duy nhất của một dòng công việc xếp kệ
 const key = (task) => `${task.allocationId}:${task.lineId}`;
 // Mỗi lần gửi xếp hàng loạt tối đa 200 chiếc (một giao dịch); nhóm lớn hơn được chia phần tự động.
 const BULK_CHUNK = 200;
+// Nhãn hiển thị của công việc (tên sản phẩm / mã SKU, màu, size)
 const label = (task) => [task.productName || task.skuCode,
   task.color, task.size].filter(Boolean).join(' · ');
+// Tên vị trí dễ đọc từ mã ô (Kệ · Tầng · Ô)
 const locationName = (code = '') => {
   const match = code.match(/^(.*)-T(\d+)-O(\d+)$/);
   return match ? `${match[1]} · Tầng ${Number(match[2])} · Ô ${Number(match[3])}` : code;
 };
 
-/** Keeps one camera session during a task while serializing barcode submissions. */
+/** UC-064 - Giữ một phiên camera trong suốt công việc và gửi lần lượt từng barcode quét được. */
 function FinishedGoodsPutawayPanel() {
   const [tasks, setTasks] = useState([]);
   const [task, setTask] = useState(null);
@@ -49,12 +54,12 @@ function FinishedGoodsPutawayPanel() {
   const scanHandlerRef = useRef(null);
   const lockedRef = useRef(false);
   const lastSeenRef = useRef({ code: '', at: 0 });
-  // Duplicate reads are filtered by scanHandlerRef itself (only accepted scans count), so the hook does not.
+  // Lượt đọc trùng đã được scanHandlerRef lọc (chỉ lượt quét được chấp nhận mới tính), nên hook không lọc nữa.
   const camera = useBarcodeCamera({ onScan: (code) => scanHandlerRef.current?.(code), onError: setError,
     formats: ['CODE_128', 'QR_CODE'], duplicateWindowMs: 0 });
   const { videoRef, cameraOn, stopCamera } = camera;
 
-  /** Refreshes only the compact work queue; task progress loads on selection. */
+  /** UC-056, UC-063 - Chỉ tải lại hàng đợi công việc gọn nhẹ; tiến độ từng công việc tải khi được chọn. */
   const loadTasks = async () => {
     try { setTasks((await api.tasks()).data.tasks); }
     catch (err) { setError(err.message); }
@@ -62,6 +67,7 @@ function FinishedGoodsPutawayPanel() {
   };
   useEffect(() => { window.scrollTo(0, 0); loadTasks(); }, []);
   useEffect(() => {
+    // Tải lại khi có sự kiện thay đổi dữ liệu nhập kho
     const refresh = (event) => {
       loadTasks();
       if (task && (!event.detail?.allocationId || String(event.detail.allocationId) === String(task.allocationId)) &&
@@ -74,7 +80,7 @@ function FinishedGoodsPutawayPanel() {
   }, [task?.allocationId, task?.lineId]);
 
 
-  /** Reopening a task intentionally requires another location scan. */
+  /** Mở lại một công việc thì bắt buộc quét lại mã vị trí. */
   const openTask = async (selected) => {
     stopCamera(); setBusy(true); setError(''); setNotice('');
     setVerifiedLocation(''); setPendingRetry(null); setShowShortage(false); setShowIncident(false);
@@ -84,7 +90,7 @@ function FinishedGoodsPutawayPanel() {
     finally { setBusy(false); }
   };
 
-  /** A product is counted only after the backend returns the committed progress. */
+  /** UC-064 - Một sản phẩm chỉ được tính khi backend trả về tiến độ đã ghi nhận. */
   const submitProduct = async (barcode, retry = null) => {
     if (!task || lockedRef.current || !verifiedLocation) return;
     lockedRef.current = true; setBusy(true); setError('');
@@ -119,7 +125,7 @@ function FinishedGoodsPutawayPanel() {
     } finally { lockedRef.current = false; setBusy(false); }
   };
 
-  /** Location QR validation uses the current server code, so rotated labels fail. */
+  /** UC-064 - Kiểm tra QR vị trí theo mã hiện tại của máy chủ, nên tem đã bị đổi mã sẽ không hợp lệ. */
   const submitLocation = async (barcode) => {
     if (!task || lockedRef.current) return;
     lockedRef.current = true; setBusy(true); setError(''); setNotice('Đã đọc mã vị trí. Đang kiểm tra…');
@@ -145,6 +151,7 @@ function FinishedGoodsPutawayPanel() {
     } catch (err) { setBulk(null); setError(err.message); }
   };
 
+  // Đóng bước xếp hàng loạt và tải lại danh sách công việc
   const closeBulk = () => { stopCamera(); setBulk(null); loadTasks(); };
 
   /** Quét mã ô một lần: xếp toàn bộ tem của nhóm đang chọn lên ô đó, dù nhiều bao nhiêu chiếc.
@@ -210,13 +217,14 @@ function FinishedGoodsPutawayPanel() {
     else submitLocation(barcode);
   };
 
-  /** The scan callback reads current task state through a ref without restarting the camera. */
+  /** Hàm xử lý quét đọc trạng thái công việc hiện tại qua ref mà không phải khởi động lại camera. */
   const startCamera = () => {
     if (cameraOn || !task) return;
     setError('');
     camera.startCamera();
   };
 
+  // UC-064 - Báo thiếu hàng cho quản lý
   const reportShortage = async () => {
     if (!shortageReason.trim() || !task ||
       !window.confirm('Gửi báo thiếu hàng cho quản lý? Tiến độ đã xếp sẽ được giữ nguyên.')) return;
@@ -230,7 +238,7 @@ function FinishedGoodsPutawayPanel() {
     finally { setBusy(false); }
   };
 
-  /** Reporting a mistaken scan creates a review item and leaves accepted stock untouched. */
+  /** UC-064 - Báo quét nhầm tạo một mục cần quản lý xem xét và không đụng tới tồn kho đã ghi nhận. */
   const reportIncident = async () => {
     if (!incidentReason.trim() || !task || !window.confirm('Gửi sự cố xếp hàng cho quản lý xem xét?')) return;
     setBusy(true); setError('');
@@ -243,7 +251,7 @@ function FinishedGoodsPutawayPanel() {
     finally { setBusy(false); }
   };
 
-  /** A receipt can contain several SKUs; task printing selects only its exact variant. */
+  /** UC-057 - Một phiếu nhập có thể gồm nhiều SKU; in tem cho công việc chỉ chọn đúng biến thể của nó. */
   /** Các ô còn cần xếp của phiếu (lọc theo SKU nếu có): mỗi ô kèm số chiếc còn thiếu của từng SKU. */
   const binsForReceipt = (receiptId, skuFilter = '') => {
     const bins = new Map();
@@ -281,6 +289,7 @@ function FinishedGoodsPutawayPanel() {
     finally { setPrintingReceiptId(''); }
   };
 
+  // UC-057 - In tem barcode đã chọn
   const printSelected = async () => {
     if (!printDialog?.selected.length) return;
     const copies = Number(printDialog.copies);
@@ -323,8 +332,10 @@ function FinishedGoodsPutawayPanel() {
   const statusCounts = { ALL: tasks.length, NEW: 0, DOING: 0, ISSUE: 0 };
   tasks.forEach((item) => { statusCounts[item.issuePending ? 'ISSUE' : item.placedQuantity ? 'DOING' : 'NEW'] += 1; });
   const progress = task ? Math.min(100, Math.round(task.placedQuantity / task.allocatedQuantity * 100)) : 0;
+  // Đóng công việc đang làm và tắt camera
   const closeTask = () => { stopCamera(); setTask(null); setVerifiedLocation(''); setManualCode('');
     setPendingRetry(null); setShowShortage(false); setShowIncident(false); loadTasks(); };
+  // Tải lại danh sách công việc
   const refresh = async () => {
     setBusy(true);
     try {
@@ -338,7 +349,7 @@ function FinishedGoodsPutawayPanel() {
     finally { setBusy(false); }
   };
 
-  return <main className="putaway-page">
+  return <main className="putaway-page" style={PAGE_CONTAINER_STYLE}>
     <header className="putaway-page-head"><div><span className="putaway-eyebrow">KHO THÀNH PHẨM / XẾP HÀNG</span>
       <h1>Xếp hàng vào kệ</h1><p>In tem từng chiếc rồi xếp lên kệ: quét từng chiếc, hoặc chọn các tem đã in và quét mã ô một lần để xếp cả nhóm.</p></div>
       <div className="putaway-head-actions"><Link className="putaway-button putaway-button-light" to="/warehouse/staff/finished-goods">Xem kho thành phẩm</Link>
@@ -603,6 +614,7 @@ function FinishedGoodsPutawayPanel() {
   </main>;
 }
 
+/** Trang xếp hàng lên kệ của Nhân viên kho: gồm tab thành phẩm và tab nguyên phụ liệu (MaterialPutawayPanel). */
 export default function WarehousePutawayPage() {
   const [type, setType] = useState('MATERIAL');
   return <>

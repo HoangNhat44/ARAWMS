@@ -25,8 +25,7 @@ const stocktakeSessionSchema = new Schema(
     status: {
       type: String,
       // APPROVED_PENDING_ADJUSTMENT: đã duyệt, chờ ghi điều chỉnh tồn.
-      // RECOUNT_REQUESTED: báo cáo bị trả về vì không hợp lý, đã phát phiên kiểm kê lại.
-      enum: ['WAITING', 'FROZEN_COUNTING', 'VARIANCE_REVIEW', 'APPROVED_PENDING_ADJUSTMENT', 'APPROVED_COMPLETED', 'RECOUNT_REQUESTED', 'CANCELLED'],
+      enum: ['WAITING', 'FROZEN_COUNTING', 'VARIANCE_REVIEW', 'APPROVED_PENDING_ADJUSTMENT', 'APPROVED_COMPLETED', 'CANCELLED'],
       default: 'WAITING',
       index: true,
     },
@@ -60,14 +59,6 @@ const stocktakeSessionSchema = new Schema(
       submittedAt: Date,
       hasIssues: Boolean,
       note: String,
-    },
-    // Phiên kiểm lại trỏ về phiên gốc; phiên gốc lưu lý do trả về và phiên kiểm lại đã phát.
-    recountOfSessionId: { type: Schema.Types.ObjectId, ref: 'StocktakeSession', index: true },
-    recountInfo: {
-      requestedByUserId: { type: Schema.Types.ObjectId, ref: 'User' },
-      requestedAt: Date,
-      reason: String,
-      recountSessionId: { type: Schema.Types.ObjectId, ref: 'StocktakeSession' },
     },
   },
   { collection: 'stocktake_sessions' }

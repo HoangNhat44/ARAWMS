@@ -16,6 +16,8 @@ import putawayRoutes from '../modules/warehouse-management/location-layout/putaw
 import authRoutes from '../modules/system-administration/authentication/auth.routes.js';
 import stocktakeRoutes from '../modules/inventory-auditing/stocktake-session/stocktakeSession.routes.js';
 import warehouseReportRoutes from '../modules/warehouse-management/reports/warehouseReport.routes.js';
+import staffDashboardRoutes from '../modules/warehouse-management/staff-dashboard/staffDashboard.routes.js';
+import managerDashboardRoutes from '../modules/warehouse-management/manager-dashboard/managerDashboard.routes.js';
 import shippingRoutes from '../modules/shipping/shipping.routes.js';
 import garmentInboundVerificationRoutes from '../modules/garment-technical/inbound-verification/inboundVerification.routes.js';
 import garmentFinishedInspectionRoutes from '../modules/garment-technical/finished-inspection/finishedInspection.routes.js';
@@ -46,6 +48,10 @@ router.use('/warehouse-layout', layoutRoutes);
 router.use('/warehouse-putaway', putawayRoutes);
 router.use('/stocktake', stocktakeRoutes);
 router.use('/warehouse-reports', warehouseReportRoutes);
+// UC-009 - Dashboard của Nhân viên kho (việc chờ của kho, việc ưu tiên, số liệu hôm nay của tôi, mục cần chú ý)
+router.use('/warehouse-staff/dashboard', staffDashboardRoutes);
+// UC-009 - Dashboard của Quản lý kho (việc chờ duyệt, luồng hàng, tồn kho, sức chứa theo khu, đội ngũ)
+router.use('/warehouse-manager/dashboard', managerDashboardRoutes);
 router.use('/shipping', shippingRoutes);
 router.use('/auth', authRoutes);
 

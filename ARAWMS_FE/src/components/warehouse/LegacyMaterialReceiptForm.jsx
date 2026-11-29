@@ -1,13 +1,17 @@
-/* Edits an existing plan receipt without creating a second stock ticket. */
+/* UC-062 - Sửa / xác nhận một phiếu nhập theo kế hoạch đã có mà không tạo thêm phiếu kho thứ hai. */
 import { useEffect, useState } from 'react';
 import { materialInboundService as api } from '../../services/materialInboundService';
+import { materialUnitLabel } from '../../utils/materialUnits';
 
+// Lấy id dạng chuỗi từ object hoặc giá trị
 const valueId = (value) => String(value?._id || value || '');
 const inputStyle = { width: '100%', padding: 9, border: '1px solid #ded0bf', borderRadius: 8 };
 const gridStyle = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 12 };
 const editable = ['DRAFT', 'WAITING_QC', 'READY_TO_CONFIRM'];
+// Đổi giá trị ngày thành chuỗi YYYY-MM-DD cho ô nhập ngày
 const dateValue = (value) => value ? new Date(value).toISOString().slice(0, 10) : '';
 
+/** Form phiếu nhập theo kế hoạch: sửa dòng hàng, cuộn/lô, lưu, xác nhận nhập kho và in tem. */
 export default function LegacyMaterialReceiptForm({ id, options, onClose, onChanged }) {
   const [receipt, setReceipt] = useState(null);
   const [plan, setPlan] = useState(null);
@@ -35,14 +39,18 @@ export default function LegacyMaterialReceiptForm({ id, options, onClose, onChan
     return () => { active = false; };
   }, [id]);
   const canEdit = receipt && editable.includes(receipt.status) && Boolean(plan);
+  // Cập nhật form và đánh dấu đã có thay đổi chưa lưu
   const update = (patch) => { setForm((current) => ({ ...current, ...patch })); setDirty(true); };
+  // Cập nhật một dòng nguyên phụ liệu
   const updateLine = (index, patch) => update({ receiptLines: form.receiptLines.map((line, row) =>
     row === index ? { ...line, ...patch } : line) });
+  // Cập nhật một cuộn vải / lô phụ liệu trong dòng
   const updateObject = (lineIndex, kind, objectIndex, patch) => {
     const line = form.receiptLines[lineIndex];
     updateLine(lineIndex, { [kind]: line[kind].map((item, index) =>
       index === objectIndex ? { ...item, ...patch } : item) });
   };
+  // Thêm một cuộn vải (hoặc lô phụ liệu) mới vào dòng
   const addObject = (lineIndex, fabric) => {
     const line = form.receiptLines[lineIndex];
     const amount = Number(line.acceptedQty) || 0;
@@ -55,23 +63,27 @@ export default function LegacyMaterialReceiptForm({ id, options, onClose, onChan
       quality: 'ACCEPTED', allocations: [{ locationId: '', quantity: amount }],
     }] });
   };
+  // Chạy một tác vụ bất đồng bộ, hiển thị trạng thái bận và lỗi
   const run = async (task) => {
     setBusy(true); setError(''); setNotice('');
     try { await task(); onChanged(); }
     catch (failure) { setError(failure.message); }
     finally { setBusy(false); }
   };
+  // Lưu phiếu nhập nháp
   const save = () => run(async () => {
     const updated = (await api.updateLegacyReceipt(id, { ...form,
       expectedVersion: receipt.receiptVersion })).data.receipt;
     setReceipt(updated); setDirty(false); setNotice('Đã lưu phiếu nhập.');
   });
+  // UC-062 - Xác nhận phiếu nhập kho
   const confirm = () => run(async () => {
     const updated = (await api.confirmLegacyReceipt(id, { expectedVersion: receipt.receiptVersion,
       idempotencyKey: crypto.randomUUID() })).data.receipt;
     setLabels((await api.labels(id)).data.labels || []);
     setReceipt(updated); setNotice('Đã xác nhận nhập kho trên phiếu này.');
   });
+  // UC-057 - In tem barcode cho các cuộn / lô
   const printLabels = async (items) => {
     const tab = window.open('', '_blank');
     try { const { printMaterialLabels } = await import('../../utils/materialLabelPrint'); printMaterialLabels(items, tab); }
@@ -120,19 +132,19 @@ export default function LegacyMaterialReceiptForm({ id, options, onClose, onChan
         const kind = fabric ? 'rolls' : 'lots';
         return <section className="material-card" key={`${valueId(line.rawMaterialId)}-${lineIndex}`}>
           <h3>{material?.materialName || 'Nguyên phụ liệu'} · {material?.materialCode || ''}</h3>
-          <p>Số lượng yêu cầu: {plan?.lines?.find((item) => valueId(item.rawMaterialId) === valueId(line.rawMaterialId))?.plannedQty ?? line.actualQty ?? 0} {material?.unit || ''}
-            {plan && <> · Còn được nhận theo kế hoạch: {plan.lines.find((item) => valueId(item.rawMaterialId) === valueId(line.rawMaterialId))?.remainingQty ?? 0} {material?.unit || ''}</>}
+          <p>Số lượng yêu cầu: {plan?.lines?.find((item) => valueId(item.rawMaterialId) === valueId(line.rawMaterialId))?.plannedQty ?? line.actualQty ?? 0} {materialUnitLabel(material?.unit)}
+            {plan && <> · Còn được nhận theo kế hoạch: {plan.lines.find((item) => valueId(item.rawMaterialId) === valueId(line.rawMaterialId))?.remainingQty ?? 0} {materialUnitLabel(material?.unit)}</>}
           </p>
           <div style={gridStyle}>{[['supplierDeclaredQty', 'NCC báo giao'], ['actualQty', 'Thực nhận'],
             ['acceptedQty', 'Đạt'], ['rejectedQty', 'Không đạt'], ['pendingQty', 'Chờ kiểm tra']]
-            .map(([key, label]) => <label key={key}>{label} ({material?.unit || ''})
+            .map(([key, label]) => <label key={key}>{label} ({materialUnitLabel(material?.unit)})
               <input style={inputStyle} type="number" min="0" step="any" value={line[key] ?? 0} disabled={!canEdit}
                 onChange={(event) => updateLine(lineIndex, { [key]: event.target.value })} /></label>)}</div>
           {Number(line.rejectedQty || 0) > 0 && <label>Lý do không đạt<input style={inputStyle} value={line.defectReason || ''}
             disabled={!canEdit} onChange={(event) => updateLine(lineIndex, { defectReason: event.target.value })} /></label>}
           {(line[kind] || []).map((object, objectIndex) => <div key={object.clientLineId || objectIndex}
             style={{ ...gridStyle, borderTop: '1px solid #e8dccd', paddingTop: 12, marginTop: 12 }}>
-            {fabric ? <><label>Chiều dài cây (m)<input style={inputStyle} type="number" min="0" step=".001"
+            {fabric ? <><label>Chiều dài cây (mét)<input style={inputStyle} type="number" min="0" step=".001"
               value={object.lengthMeters ?? ''} disabled={!canEdit}
               onChange={(event) => updateObject(lineIndex, kind, objectIndex, { lengthMeters: event.target.value })} /></label>
               <label>Khổ vải (cm)<input style={inputStyle} type="number" min="0" value={object.widthCm ?? ''} disabled={!canEdit}
@@ -178,7 +190,7 @@ export default function LegacyMaterialReceiptForm({ id, options, onClose, onChan
           <td>{label.materialName}{label.color ? ` · ${label.color}` : ''}<small>{label.materialCode}{label.widthCm ? ` · ${label.widthCm} cm` : ''}</small></td>
           <td>{label.supplierName || supplier?.supplierName || 'Chưa xác định'}</td><td>{label.lotOrRollCode || '—'}</td>
           <td><code>{label.barcode}</code><small>Phiếu {label.receiptCode}</small></td>
-          <td>{label.quantity} {label.unit}</td><td>{label.remainingQuantity} {label.unit}</td>
+          <td>{label.quantity} {materialUnitLabel(label.unit)}</td><td>{label.remainingQuantity} {materialUnitLabel(label.unit)}</td>
           <td>{label.quality === 'REJECTED' ? 'Cách ly' : label.putawayComplete ? 'Đã xếp kho' : 'Chờ xếp kho'}</td>
           <td><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <button type="button" onClick={() => setDetailBarcode(detailBarcode === label.barcode ? '' : label.barcode)}>Xem chi tiết</button>

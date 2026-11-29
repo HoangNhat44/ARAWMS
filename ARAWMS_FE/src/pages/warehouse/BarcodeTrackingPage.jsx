@@ -2,9 +2,9 @@
  * File: BarcodeTrackingPage.jsx
  * Author: Duy Anh
  * Date: 2026-11-18
- * Description: Tracks one finished-goods unit barcode through the warehouse: entered, placed on a
- * shelf, left, and re-entered after a return. The barcode is scanned with the camera or typed
- * (a handheld scanner types into the same field).
+ * Mô tả: UC-067 - Truy vết lịch sử barcode: theo dõi một barcode thành phẩm trong kho: nhập kho, xếp lên
+ * kệ, rời kho và nhập lại sau khi hoàn hàng. Barcode được quét bằng camera hoặc gõ tay
+ * (máy quét cầm tay cũng gõ vào cùng ô nhập).
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -12,11 +12,14 @@ import BarcodeScanner from '../../components/scanner/BarcodeScanner';
 import { productService } from '../../services/productService';
 import '../../styles/finishedGoods.css';
 import '../../styles/barcodeTracking.css';
+// Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
+import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
 
+// Định dạng ngày giờ theo kiểu Việt Nam
 const dateTime = (value) => (value ? new Date(value).toLocaleString('vi-VN') : 'Không rõ thời gian');
 const EVENT_CLASS = { IN: 'in', REENTRY: 'reentry', PUTAWAY: 'putaway', OUT: 'out', HANDOVER: 'out', STOCKTAKE: 'reentry', WRITE_OFF: 'out' };
 
-/** Barcode tracking for warehouse managers and staff. */
+/** UC-067 - Trang tra cứu barcode cho Quản lý kho và Nhân viên kho. */
 export default function BarcodeTrackingPage({ isStaffMode = false }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [result, setResult] = useState(null);
@@ -25,6 +28,7 @@ export default function BarcodeTrackingPage({ isStaffMode = false }) {
   const productBase = isStaffMode ? '/warehouse/staff/finished-goods' : '/warehouse/finished-goods';
   const activeBarcode = searchParams.get('barcode') || '';
 
+  // Gọi API lấy lịch sử của barcode
   const lookup = useCallback(async (barcode) => {
     const value = String(barcode || '').trim();
     if (!value) return;
@@ -34,19 +38,20 @@ export default function BarcodeTrackingPage({ isStaffMode = false }) {
     finally { setLoading(false); }
   }, []);
 
-  // The barcode lives in the URL so a lookup can be shared or reopened.
+  // Barcode được lưu trên URL để có thể chia sẻ hoặc mở lại kết quả tra cứu.
   useEffect(() => { if (activeBarcode) lookup(activeBarcode); }, [activeBarcode, lookup]);
+  // Tìm kiếm: cập nhật barcode lên URL để kích hoạt tra cứu
   const search = (barcode) => {
     const value = String(barcode || '').trim();
     if (!value) return;
     if (value === activeBarcode) lookup(value); else setSearchParams({ barcode: value });
   };
 
-  return <main className="finished-goods-page barcode-tracking-page" style={{ padding: '1.5rem', maxWidth: '1440px', margin: '0 auto' }}>
+  return <main className="finished-goods-page barcode-tracking-page" style={PAGE_CONTAINER_STYLE}>
     <nav className="product-breadcrumb" aria-label="Đường dẫn">
       <Link to="/">Trang chủ</Link>
       <span>/</span>
-      {isStaffMode && <><Link to="/warehouse/putaway">Nhân viên kho</Link><span>/</span></>}
+      {isStaffMode && <><Link to="/warehouse/staff/dashboard">Nhân viên kho</Link><span>/</span></>}
       <strong>Tra cứu barcode</strong>
     </nav>
 

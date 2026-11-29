@@ -2,13 +2,13 @@
  * File: packingVerification.controller.js
  * Author: Duy Anh
  * Date: 2026-10-21
- * Description: Handles packing session HTTP requests and delegates to service layer.
+ * Mô tả: Xử lý các request HTTP của phiên đóng gói (UC-092) và chuyển nghiệp vụ cho tầng service.
  */
 import mongoose from 'mongoose';
 import PackingSession from '../../../models/PackingSession.js';
 import { sendError, sendSuccess } from '../../../common/utils/responseHandler.js';
 import { findOrder, publicOrderDetail, resolveQr } from '../order-qr-management/orderQrManagement.service.js';
-import { canPackOrder, canViewOrder } from '../../../common/services/orderAccessService.js';
+import { canPackOrder, canViewOrder, hasCarrierWaybill } from '../../../common/services/orderAccessService.js';
 import { 
   PackingError, 
   discardPackingAttempt, 
@@ -24,9 +24,10 @@ import { allocateMissingFifoPicks } from '../order-qr-management/orderReservatio
 import { guardPacking } from './packingStocktakeLock.js';
 import { uploadPackingVideo as saveVideo, syncPackingVideo as syncVideo, streamPackingVideo } from './packingVideo.service.js';
 
+// Trả lỗi đóng gói theo mã lỗi và HTTP status của service
 const sendPackingErrorResponse = (res, error) => sendError(res, error.code, { code: error.code, ...(error.details || {}) }, error.status);
 
-/** Loads a packing session only when the operator may access its order. */
+/** Chỉ tải phiên đóng gói khi người thao tác có quyền với đơn hàng của phiên. */
 const loadAuthorizedPackingSession = async (req) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw new PackingError('INVALID_SESSION', 400);
   const packing = await PackingSession.findById(req.params.id);
@@ -36,14 +37,14 @@ const loadAuthorizedPackingSession = async (req) => {
   return packing;
 };
 
-/** Opens or resumes a station session after resolving the order QR and checking access. */
+/** UC-092 - Mở hoặc tiếp tục phiên đóng gói tại trạm sau khi đọc QR đơn hàng và kiểm tra quyền. */
 export const openPackingSessionRequest = async (req, res, next) => {
   try {
     const resolved = await resolveQr(req.body.qrValue);
     if (resolved.error) return sendError(res, 'QR không hợp lệ', { code: resolved.error }, 404);
     let order = await findOrder(resolved.order.id);
     if (!order || !canViewOrder(req.user, order)) return sendError(res, 'Không có quyền đóng đơn này', { code: 'FORBIDDEN' }, 403);
-    // Imported orders reserve SKU totals only; pick their batch and shelf now, then reload the updated order.
+    // Đơn nhập từ sàn chỉ giữ tổng số lượng SKU; lúc này mới chọn lô và kệ, rồi tải lại đơn đã cập nhật.
     try {
       if (await allocateMissingFifoPicks(order._id)) order = await findOrder(resolved.order.id);
     } catch (error) {
@@ -52,6 +53,9 @@ export const openPackingSessionRequest = async (req, res, next) => {
         { code: error.code, skuCode: error.skuCode, missing: error.missing }, 409);
     }
     if (!canPackOrder(req.user, order)) return sendError(res, 'Đơn chưa được phân bổ đủ hàng theo lô', { code: 'ORDER_NOT_PACKABLE' }, 409);
+    // UC-092, UC-093 - Đơn giao hàng phải có mã vận đơn GHN trả về thì mới được mở phiên đóng hàng
+    if (!hasCarrierWaybill(order)) return sendError(res, 'Đơn chưa có mã vận đơn GHN. Hãy tạo / đồng bộ vận đơn trước khi đóng hàng.',
+      { code: 'ORDER_MISSING_WAYBILL' }, 409);
     const { restarted } = await guardPacking({ orderKey: String(order._id), resumeSilently: true });
     const session = await openPackingSession(order, req.user._id, req.body.stationId);
     if (restarted) return sendSuccess(res, 'Lần đóng trước bị hủy do kiểm kê kho. Hãy đóng lại đơn từ đầu.', { order: publicOrderDetail(order), session, restartedAfterStocktake: true });
@@ -62,7 +66,7 @@ export const openPackingSessionRequest = async (req, res, next) => {
   }
 };
 
-/** Returns scan progress and video status for an authorized session. */
+/** Trả về tiến độ quét và trạng thái video của phiên đã được cấp quyền. */
 export const getPackingSession = async (req, res, next) => {
   try {
     const packing = await loadAuthorizedPackingSession(req);
@@ -73,7 +77,7 @@ export const getPackingSession = async (req, res, next) => {
   }
 };
 
-/** Renews the station lease to prevent another station from packing the same order. */
+/** Gia hạn quyền giữ phiên của trạm để trạm khác không đóng gói cùng đơn. */
 export const renewPackingSessionLeaseRequest = async (req, res, next) => {
   try {
     await loadAuthorizedPackingSession(req);
@@ -86,7 +90,7 @@ export const renewPackingSessionLeaseRequest = async (req, res, next) => {
   }
 };
 
-/** Releases the station lease while retaining the packing session. */
+/** Nhả quyền giữ phiên của trạm nhưng vẫn giữ lại phiên đóng gói. */
 export const releasePackingSessionRequest = async (req, res, next) => {
   try {
     await loadAuthorizedPackingSession(req);
@@ -98,7 +102,7 @@ export const releasePackingSessionRequest = async (req, res, next) => {
   }
 };
 
-/** Discards an attempt without a saved video and releases its scanned units. */
+/** Hủy lượt đóng gói chưa có video và trả lại các sản phẩm đã quét. */
 export const discardPackingAttemptRequest = async (req, res, next) => {
   try {
     await loadAuthorizedPackingSession(req);
@@ -110,7 +114,7 @@ export const discardPackingAttemptRequest = async (req, res, next) => {
   }
 };
 
-/** Scans one physical unit; rejects another SKU or an unreserved batch/location. */
+/** UC-092 - Quét một sản phẩm thật; từ chối nếu khác SKU hoặc thuộc lô/vị trí chưa được giữ cho đơn. */
 export const scanPackingProductBarcodeRequest = async (req, res, next) => {
   try {
     await loadAuthorizedPackingSession(req);
@@ -123,7 +127,7 @@ export const scanPackingProductBarcodeRequest = async (req, res, next) => {
   }
 };
 
-/** Removes a previously scanned barcode from the session. */
+/** Gỡ một barcode đã quét khỏi phiên. */
 export const removeScannedBarcodeRequest = async (req, res, next) => {
   try {
     await loadAuthorizedPackingSession(req);
@@ -136,7 +140,7 @@ export const removeScannedBarcodeRequest = async (req, res, next) => {
   }
 };
 
-/** Streams a recording to storage and synchronizes its order metadata. */
+/** UC-092 - Tải video đóng gói lên kho lưu trữ và đồng bộ thông tin video vào đơn hàng. */
 export const uploadPackingVideo = async (req, res, next) => {
   try {
     await loadAuthorizedPackingSession(req);
@@ -156,7 +160,7 @@ export const uploadPackingVideo = async (req, res, next) => {
   }
 };
 
-/** Retries metadata synchronization when the recording exists in Cloudinary. */
+/** Đồng bộ lại thông tin video khi video đã có trên Cloudinary. */
 export const syncPackingVideo = async (req, res, next) => {
   try {
     await loadAuthorizedPackingSession(req);
@@ -173,7 +177,7 @@ export const syncPackingVideo = async (req, res, next) => {
   }
 };
 
-/** Streams a saved recording to an operator authorized for the order. */
+/** Phát lại video đã lưu cho người có quyền với đơn hàng. */
 export const getPackingVideo = async (req, res, next) => {
   try {
     const packing = await loadAuthorizedPackingSession(req);
@@ -185,15 +189,15 @@ export const getPackingVideo = async (req, res, next) => {
   }
 };
 
-/** Registers one physical unit barcode against an available finished goods batch. */
+/** Đăng ký barcode của một sản phẩm thật vào một lô thành phẩm còn khả dụng. */
 export const registerProductUnit = async (req, res, next) => {
   try {
-    // Authorization check
+    // Kiểm tra quyền
     if (!['OWNER', 'WAREHOUSE_MANAGER'].includes(req.user.roleCode)) {
       return sendError(res, 'Không có quyền', { code: 'FORBIDDEN' }, 403);
     }
     
-    // Delegate all business logic to service
+    // Chuyển toàn bộ nghiệp vụ cho service
     const unit = await registerProductUnitBarcode(req.body);
     
     return sendSuccess(res, 'Đã đăng ký tem sản phẩm vật lý', { 

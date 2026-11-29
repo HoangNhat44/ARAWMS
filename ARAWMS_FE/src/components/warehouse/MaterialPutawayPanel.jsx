@@ -1,13 +1,18 @@
+/*
+ * File: MaterialPutawayPanel.jsx
+ * Mô tả: UC-063, UC-064, UC-057 - Màn hình Nhân viên kho xếp nguyên phụ liệu (cuộn vải / lô phụ liệu) lên kệ bằng barcode và in tem.
+ */
 import React, { useEffect, useRef, useState } from 'react';
 import { warehousePutawayService as api } from '../../services/warehousePutawayService';
 import { useBarcodeCamera } from '../../hooks/useBarcodeCamera';
+import { materialUnitLabel } from '../../utils/materialUnits';
 
+// Khóa duy nhất của một công việc xếp kệ (phiếu nhập + barcode + vị trí)
 const taskKey = (item) => `${item.receiptId}:${item.objectBarcode}:${item.locationId}`;
 
-/** Uses the saved material barcode and the allocated shelf for each physical putaway. */
+/** UC-064 - Dùng barcode nguyên phụ liệu đã lưu và kệ đã được phân bổ cho mỗi lần xếp thực tế. */
 export default function MaterialPutawayPanel() {
   const [tasks, setTasks] = useState([]);
-  const [locations, setLocations] = useState([]);
   const [selected, setSelected] = useState(null);
   const [destinationId, setDestinationId] = useState('');
   const [quantity, setQuantity] = useState('');
@@ -24,22 +29,23 @@ export default function MaterialPutawayPanel() {
   const handlerRef = useRef(null);
   const lockedRef = useRef(false);
   const lastSeenRef = useRef({ code: '', at: 0 });
-  // Duplicate reads are filtered by handlerRef itself (only accepted scans count), so the hook does not.
+  // Lượt đọc trùng đã được handlerRef lọc (chỉ lượt quét được chấp nhận mới tính), nên hook không lọc nữa.
   const camera = useBarcodeCamera({ onScan: (code) => handlerRef.current?.(code), onError: setError,
     formats: ['CODE_128', 'QR_CODE'], duplicateWindowMs: 0 });
   const { videoRef, cameraOn, stopCamera } = camera;
 
+  // UC-063 - Tải danh sách nguyên phụ liệu chờ xếp kệ
   const load = async () => {
     try {
-      const [taskResponse, locationResponse] = await Promise.all([api.materialTasks(), api.materialLocations()]);
+      const taskResponse = await api.materialTasks();
       setTasks(taskResponse.data.tasks || []);
-      setLocations(locationResponse.data.locations || []);
     }
     catch (err) { setError(err.message); }
     finally { setLoading(false); }
   };
   useEffect(() => { load(); }, []);
 
+  // Mở / đóng một công việc xếp kệ
   const openTask = (item) => {
     stopCamera(); setSelected(item); setVerifiedLocation(''); setCode('');
     setDestinationId(item.locationId || '');
@@ -50,39 +56,28 @@ export default function MaterialPutawayPanel() {
     stopCamera(); setSelected(null); setVerifiedLocation(''); setCode('');
     setPendingRetry(null); load();
   };
+  // UC-064 - Bước 1: quét mã kệ, kiểm tra đúng kệ được phân công
   const submitLocation = async (barcode) => {
     if (!selected || lockedRef.current) return;
     const clean = String(barcode || '').trim().toUpperCase();
     if (!clean) return;
-    let targetLocId = destinationId;
-    if (!targetLocId) {
-      const match = locations.find((l) =>
-        String(l.barcode || '').trim().toUpperCase() === clean ||
-        String(l.code || '').trim().toUpperCase() === clean
-      );
-      if (match) {
-        targetLocId = match.id;
-        setDestinationId(match.id);
-      }
-    }
-    if (!targetLocId && !selected.locationId) {
-      setError('Vui lòng chọn kệ hoặc quét đúng mã ô kệ.');
+    // Chỉ Quản lý kho được phân kệ: nhân viên phải quét đúng kệ đích của công việc.
+    if (!selected.locationId) {
+      setError('Phần hàng này chưa được Quản lý kho chọn kệ. Hãy báo Quản lý kho.');
       return;
     }
     lockedRef.current = true; setBusy(true); setError('');
     try {
       const result = await api.materialLocation({ receiptId: selected.receiptId,
         objectBarcode: selected.objectBarcode, plannedLocationId: selected.locationId,
-        locationId: targetLocId || selected.locationId, barcode: clean });
-      if (result.data.location?.id) {
-        setDestinationId(result.data.location.id);
-      }
+        locationId: selected.locationId, barcode: clean });
       setVerifiedLocation(result.data.location.barcode || result.data.location.locationCode);
       setNotice(`Đúng kệ (${result.data.location.locationCode || result.data.location.code}). Quét barcode cây vải hoặc lô nguyên phụ liệu.`);
       setCode('');
     } catch (err) { setError(err.message); }
     finally { lockedRef.current = false; setBusy(false); }
   };
+  // UC-064 - Bước 2: quét barcode cuộn / lô để hoàn tất xếp kệ
   const submitObject = async (barcode, retry = null) => {
     if (!selected || !verifiedLocation || lockedRef.current) return;
     lockedRef.current = true; setBusy(true); setError('');
@@ -96,7 +91,7 @@ export default function MaterialPutawayPanel() {
       setPendingRetry(null); setCode(''); stopCamera();
       setNotice(response.data.result.alreadyProcessed
         ? 'Mã này đã được xác nhận trước đó, không cộng tồn thêm.'
-        : `Đã xếp ${response.data.result.quantity} ${selected.unit} tại ${response.data.result.locationCode}.`);
+        : `Đã xếp ${response.data.result.quantity} ${materialUnitLabel(selected.unit)} tại ${response.data.result.locationCode}.`);
       setSelected(null); setVerifiedLocation('');
       await load();
     } catch (err) {
@@ -104,7 +99,7 @@ export default function MaterialPutawayPanel() {
         setPendingRetry(request);
         setError('Chưa rõ kết quả. Thử lại cùng mã thao tác để tránh cộng tồn hai lần.');
       } else {
-        // Wrong barcode is rejected; clear the input so the staff can rescan the right roll/lot.
+        // Barcode sai bị từ chối; xóa ô nhập để nhân viên quét lại đúng cuộn / lô.
         if (err.code === 'WRONG_MATERIAL') setCode('');
         setError(err.message || `Nguyên phụ liệu không thuộc kệ này. Cần quét ${selected.objectBarcode}.`);
       }
@@ -118,12 +113,13 @@ export default function MaterialPutawayPanel() {
     if (verifiedLocation) submitObject(barcode);
     else submitLocation(barcode);
   };
+  // Bật camera để quét mã
   const startCamera = () => {
     if (cameraOn || !selected) return;
     setError('');
     camera.startCamera();
   };
-  /** Opens the receipt's pending rolls/lots for review; printing happens from the dialog. */
+  /** UC-057 - Mở danh sách cuộn / lô chờ xếp của phiếu nhập để xem; việc in tem thực hiện trong hộp thoại. */
   const printReceipt = async (receipt) => {
     setPrintingReceiptId(receipt.id); setError('');
     try {
@@ -143,6 +139,7 @@ export default function MaterialPutawayPanel() {
     } catch (err) { setError(err.message); }
     finally { setPrintingReceiptId(''); }
   };
+  // UC-057 - In tem barcode cho các cuộn / lô đã chọn
   const printSelected = async () => {
     const copies = Number(printDialog?.copies);
     if (!printDialog?.selected.length || !Number.isSafeInteger(copies) || copies < 1 || copies > 10) return;
@@ -156,6 +153,7 @@ export default function MaterialPutawayPanel() {
       setPrintDialog(null);
     } catch (err) { tab.close(); setError(err.message); }
   };
+  // Định dạng ngày hiển thị
   const formatDate = (value) => {
     const date = new Date(value);
     return value && !Number.isNaN(date.getTime()) ? date.toLocaleDateString('vi-VN') : '—';
@@ -211,9 +209,10 @@ export default function MaterialPutawayPanel() {
       </tr></thead><tbody>{visible.map((item) => <tr key={taskKey(item)}>
         <td><strong>{item.materialCode} · {item.materialName}</strong>
           <small>{item.kind === 'ROLL' ? 'Cây vải' : 'Lô'} · {item.objectBarcode}</small></td>
-        <td>{item.receiptCode}</td><td><strong>{item.locationCode || 'Chọn kệ khi xếp'}</strong><small>{item.rackName}</small></td>
-        <td><span className="putaway-quantity">{item.remainingQuantity} {item.unit}</span></td>
-        <td><button className="putaway-button putaway-button-primary" type="button"
+        <td>{item.receiptCode}</td><td><strong>{item.locationCode || 'Chờ Quản lý kho chọn kệ'}</strong><small>{item.rackName}</small></td>
+        <td><span className="putaway-quantity">{item.remainingQuantity} {materialUnitLabel(item.unit)}</span></td>
+        <td><button className="putaway-button putaway-button-primary" type="button" disabled={!item.locationId}
+          title={item.locationId ? undefined : 'Phần hàng này chưa được Quản lý kho chọn kệ. Hãy báo Quản lý kho.'}
           onClick={() => openTask(item)}>Quét xếp kệ</button></td>
       </tr>)}</tbody></table></div>
       {!visible.length && <p className="putaway-empty">{loading ? 'Đang tải công việc…' : 'Không có công việc phù hợp.'}</p>}
@@ -238,7 +237,7 @@ export default function MaterialPutawayPanel() {
           <span><strong>{item.materialCode} · {item.materialName}</strong>
             <small>{item.kind === 'ROLL' ? 'Cây vải' : 'Lô'} {item.lotOrRollCode} · Nhà cung cấp: {item.supplierName || 'Chưa xác định'}</small>
             <small>Màu: {item.color || '—'} · Khổ: {item.widthCm ? `${item.widthCm} cm` : '—'} · Ngày nhập: {formatDate(item.receivedAt)}</small>
-            <small>Chờ xếp: <b>{item.pendingQuantity} {item.pendingUnit}</b> · Kệ đích: <b>{item.targetLocations.join(', ') || 'Chọn khi xếp'}</b> · {item.quality === 'REJECTED' ? 'Hàng không đạt' : 'Hàng đạt'}</small>
+            <small>Chờ xếp: <b>{item.pendingQuantity} {item.pendingUnit}</b> · Kệ đích: <b>{item.targetLocations.join(', ') || 'Chờ Quản lý kho chọn kệ'}</b> · {item.quality === 'REJECTED' ? 'Hàng không đạt' : 'Hàng đạt'}</small>
             <code>{item.barcode}</code></span>{item.imageUrl && <img src={item.imageUrl} alt="" />}</label>)}</div>
         <label className="putaway-copies">Số bản mỗi barcode<input type="number" min="1" max="10" step="1"
           value={printDialog.copies} onChange={(event) => setPrintDialog((current) => ({ ...current, copies: event.target.value }))} /></label>
@@ -255,23 +254,14 @@ export default function MaterialPutawayPanel() {
         <button className="putaway-close" type="button" onClick={closeTask} aria-label="Đóng">×</button></header>
       <div className="putaway-modal-body"><div className="putaway-scan-overview">
         <div><small>BARCODE HÀNG</small><strong>{selected.objectBarcode}</strong></div>
-        <div><small>KỆ ĐÍCH</small><strong>{selected.locationCode || 'Chọn kệ bên dưới'}</strong></div>
-        <div><small>SỐ LƯỢNG CHỜ</small><strong>{selected.remainingQuantity} {selected.unit}</strong></div>
-      </div>{!selected.locationId && <label className="putaway-destination">Kệ nguyên phụ liệu
-        <select value={destinationId} disabled={Boolean(verifiedLocation) || busy}
-          onChange={(event) => { setDestinationId(event.target.value); setCode(''); }}>
-          <option value="">Chọn kệ</option>
-          {locations.filter((item) => (!selected.receivingZone || item.zoneCode === selected.receivingZone) &&
-            (!item.capacityUnit || item.capacityUnit === selected.unit || (item.currentOccupancy || 0) <= 0) &&
-            item.freeQuantity >= (selected.kind === 'LOT' ? Number(quantity) : selected.remainingQuantity))
-            .map((item) => <option key={item.id} value={item.id}>
-            {item.code} · {item.rackName} · còn {item.freeQuantity} {selected.unit}</option>)}
-        </select></label>}
+        <div><small>KỆ ĐÍCH</small><strong>{selected.locationCode}</strong></div>
+        <div><small>SỐ LƯỢNG CHỜ</small><strong>{selected.remainingQuantity} {materialUnitLabel(selected.unit)}</strong></div>
+      </div>
       {selected.kind === 'LOT' && <label className="putaway-destination">Số lượng lô xếp lần này
         <input type="number" min="0.001" max={selected.remainingQuantity}
           step={['METER', 'KG'].includes(selected.unit) ? '0.001' : '1'}
           value={quantity} disabled={Boolean(verifiedLocation) || busy}
-          onChange={(event) => { setQuantity(event.target.value); if (!selected.locationId) setDestinationId(''); }} />
+          onChange={(event) => setQuantity(event.target.value)} />
       </label>}
       <div className="putaway-steps"><span className={verifiedLocation ? 'done' : 'active'}>1. Quét barcode kệ</span>
         <span className={verifiedLocation ? 'active' : ''}>2. Quét barcode cây/lô</span>

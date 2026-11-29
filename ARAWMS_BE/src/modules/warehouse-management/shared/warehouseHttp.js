@@ -2,28 +2,28 @@
  * File: warehouseHttp.js
  * Author: Duy Anh
  * Date: 2026-11-18
- * Description: Shared request/response helpers for warehouse-management controllers: business errors with
- * an HTTP status, a controller wrapper that sends the standard success envelope, and mapping of expected
- * errors (business rule, duplicate key, invalid ID, transaction conflict) to stable client responses.
+ * Mô tả: Hàm hỗ trợ request/response dùng chung cho các controller quản lý kho: lỗi nghiệp vụ kèm
+ * HTTP status, hàm bọc controller trả về response thành công chuẩn, và chuyển các lỗi dự kiến
+ * (quy tắc nghiệp vụ, trùng khóa, id sai, xung đột transaction) thành response ổn định cho client.
  */
 import { sendError, sendSuccess } from '../../../common/utils/responseHandler.js';
 
-/** A business error the client can act on. `extra` fields are sent with the error code. */
+/** Lỗi nghiệp vụ mà client có thể xử lý. Các trường `extra` được gửi kèm mã lỗi. */
 export const requestError = (message, code, status = 400, extra) =>
   Object.assign(new Error(message), { code, status, expected: true, ...(extra ? { extra } : {}) });
 
 const REPLY = Symbol('reply');
-/** Lets a controller task choose the message or status at runtime (e.g. 201 only when something was created). */
+/** Cho phép hàm xử lý chọn thông báo hoặc status lúc chạy (ví dụ chỉ trả 201 khi thật sự tạo mới). */
 export const reply = (data, message, status = 200) => ({ [REPLY]: true, data, message, status });
 
 /**
- * Sends a known error and returns true; returns false for errors the global handler should log.
+ * Gửi lỗi đã biết và trả về true; trả về false cho các lỗi mà bộ xử lý lỗi chung cần ghi log.
  * @param {object} [options]
- * @param {{message: string|function, code: string, status?: number}} [options.duplicate]  Response for MongoDB
- *   duplicate keys; `message` may be a function of the error.
- * @param {{message: string, code: string, status?: number}} [options.conflict]  Response for transaction write conflicts.
- * @param {{message: string, code: string}} [options.invalidId]  Response for malformed ObjectIds (CastError).
- * @param {{message: string, code: string}} [options.invalidData]  Response for Mongoose validation errors.
+ * @param {{message: string|function, code: string, status?: number}} [options.duplicate]  Response cho lỗi trùng khóa
+ * MongoDB; `message` có thể là hàm nhận vào lỗi.
+ * @param {{message: string, code: string, status?: number}} [options.conflict]  Response cho xung đột ghi transaction.
+ * @param {{message: string, code: string}} [options.invalidId]  Response cho ObjectId sai định dạng (CastError).
+ * @param {{message: string, code: string}} [options.invalidData]  Response cho lỗi kiểm tra dữ liệu của Mongoose.
  */
 export const sendKnownError = (error, res, options = {}) => {
   if (error.status) {
@@ -51,10 +51,10 @@ export const sendKnownError = (error, res, options = {}) => {
 };
 
 /**
- * Builds an Express handler that runs `task(req)` and sends `{ success, message, data }`.
- * @param {string} message  Success message.
- * @param {(req) => Promise<object>} task  Returns the response data, or reply(...) to override message/status.
- * @param {object} [options]  `status` for success (default 200) plus the sendKnownError options.
+ * Tạo hàm xử lý Express chạy `task(req)` và gửi `{ success, message, data }`.
+ * @param {string} message  Thông báo khi thành công.
+ * @param {(req) => Promise<object>} task  Trả về dữ liệu response, hoặc reply(...) để đổi thông báo/status.
+ * @param {object} [options]  `status` khi thành công (mặc định 200) cùng các tùy chọn của sendKnownError.
  */
 export const handle = (message, task, options = {}) => async (req, res, next) => {
   try {

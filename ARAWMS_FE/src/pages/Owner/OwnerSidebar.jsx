@@ -1,6 +1,5 @@
-import { useEffect, useRef } from 'react';
 import { NavLink, Link } from 'react-router-dom';
-import { PanelLeftClose, PanelLeftOpen, Home, X } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, Home } from 'lucide-react';
 
 /**
  * OwnerSidebar - Thanh điều hướng chính của phân hệ Chủ cửa hàng (Owner)
@@ -14,13 +13,6 @@ export default function OwnerSidebar({
   mobileOpen = false,
   onCloseMobile = () => {},
 }) {
-  const closeButton = useRef(null);
-  useEffect(() => {
-    if (!mobileOpen) return;
-    const frame = requestAnimationFrame(() => closeButton.current?.focus());
-    return () => cancelAnimationFrame(frame);
-  }, [mobileOpen]);
-
   return (
     <aside
       id="owner-sidebar"
@@ -54,17 +46,6 @@ export default function OwnerSidebar({
             title={collapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'}
           >
             {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
-          </button>
-
-          <button
-            ref={closeButton}
-            type="button"
-            className="owner-mobile-close-btn"
-            onClick={onCloseMobile}
-            aria-label="Đóng thanh điều hướng"
-            title="Đóng menu"
-          >
-            <X size={18} />
           </button>
         </div>
       </div>

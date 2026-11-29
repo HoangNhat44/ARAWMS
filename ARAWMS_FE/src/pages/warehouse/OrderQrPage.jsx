@@ -2,7 +2,7 @@
  * File: OrderQrPage.jsx
  * Author: Duy Anh
  * Date: 2026-10-19
- * Description: Lists real sales orders and prints their packing QR labels.
+ * Mô tả: UC-091 - Xem danh sách đơn bán cần soạn hàng và in tem QR đóng gói / tem vận chuyển cho đơn.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -13,6 +13,8 @@ import '../../styles/orderQr.css';
 import '../../styles/orderQrModal.css';
 import { useAuth } from '../../hooks/useAuth';
 import { formatOrderMoney as formatMoney } from '../../utils/warehouseFormat';
+// Khung căn lề chuẩn của trang kho (lấy theo trang Lệnh nhập thành phẩm)
+import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
 
 const panel = {
   background: '#fff', border: '1px solid var(--ara-border)', borderRadius: 'var(--radius-md)',
@@ -23,20 +25,22 @@ const statusNames = { PENDING: 'Chờ chốt', CONFIRMED: 'Đã chốt', CONFIRM
   PICKING: 'Đang soạn hàng', PACKED: 'Sẵn sàng vận chuyển', HANDED_OVER_CARRIER: 'Đã bàn giao vận chuyển',
   DELIVERED: 'Đã giao', CANCELLED: 'Đã hủy', RETURN_REQUESTED: 'Yêu cầu trả hàng', RETURNED: 'Đã hoàn về kho', RETURN_COMPLETED: 'Hoàn thành công' };
 const packedStatuses = new Set(['PACKED', 'HANDED_OVER_CARRIER', 'DELIVERED', 'RETURN_REQUESTED', 'RETURNED', 'RETURN_COMPLETED']);
+// Tên trạng thái đơn bằng tiếng Việt
 const statusLabel = (status) => statusNames[status] || status;
 const unplacedStockMessage = 'Hàng của SKU còn trong kho nhưng chưa đủ chiếc ở vị trí có thể soạn. Hãy xếp hàng vào kệ, rồi chốt đơn và tạo QR lại.';
 
 const paymentMethodNames = { COD: 'Thu tiền khi giao (COD)', BANK_TRANSFER: 'Đã chuyển khoản', CASH: 'Tiền mặt', POS_CARD: 'Thẻ' };
+// Các hàm định dạng: tiền VNĐ, giờ và ngày in trên tem
 const formatNumber = (value) => (value == null ? '—' : `${new Intl.NumberFormat('vi-VN').format(value)} đ`);
 const labelTime = (value) => (value ? new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value)) : null);
 const labelDate = (value) => (value ? new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(value)) : null);
 
-/** Code 128-B barcode drawn as SVG bars (quiet zone included); the label prints the text separately. */
+/** Barcode Code 128-B vẽ bằng các vạch SVG (có lề trống); chữ của mã được in riêng trên tem. */
 function Code128Barcode({ value }) {
   if (!value || !/^[\x20-\x7E]{1,40}$/.test(value)) return null;
   const patterns = Code128Reader.CODE_PATTERNS;
   const codes = [104, ...Array.from(value, (char) => char.charCodeAt(0) - 32)];
-  // Code 128 weights each data symbol by its one-based position after the start code.
+  // Code 128 nhân trọng số mỗi ký tự dữ liệu theo vị trí (bắt đầu từ 1) sau ký tự bắt đầu.
   const checksum = codes.reduce((sum, code, index) => sum + (index === 0 ? code : code * index), 0) % 103;
   codes.push(checksum, 106);
   const quiet = 10;
@@ -50,7 +54,7 @@ function Code128Barcode({ value }) {
     role="img" aria-label={`Mã vạch ${value}`}><g fill="#000">{bars}</g></svg>;
 }
 
-/** Sender / recipient box: "Bên gửi" or "Bên nhận", then name - phone and the full address. */
+/** Khung Bên gửi / Bên nhận: "Bên gửi" hoặc "Bên nhận", sau đó tên - số điện thoại và địa chỉ đầy đủ. */
 function LabelParty({ title, party }) {
   return <section className="order-label-box order-label-party">
     <span className="order-label-party-title">{title}</span>
@@ -59,27 +63,31 @@ function LabelParty({ title, party }) {
   </section>;
 }
 
-/** Printable 60 × 95 mm shipping label laid out like the carrier sticker: sender, recipient, waybill barcode,
- * order code and QR with time and amount to collect, delivery area, customer note, item table and signature.
- * Only fields ARAWMS has at print time are shown; missing optional values are omitted. */
+/** Tem vận chuyển in được khổ 60 × 95 mm bố cục giống tem của hãng vận chuyển: bên gửi, bên nhận, barcode vận đơn,
+ * mã đơn và QR kèm thời gian và số tiền thu hộ, khu vực giao, ghi chú khách, bảng hàng và chữ ký.
+ * Chỉ hiển thị các trường ARAWMS có lúc in; giá trị tùy chọn bị thiếu thì bỏ qua. */
 function OrderLabel({ card }) {
   const { order } = card;
   if (!order) return null;
   const shipping = order.shipping;
   const amounts = order.amounts;
   const printedAt = order.confirmedAt || order.createdAt;
-  const barcodeValue = shipping?.waybillCode || order.orderCode;
+  // UC-091, UC-093 - Barcode trên tem là mã vận đơn GHN trả về; đơn giao hàng chưa có mã vận đơn thì không in barcode
+  // (chỉ in khung "Chưa có mã vận đơn"); đơn không giao qua đơn vị vận chuyển thì dùng mã đơn
+  const missingWaybill = Boolean(shipping) && !shipping.waybillCode;
+  const barcodeValue = shipping ? shipping.waybillCode : order.orderCode;
   // Shipper thu đúng cod_amount đã gửi GHN; đơn tại quầy thì in tổng đơn.
   const collectAmount = shipping ? amounts?.codAmount : amounts?.total;
+  // Thành tiền của một dòng hàng
   const lineTotal = (item) => item.lineTotal ?? (item.unitPrice != null ? Number(item.unitPrice) * Number(item.quantity || 0) : null);
   return <article className="order-print-label">
     <LabelParty title="Bên gửi" party={order.sender} />
     <LabelParty title="Bên nhận" party={order.recipient} />
     <div className="order-label-main">
       <div className="order-label-main-left">
-        <Code128Barcode value={barcodeValue} />
-        <span className="order-label-barcode-text">{barcodeValue}</span>
-        {shipping && !shipping.waybillCode && <span className="order-label-muted">Chưa có vận đơn {shipping.carrierName}</span>}
+        {missingWaybill
+          ? <div className="order-label-noqr" style={{ width: '100%', height: '8mm' }}>Chưa có mã vận đơn {shipping.carrierName}</div>
+          : <><Code128Barcode value={barcodeValue} /><span className="order-label-barcode-text">{barcodeValue}</span></>}
         {shipping?.waybillCode && <span className="order-label-carrier">{shipping.carrierName}</span>}
         <strong className="order-label-code">{order.orderCode}</strong>
         {order.externalOrderNo && <span className="order-label-muted">Mã sàn: {order.externalOrderNo}</span>}
@@ -118,8 +126,8 @@ function OrderLabel({ card }) {
   </article>;
 }
 
-/** Lists accessible orders and manages their packing QR labels.
- * Keeps search, selection, printing, and QR issuance in one page workflow. */
+/** UC-091 - Liệt kê các đơn được phép xem và quản lý tem QR đóng gói của đơn.
+ * Gom tìm kiếm, chọn đơn, in tem và cấp QR vào cùng một luồng trên trang. */
 export default function OrderQrPage() {
   const { user } = useAuth();
   const canIssue = ['OWNER', 'SELLER', 'WAREHOUSE_STAFF'].includes(user?.roleCode);
@@ -137,7 +145,7 @@ export default function OrderQrPage() {
   const [search, setSearch] = useState('');
   const [packingFilter, setPackingFilter] = useState('all');
   const [qrCards, setQrCards] = useState({});
-  // QR of the order open in the detail dialog; single-order actions show it there instead of the bottom gallery.
+  // QR của đơn đang mở trong hộp thoại chi tiết; thao tác trên một đơn hiển thị QR tại đó thay vì ở danh sách cuối trang.
   const [detailQr, setDetailQr] = useState(null);
   const [detailMessage, setDetailMessage] = useState('');
   const [detailActionError, setDetailActionError] = useState('');
@@ -146,7 +154,7 @@ export default function OrderQrPage() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
-  /** Reloads visible orders after confirmation or QR changes. */
+  /** Tải lại danh sách đơn sau khi xác nhận đơn hoặc thay đổi QR. */
   const refreshOrders = async () => {
     const response = await orderQrService.listOrdersForQr();
     setOrders(response.data.orders);
@@ -164,9 +172,10 @@ export default function OrderQrPage() {
     return () => { live = false; };
   }, []);
 
+  // Lọc đơn theo từ khóa / trạng thái và sắp xếp
   const filteredOrders = useMemo(() => {
     const term = search.trim().toLocaleLowerCase();
-    // Strictly newest to oldest by creation time; the "Sẵn sàng đóng" badge marks packable orders.
+    // Sắp xếp mới nhất đến cũ nhất theo thời gian tạo; nhãn "Sẵn sàng đóng" đánh dấu đơn có thể đóng gói.
     const time = (order) => new Date(order.createdAt || 0).getTime() || 0;
     return orders.filter((order) => {
       const isPacked = packedStatuses.has(order.status);
@@ -176,11 +185,13 @@ export default function OrderQrPage() {
         .some((value) => String(value || '').toLocaleLowerCase().includes(term));
     }).sort((a, b) => time(b) - time(a));
   }, [orders, search, packingFilter]);
-  const eligibleVisibleIds = filteredOrders.filter((order) => order.canIssueQr).map((order) => order.id);
+  // UC-091 - Đơn được chọn tạo / lấy tem hàng loạt (không gồm đơn đã đóng hàng – Sẵn sàng vận chuyển)
+  const eligibleVisibleIds = filteredOrders.filter((order) => order.canBulkIssueQr).map((order) => order.id);
   const allVisibleSelected = eligibleVisibleIds.length > 0 && eligibleVisibleIds.every((id) => selectedIds.includes(id));
   const cards = Object.values(qrCards);
   const activeCanIssue = orders.some((item) => item.id === activeOrder?.id && item.canIssueQr);
 
+  // Đóng hộp thoại chi tiết đơn
   const closeOrderDetail = () => setDetailOpen(false);
 
   useEffect(() => {
@@ -188,6 +199,7 @@ export default function OrderQrPage() {
     scrollYRef.current = window.scrollY;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    // Giữ focus bàn phím bên trong hộp thoại (Tab / Shift+Tab, Esc để đóng)
     const focusables = () => [...(dialogRef.current?.querySelectorAll('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])') || [])];
     const onKeyDown = (event) => {
       if (event.key === 'Escape') { event.preventDefault(); closeOrderDetail(); return; }
@@ -208,7 +220,7 @@ export default function OrderQrPage() {
     };
   }, [detailOpen]);
 
-  /** Loads the selected order while preserving access checks on the server. */
+  /** Tải đơn được chọn, quyền truy cập vẫn do máy chủ kiểm tra. */
   const selectOrderById = async (id, event) => {
     const requestNumber = ++detailRequestRef.current;
     triggerRef.current = event?.currentTarget || document.activeElement;
@@ -221,16 +233,16 @@ export default function OrderQrPage() {
     finally { if (requestNumber === detailRequestRef.current) setDetailLoading(false); }
   };
 
-  /** Builds a printable card from the order and its issued QR value. */
+  /** Tạo thẻ tem in được từ đơn hàng và giá trị QR đã cấp. */
   const createQrPrintCard = (order, qrValue, qrImageUrl) => ({
     id: order.id, orderCode: order.orderCode, order, qrValue,
     image: qrImageUrl,
   });
 
-  /** Queues the order label without issuing a QR (orders that cannot get a QR right now). */
+  /** Thêm tem đơn vào danh sách in mà không cấp QR (đơn chưa thể cấp QR lúc này). */
   const queueOrderForPrinting = () => {
     if (!activeOrder) return;
-    // Carry the QR shown in the dialog so the printed label includes it.
+    // Mang theo QR đang hiển thị trong hộp thoại để tem in có kèm QR.
     const card = detailQr && detailQr.id === activeOrder.id
       ? detailQr
       : { id: activeOrder.id, orderCode: activeOrder.orderCode, order: activeOrder, image: null };
@@ -238,7 +250,7 @@ export default function OrderQrPage() {
     setDetailMessage(`Đã thêm tem ${activeOrder.orderCode} vào danh sách in ở cuối trang.`);
   };
 
-  /** Shows the order label (with its QR) in the open dialog and adds it to the print list. */
+  /** Hiển thị tem đơn (kèm QR) trong hộp thoại đang mở và thêm vào danh sách in. */
   const showLabelInDetail = (order, qrValue, qrImageUrl, text) => {
     const card = createQrPrintCard(order, qrValue, qrImageUrl);
     setDetailQr(card);
@@ -246,10 +258,11 @@ export default function OrderQrPage() {
     setDetailMessage(text);
   };
 
-  /** Opens the browser print dialog after the detail dialog has closed.
-   * The body class switches print output to the 60 × 95 mm label sheet only. */
+  /** Mở hộp thoại in của trình duyệt sau khi hộp thoại chi tiết đã đóng.
+   * Class trên body chuyển chế độ in sang khổ tem 60 × 95 mm. */
   const printLabels = () => setTimeout(() => {
     document.body.classList.add('printing-order-labels');
+    // Dọn dẹp class in sau khi in xong
     const cleanup = () => {
       document.body.classList.remove('printing-order-labels');
       window.removeEventListener('afterprint', cleanup);
@@ -258,6 +271,7 @@ export default function OrderQrPage() {
     window.print();
   }, 0);
 
+  // Chạy một thao tác trên đơn đang mở và hiển thị lỗi nếu có
   const runDetailAction = async (action) => {
     setBusy(true); setDetailActionError(''); setDetailMessage('');
     try { await action(); await refreshOrders(); }
@@ -265,14 +279,14 @@ export default function OrderQrPage() {
     finally { setBusy(false); }
   };
 
-  /** Issues or retrieves the order QR and builds its full shipping label. */
+  /** UC-091 - Cấp hoặc lấy QR của đơn và tạo tem vận chuyển đầy đủ. */
   const issueLabelForActiveOrder = () => runDetailAction(async () => {
     const response = await orderQrService.getOrderQr(activeOrder.id);
     showLabelInDetail(response.data.order, response.data.qrValue, response.data.qrImageUrl,
       `Đã tạo / lấy tem đơn ${activeOrder.orderCode} và thêm vào danh sách in.`);
   });
 
-  /** Issues labels (QR + order details) in batches of 100 and preserves per-order failures. */
+  /** UC-091 - Cấp tem (QR + thông tin đơn) theo từng nhóm 100 đơn và giữ lại lỗi riêng của từng đơn. */
   const issueLabelsForSelectedOrders = async () => {
     if (!selectedIds.length) return;
     setBusy(true); setError(''); setMessage('');
@@ -290,13 +304,14 @@ export default function OrderQrPage() {
       setSelectedIds(results.filter((result) => result.error).map((result) => result.id));
       setMessage(`Đã tạo / lấy ${successful.length} tem trên ${results.length} đơn đã chọn. Tem nằm trong danh sách in ở cuối trang.`);
       const failed = results.filter((result) => result.error);
-      if (failed.length) setError(`Chưa tạo được tem: ${failed.map((result) => `${result.orderCode || result.id} (${result.error})`).join(', ')}`);
+      if (failed.length) setError(`Chưa tạo được tem: ${failed.map((result) => `${result.orderCode || result.id} (${result.error === 'ORDER_ALREADY_PACKED' ? 'đơn đã đóng hàng, lấy tem trong Xem đơn'
+          : result.error === 'ORDER_MISSING_WAYBILL' ? 'chưa có mã vận đơn GHN' : result.error})`).join(', ')}`);
       await refreshOrders();
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   };
 
-  /** Confirms the active order after stock reservation, then prepares its QR card. */
+  /** Xác nhận đơn đang mở sau khi giữ hàng thành công, rồi chuẩn bị thẻ QR. */
   const confirmActiveOrder = () => runDetailAction(async () => {
     const response = await orderQrService.confirmOrder(activeOrder.id);
     setActiveOrder(response.data.order);
@@ -306,7 +321,7 @@ export default function OrderQrPage() {
     } else setDetailMessage(`Đã chốt đơn ${activeOrder.orderCode}.`);
   });
 
-  /** Revokes the QR on the printed label and builds a replacement label. */
+  /** Thu hồi QR trên tem đã in và tạo tem thay thế. */
   const replaceActiveOrderLabel = () => {
     if (!window.confirm('QR trên tem cũ sẽ ngừng hoạt động. Tạo tem mới cho đơn này?')) return;
     runDetailAction(async () => {
@@ -317,7 +332,7 @@ export default function OrderQrPage() {
   };
 
   return (
-    <main className="order-qr-page">
+    <main className="order-qr-page" style={PAGE_CONTAINER_STYLE}>
       <p className="order-qr-crumb"><Link to="/">Trang chủ</Link><span>/</span>Đơn hàng và tem</p>
       <header className="order-qr-heading"><div><p className="order-qr-eyebrow">QUẢN LÝ ĐƠN HÀNG</p><h1>{canConfirm ? 'Chốt đơn và tạo tem đơn hàng' : 'Xem đơn, tạo và in tem đơn hàng'}</h1><p>Kiểm tra đơn hàng, chốt nội dung và in tem đơn hàng (kèm QR) để dán lên kiện.</p></div><div className="order-qr-actions"><span className="order-qr-warehouse">Kho Tổng TP.HCM</span></div></header>
       <p className="order-qr-description">Chọn đơn để xem chi tiết và tạo tem. Có thể chọn nhiều đơn đủ điều kiện để tạo tem hàng loạt rồi in một lần.</p>
@@ -362,18 +377,22 @@ export default function OrderQrPage() {
             </tr></thead>
             <tbody>{filteredOrders.map((order) => <tr key={order.id} style={{ borderBottom: '1px solid var(--ara-border)' }}>
               {canIssue && <td style={{ padding: '.7rem' }}><input type="checkbox" aria-label={`Chọn đơn ${order.orderCode}`}
-                checked={selectedIds.includes(order.id)} disabled={!order.canIssueQr || busy}
+                checked={selectedIds.includes(order.id)} disabled={!order.canBulkIssueQr || busy}
+                title={!order.waybillCode && order.status !== 'PENDING' ? 'Đơn chưa có mã vận đơn GHN nên chưa tạo / lấy tem được'
+                  : order.canIssueQr && !order.canBulkIssueQr ? 'Đơn đã đóng hàng: mở "Xem đơn" để tạo / lấy tem' : undefined}
                 onChange={() => setSelectedIds((current) => current.includes(order.id)
                   ? current.filter((id) => id !== order.id) : [...current, order.id])} /></td>}
               <td>{order.orderCode}</td>
-              <td>{order.recipientName || '—'}</td><td>{order.itemCount}</td><td>{statusLabel(order.status)}{order.canPack && <><br /><small style={{ color: 'var(--ara-success)', fontWeight: 600 }}>Sẵn sàng đóng</small></>}</td>
+              <td>{order.recipientName || '—'}</td><td>{order.itemCount}</td><td>{statusLabel(order.status)}{order.canPack && <><br /><small style={{ color: 'var(--ara-success)', fontWeight: 600 }}>Sẵn sàng đóng</small></>}
+                {/* UC-091, UC-093 - Đơn đã giữ hàng nhưng GHN chưa trả mã vận đơn: chưa đóng được */}
+                {!order.waybillCode && ['CONFIRMED_RESERVED', 'PICKING'].includes(order.status) && <><br /><small style={{ color: '#b45309', fontWeight: 600 }}>Chưa có mã vận đơn GHN</small></>}</td>
               <td>{order.hasQr ? 'Đã tạo' : 'Chưa tạo'}</td>
               <td><button className="btn-ara-secondary" type="button" disabled={busy} onClick={(event) => selectOrderById(order.id, event)}>Xem đơn</button></td>
             </tr>)}</tbody>
           </table>
           {!filteredOrders.length && <p style={{ padding: '1rem 0' }}>Không có đơn hàng phù hợp.</p>}
         </div>}
-        <small>Đơn chờ chốt cần được chốt trước khi tạo tem. Đơn đã đóng xong hiển thị “Sẵn sàng vận chuyển”.</small>
+        <small>Đơn chờ chốt cần được chốt trước khi tạo tem. Đơn đã đóng xong hiển thị “Sẵn sàng vận chuyển” và không chọn tạo tem hàng loạt được: mở “Xem đơn” rồi bấm “Tạo / lấy tem đơn này” để in tem.</small>
       </section>
       {detailOpen && <div className="order-detail-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeOrderDetail(); }}>
         <section className="order-detail-modal" role="dialog" aria-modal="true" aria-labelledby="order-detail-title" tabIndex={-1} ref={dialogRef}>

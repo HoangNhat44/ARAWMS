@@ -1,3 +1,7 @@
+/*
+ * File: RemnantReturnReview.jsx
+ * Mô tả: UC-051 - Xem yêu cầu trả vải thừa của Kỹ thuật may; Quản lý kho kiểm tra thực tế, xác nhận nhập lại kho, báo sai lệch hoặc từ chối.
+ */
 import { useEffect, useState } from 'react';
 import {
   RotateCcw, RefreshCw, Eye, CheckCircle2, AlertCircle,
@@ -9,6 +13,7 @@ import '../../styles/remnantReturnReview.css';
 import { toId as id } from '../../utils/warehouseFormat';
 import { useRealtimeRefresh } from '../../hooks/useRealtimeRefresh';
 
+// Định dạng số lượng theo kiểu Việt Nam
 const amount = (value) => Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
 
 const statusConfig = {
@@ -70,6 +75,7 @@ const statusConfig = {
   },
 };
 
+// Nhãn màu hiển thị trạng thái của yêu cầu trả vải
 function StatusBadge({ status }) {
   const config = statusConfig[status] || {
     label: status || '—',
@@ -94,7 +100,7 @@ function StatusBadge({ status }) {
   );
 }
 
-/** Manager confirms the original issue and physical handover before stock is credited. */
+/** UC-051 - Quản lý xác nhận phiếu xuất gốc và việc bàn giao thực tế trước khi cộng lại tồn kho. */
 export default function RemnantReturnReview({ locations = [] }) {
   const [requests, setRequests] = useState([]);
   const [selected, setSelected] = useState(null);
@@ -109,6 +115,7 @@ export default function RemnantReturnReview({ locations = [] }) {
 
   // Tự tải lại khi role khác thay đổi dữ liệu liên quan (không cần reload trang)
   useRealtimeRefresh(['arawms-remnant-return-realtime'], () => load());
+  // Tải danh sách yêu cầu trả vải thừa
   const load = async () => {
     setLoading(true);
     try {
@@ -125,6 +132,7 @@ export default function RemnantReturnReview({ locations = [] }) {
     load();
   }, []);
 
+  // Mở chi tiết một yêu cầu và điền sẵn số liệu đo
   const open = (request) => {
     setSelected(request);
     setBarcode('');
@@ -135,6 +143,7 @@ export default function RemnantReturnReview({ locations = [] }) {
     setNotice('');
   };
 
+  // Thực hiện thao tác: xác nhận nhập lại kho, báo sai lệch hoặc từ chối
   const act = async (action) => {
     setBusy(true);
     setError('');
@@ -163,6 +172,7 @@ export default function RemnantReturnReview({ locations = [] }) {
     }
   };
 
+  // UC-057 - In tem barcode cho cuộn vải thừa đã nhập lại
   const printLabels = async () => {
     const tab = window.open('', '_blank');
     try {
@@ -182,7 +192,7 @@ export default function RemnantReturnReview({ locations = [] }) {
 
   return (
     <section className="remnant-review-card" aria-label="Yêu cầu nhập lại vải thừa">
-      {/* HEADER */}
+      {/* PHẦN ĐẦU TRANG */}
       <div className="remnant-review-header">
         <div className="remnant-header-left">
           <div className="remnant-header-icon-box">
@@ -213,7 +223,7 @@ export default function RemnantReturnReview({ locations = [] }) {
         </div>
       </div>
 
-      {/* ALERTS */}
+      {/* THÔNG BÁO */}
       {notice && (
         <div className="remnant-alert-banner success" role="status">
           <CheckCircle2 size={16} />
@@ -233,7 +243,7 @@ export default function RemnantReturnReview({ locations = [] }) {
         </div>
       )}
 
-      {/* TABLE */}
+      {/* BẢNG DANH SÁCH */}
       {requests.length > 0 ? (
         <div className="remnant-table-wrapper">
           <table className="remnant-table">
@@ -289,7 +299,7 @@ export default function RemnantReturnReview({ locations = [] }) {
                       <div className="remnant-qty-cell">
                         <div>
                           <span className="remnant-qty-main">{amount(request.measuredRemnantLengthMeters)}</span>
-                          <span className="remnant-qty-unit">m</span>
+                          <span className="remnant-qty-unit">mét</span>
                         </div>
                         <span className={`remnant-kind-pill ${request.returnKind === 'SEPARATE_PIECES' ? 'pieces' : 'roll'}`}>
                           {request.returnKind === 'SEPARATE_PIECES'
@@ -333,7 +343,7 @@ export default function RemnantReturnReview({ locations = [] }) {
         </div>
       )}
 
-      {/* DETAIL & ACTION MODAL */}
+      {/* HỘP THOẠI CHI TIẾT & THAO TÁC */}
       {selected && (
         <div className="remnant-modal-overlay" role="presentation">
           <section
@@ -342,7 +352,7 @@ export default function RemnantReturnReview({ locations = [] }) {
             aria-label={`Yêu cầu trả vải ${selected.requestCode}`}
             className="remnant-modal-sheet"
           >
-            {/* Modal Head */}
+            {/* Tiêu đề hộp thoại */}
             <div className="remnant-modal-head">
               <div className="remnant-modal-title-wrap">
                 <h3 className="remnant-modal-title">Chi tiết yêu cầu · {selected.requestCode}</h3>
@@ -358,9 +368,9 @@ export default function RemnantReturnReview({ locations = [] }) {
               </button>
             </div>
 
-            {/* Modal Body */}
+            {/* Nội dung hộp thoại */}
             <div className="remnant-modal-body">
-              {/* Info Grid */}
+              {/* Lưới thông tin */}
               <div className="remnant-info-grid">
                 {/* Box 1: Cây gốc & NPL */}
                 <div className="remnant-info-box">
@@ -416,7 +426,7 @@ export default function RemnantReturnReview({ locations = [] }) {
                   <div className="remnant-info-row">
                     <span className="remnant-info-label">Đã xuất:</span>
                     <span className="remnant-info-val">
-                      {amount(selected.issuedLengthMeters)} m
+                      {amount(selected.issuedLengthMeters)} mét
                     </span>
                   </div>
                   <div className="remnant-info-row">
@@ -433,20 +443,20 @@ export default function RemnantReturnReview({ locations = [] }) {
                   <div className="remnant-info-row">
                     <span className="remnant-info-label">Đề nghị trả:</span>
                     <span className="remnant-info-val" style={{ color: 'var(--ara-gold, #8A6A46)', fontSize: 14 }}>
-                      {amount(selected.measuredRemnantLengthMeters)} m
+                      {amount(selected.measuredRemnantLengthMeters)} mét
                     </span>
                   </div>
                   <div className="remnant-info-row">
                     <span className="remnant-info-label">Ngưỡng thu hồi:</span>
                     <span className="remnant-info-val">
-                      {amount(selected.appliedThresholdMeters)} m
+                      {amount(selected.appliedThresholdMeters)} mét
                     </span>
                   </div>
                   <div className="remnant-info-row">
                     <span className="remnant-info-label">Hình thức:</span>
                     <span className="remnant-info-val">
                       {selected.returnKind === 'SEPARATE_PIECES'
-                        ? `Khúc rời (${(selected.pieces || []).length} khúc: ${(selected.pieces || []).map((p) => `${amount(p.lengthMeters)}m`).join(', ')})`
+                        ? `Khúc rời (${(selected.pieces || []).length} khúc: ${(selected.pieces || []).map((p) => `${amount(p.lengthMeters)} mét`).join(', ')})`
                         : 'Phần dư trên cây gốc (giữ barcode cũ)'}
                     </span>
                   </div>
@@ -459,7 +469,7 @@ export default function RemnantReturnReview({ locations = [] }) {
                 </div>
               </div>
 
-              {/* Discrepancy Note Callout */}
+              {/* Ghi chú sai lệch */}
               {selected.discrepancyReason && (
                 <div className="remnant-alert-banner error" style={{ margin: 0 }}>
                   <AlertCircle size={16} />
@@ -469,7 +479,7 @@ export default function RemnantReturnReview({ locations = [] }) {
                 </div>
               )}
 
-              {/* Inbound Ticket & Label Print */}
+              {/* Phiếu nhập & in tem */}
               {selected.generatedInboundTicketId && (
                 <div className="remnant-receipt-banner">
                   <p>
@@ -486,7 +496,7 @@ export default function RemnantReturnReview({ locations = [] }) {
                 </div>
               )}
 
-              {/* Physical Verification Form (Warehouse Confirmation) */}
+              {/* Form kiểm tra thực tế (kho xác nhận) */}
               {selected.status === 'WAITING_WAREHOUSE_CONFIRMATION' && (
                 <div className="remnant-form-section">
                   <h4 className="remnant-form-section-title">
@@ -556,7 +566,7 @@ export default function RemnantReturnReview({ locations = [] }) {
               )}
             </div>
 
-            {/* Modal Footer */}
+            {/* Chân hộp thoại */}
             <div className="remnant-modal-footer">
               <button
                 type="button"

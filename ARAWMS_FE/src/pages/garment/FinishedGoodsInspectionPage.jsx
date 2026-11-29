@@ -132,26 +132,50 @@ export default function FinishedGoodsInspectionPage() {
     fetchTickets();
   }, [statusFilter]);
 
-  // Handle Item Row Changes
+  // UC-054 - Ô số lượng chỉ nhận số nguyên không âm: chặn gõ dấu âm, dấu thập phân, ký hiệu mũ và dấu cộng
+  const blockNonIntegerKeys = (event) => { if (['-', '+', '.', ',', 'e', 'E'].includes(event.key)) event.preventDefault(); };
+
+  /**
+   * UC-054 - Cập nhật số lượng của một dòng SKU trong yêu cầu nhập kho thành phẩm.
+   * Các bước xử lý:
+   *  1. Ô số lượng (tổng may, đạt, lỗi) chỉ nhận số nguyên không âm: bỏ dấu "-", dấu thập phân và ký tự khác.
+   *  2. Tổng may luôn là số lớn nhất của 3 trường: khi đã có tổng may thì số đạt / số lỗi không vượt tổng may,
+   *     trường còn lại tự tính = tổng may − trường vừa nhập.
+   *  3. Chưa nhập tổng may mà đã có cả số đạt và số lỗi thì tổng may tự tính = đạt + lỗi.
+   *  4. Có hàng lỗi thì mặc định nhóm lỗi "Lỗi may"; hết hàng lỗi thì xóa nhóm lỗi và ghi chú lỗi.
+   */
   const handleItemChange = (index, field, value) => {
     const updated = [...items];
-    const row = { ...updated[index], [field]: value };
+    const quantityField = ['totalQty', 'passedQty', 'failedQty'].includes(field);
+    // Chỉ giữ chữ số và bỏ số 0 thừa ở đầu, vd "-5" → "5", "007" → "7"
+    const cleaned = quantityField ? String(value).replace(/\D/g, '').replace(/^0+(?=\d)/, '') : value;
+    const row = { ...updated[index], [field]: cleaned };
 
-    // Auto-calculate passed/failed if one changes
-    if (field === 'totalQty') {
-      const total = Number(value);
-      if (row.passedQty !== '') {
-        row.failedQty = Math.max(0, total - Number(row.passedQty));
-      } else if (row.failedQty !== '') {
-        row.passedQty = Math.max(0, total - Number(row.failedQty));
-      }
-    } else if (field === 'passedQty') {
-      if (row.totalQty !== '') {
-        row.failedQty = Math.max(0, Number(row.totalQty) - Number(value));
-      }
-    } else if (field === 'failedQty') {
-      if (row.totalQty !== '') {
-        row.passedQty = Math.max(0, Number(row.totalQty) - Number(value));
+    if (quantityField) {
+      const total = row.totalQty === '' ? null : Number(row.totalQty);
+      if (field === 'totalQty' && total !== null) {
+        // Đổi tổng may: giữ số đạt (không vượt tổng) và tính lại số lỗi; chưa có số đạt thì giữ số lỗi
+        if (row.passedQty !== '') {
+          row.passedQty = String(Math.min(Number(row.passedQty), total));
+          row.failedQty = String(total - Number(row.passedQty));
+        } else if (row.failedQty !== '') {
+          row.failedQty = String(Math.min(Number(row.failedQty), total));
+          row.passedQty = String(total - Number(row.failedQty));
+        }
+      } else if (field === 'passedQty' && cleaned !== '') {
+        if (total !== null) {
+          row.passedQty = String(Math.min(Number(cleaned), total));
+          row.failedQty = String(total - Number(row.passedQty));
+        } else if (row.failedQty !== '') {
+          row.totalQty = String(Number(cleaned) + Number(row.failedQty));
+        }
+      } else if (field === 'failedQty' && cleaned !== '') {
+        if (total !== null) {
+          row.failedQty = String(Math.min(Number(cleaned), total));
+          row.passedQty = String(total - Number(row.failedQty));
+        } else if (row.passedQty !== '') {
+          row.totalQty = String(Number(row.passedQty) + Number(cleaned));
+        }
       }
     }
 
@@ -223,12 +247,21 @@ export default function FinishedGoodsInspectionPage() {
       const pas = Number(it.passedQty);
       const fai = Number(it.failedQty);
 
-      if (!it.totalQty || tot <= 0) {
-        showAlert('error', `Dòng ${i + 1}: Vui lòng nhập tổng số lượng may bàn giao (> 0)`);
+      // UC-054 - Kiểm tra từng dòng: 3 trường là số nguyên không âm, tổng may > 0 và lớn nhất, tổng may = đạt + lỗi
+      if (!it.totalQty || !Number.isSafeInteger(tot) || tot <= 0) {
+        showAlert('error', `Dòng ${i + 1}: Vui lòng nhập tổng số lượng may bàn giao là số nguyên lớn hơn 0`);
         return;
       }
-      if (it.passedQty === '' || pas < 0) {
-        showAlert('error', `Dòng ${i + 1}: Vui lòng nhập số lượng đạt kiểm định`);
+      if (it.passedQty === '' || !Number.isSafeInteger(pas) || pas < 0) {
+        showAlert('error', `Dòng ${i + 1}: Số lượng đạt kiểm định phải là số nguyên không âm`);
+        return;
+      }
+      if (it.failedQty !== '' && (!Number.isSafeInteger(fai) || fai < 0)) {
+        showAlert('error', `Dòng ${i + 1}: Số lượng lỗi phải là số nguyên không âm`);
+        return;
+      }
+      if (pas > tot || fai > tot) {
+        showAlert('error', `Dòng ${i + 1}: Số đạt và số lỗi không được lớn hơn tổng may (${tot})`);
         return;
       }
       if (pas + fai !== tot) {
@@ -697,8 +730,11 @@ export default function FinishedGoodsInspectionPage() {
                           <input
                             type="number"
                             min="0"
+                            step="1"
+                            inputMode="numeric"
                             placeholder="0"
                             value={row.totalQty}
+                            onKeyDown={blockNonIntegerKeys}
                             onChange={(e) => handleItemChange(idx, 'totalQty', e.target.value)}
                             style={{
                               width: '100%',
@@ -715,8 +751,11 @@ export default function FinishedGoodsInspectionPage() {
                           <input
                             type="number"
                             min="0"
+                            step="1"
+                            inputMode="numeric"
                             placeholder="0"
                             value={row.passedQty}
+                            onKeyDown={blockNonIntegerKeys}
                             onChange={(e) => handleItemChange(idx, 'passedQty', e.target.value)}
                             style={{
                               width: '100%',
@@ -734,8 +773,11 @@ export default function FinishedGoodsInspectionPage() {
                           <input
                             type="number"
                             min="0"
+                            step="1"
+                            inputMode="numeric"
                             placeholder="0"
                             value={row.failedQty}
+                            onKeyDown={blockNonIntegerKeys}
                             onChange={(e) => handleItemChange(idx, 'failedQty', e.target.value)}
                             style={{
                               width: '100%',

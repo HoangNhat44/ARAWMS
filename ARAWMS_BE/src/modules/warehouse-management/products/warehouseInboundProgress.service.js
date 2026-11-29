@@ -1,3 +1,7 @@
+/*
+ * File: warehouseInboundProgress.service.js
+ * Mô tả: UC-063 - Xem tiến độ nhập kho: tổng hợp tiến độ xếp kệ của các phiếu nhập đã xác nhận.
+ */
 import FinishedGoodsBulkDocument from '../../../models/FinishedGoodsBulkDocument.model.js';
 import PutawayAllocation from '../../../models/PutawayAllocation.model.js';
 import Sku from '../../../models/Sku.model.js';
@@ -7,10 +11,11 @@ import FabricRoll from '../../../models/FabricRoll.model.js';
 import MaterialStockLot from '../../../models/MaterialStockLot.model.js';
 import RawMaterial from '../../../models/RawMaterial.model.js';
 
+// Các hàm tiện ích: chuyển id thành chuỗi, làm tròn 3 chữ số thập phân
 const id = (value) => String(value || '');
 const round = (value) => Math.round((Number(value) + Number.EPSILON) * 1000) / 1000;
 
-/** Reports historical shelf placement from confirmed scans, even if stock was later issued. */
+/** Báo cáo lịch sử xếp kệ dựa trên các lượt quét đã xác nhận, kể cả khi hàng sau đó đã được xuất. */
 export async function listWarehouseInboundProgress() {
   const [finished, raw] = await Promise.all([
     FinishedGoodsBulkDocument.find({ direction: 'IN', isDeleted: { $ne: true } })

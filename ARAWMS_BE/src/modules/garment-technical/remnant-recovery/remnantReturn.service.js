@@ -341,8 +341,10 @@ export async function confirmRemnantReturn(requestId, input, user) {
       sourceAt(ticket, roll._id, request.outboundLineIndex, request.outboundSourceIndex);
       const locationId = input.locationId || roll.locationId;
       const location = locationId ? await WarehouseLocation.findById(locationId).session(session) :
-        await WarehouseLocation.findOne({ warehouseType: 'RAW_MATERIAL', zoneCode: 'A',
-          status: 'ACTIVE', isDeleted: { $ne: true } }).session(session);
+        // UC-051 - [QUẢN LÝ KHU KHO] Phiếu trả vải thừa chưa chọn vị trí thì lấy ô kệ đang hoạt động của khu nguyên phụ liệu bất kỳ
+        await WarehouseLocation.findOne({ warehouseType: 'RAW_MATERIAL', layoutBin: true,
+          status: 'ACTIVE', isDeleted: { $ne: true } }).sort({ zoneCode: 1, rackCode: 1, floorNo: 1, binNo: 1 })
+          .session(session);
       fail(location?.warehouseType === 'RAW_MATERIAL' && location.status === 'ACTIVE' &&
         !location.isFrozenForStocktake, 'Chọn vị trí nhận nguyên liệu hợp lệ', 'LOCATION_REQUIRED', 409);
       const amount = request.measuredRemnantLengthMeters;
