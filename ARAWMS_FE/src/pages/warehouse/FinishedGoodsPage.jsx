@@ -34,6 +34,7 @@ import FinishedGoodsOverview from "../../components/warehouse/FinishedGoodsOverv
 import "../../styles/finishedGoods.css";
 // Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
 import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
+import WarehousePageTitle from '../../components/warehouse/WarehousePageTitle';
 
 const panel = {
   background: "#fff",
@@ -376,12 +377,9 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
       </nav>
 
       {/* Phần tiêu đề lớn */}
-      <div className="product-page-head finished-goods-hero">
+      <div className="wms-page-header">
         <div className="finished-goods-intro">
-          <p className="product-eyebrow">
-            {isStaff ? "VẬN HÀNH KHO THÀNH PHẨM" : "QUẢN LÝ KHO THÀNH PHẨM"}
-          </p>
-          <h1>Kho thành phẩm</h1>
+          <WarehousePageTitle icon="finished" eyebrow="KHO THÀNH PHẨM / TỒN KHO THEO SKU" title="Kho thành phẩm" />
         </div>
         <div className="finished-goods-main-actions">
           <button

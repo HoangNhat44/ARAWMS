@@ -41,6 +41,7 @@ import WarehouseRequestDialog from '../../components/warehouse/WarehouseRequestD
 import '../../styles/finishedGoods.css';
 // Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
 import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
+import WarehousePageTitle from '../../components/warehouse/WarehousePageTitle';
 
 /** UC-065 - Trang danh sách và chi tiết phiếu xuất thành phẩm của Quản lý kho. */
 export default function TechnicalOutboundPage() {
@@ -132,26 +133,9 @@ export default function TechnicalOutboundPage() {
       </nav>
 
       {/* Tiêu đề trang */}
-      <div className="product-page-head finished-goods-hero" style={{ marginBottom: '1.5rem' }}>
+      <div className="wms-page-header">
         <div className="finished-goods-intro">
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.4rem',
-              color: 'var(--ara-gold)',
-              fontSize: '0.8rem',
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              letterSpacing: '0.05em',
-              marginBottom: '0.25rem',
-            }}
-          >
-            <Shirt size={15} /> KHO THÀNH PHẨM / CHỨNG TỪ XUẤT KHO
-          </div>
-          <h1 style={{ margin: '0 0 0.5rem 0', fontSize: '1.75rem', fontWeight: 800 }}>
-            Lệnh xuất thành phẩm
-          </h1>
+          <WarehousePageTitle icon="outbound" eyebrow="KHO THÀNH PHẨM / CHỨNG TỪ XUẤT KHO" title="Lệnh xuất thành phẩm" />
         </div>
 
         <div className="finished-goods-main-actions">

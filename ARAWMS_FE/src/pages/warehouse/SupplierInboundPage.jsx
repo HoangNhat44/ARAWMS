@@ -20,6 +20,7 @@ import { useRealtimeRefresh } from '../../hooks/useRealtimeRefresh';
 import { materialUnitLabel } from '../../utils/materialUnits';
 // Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
 import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
+import WarehousePageTitle from '../../components/warehouse/WarehousePageTitle';
 
 const statusConfig = {
   WAITING_RECEIPT: { label: 'Chờ nhập', color: '#9A5B06', bg: '#FEF0C7', border: '#F5B95F', icon: Clock },
@@ -192,22 +193,7 @@ export default function SupplierInboundPage() {
         {/* TIÊU ĐỀ TRANG */}
         <section className="wms-page-header">
           <div>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                color: 'var(--ara-gold)',
-                fontSize: '0.8rem',
-                fontWeight: 700,
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em',
-                marginBottom: '0.25rem',
-              }}
-            >
-              <Package size={15} /> KHO NGUYÊN PHỤ LIỆU / TIẾP NHẬN TỪ NCC
-            </div>
-            <h1 className="wms-page-title">Nhập kho Nguyên Phụ Liệu</h1>
+            <WarehousePageTitle icon="material" eyebrow="KHO NGUYÊN PHỤ LIỆU / TIẾP NHẬN TỪ NCC" title="Nhập kho Nguyên Phụ Liệu" />
           </div>
           <div className="wms-header-actions">
             <button

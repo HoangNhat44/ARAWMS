@@ -14,6 +14,7 @@ import '../../styles/finishedGoods.css';
 import '../../styles/barcodeTracking.css';
 // Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
 import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
+import WarehousePageTitle from '../../components/warehouse/WarehousePageTitle';
 
 // Định dạng ngày giờ theo kiểu Việt Nam
 const dateTime = (value) => (value ? new Date(value).toLocaleString('vi-VN') : 'Không rõ thời gian');
@@ -55,10 +56,9 @@ export default function BarcodeTrackingPage({ isStaffMode = false }) {
       <strong>Tra cứu barcode</strong>
     </nav>
 
-    <div className="product-page-head finished-goods-hero">
+    <div className="wms-page-header">
       <div className="finished-goods-intro">
-        <p className="product-eyebrow">KHO THÀNH PHẨM</p>
-        <h1>Tra cứu barcode</h1>
+        <WarehousePageTitle icon="barcode" eyebrow="KHO THÀNH PHẨM / TRA CỨU BARCODE" title="Tra cứu barcode" />
       </div>
     </div>
 

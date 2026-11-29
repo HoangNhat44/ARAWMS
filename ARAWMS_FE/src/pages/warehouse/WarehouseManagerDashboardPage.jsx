@@ -16,6 +16,7 @@ import { managerDashboardService } from '../../services/managerDashboardService'
 import { stocktakeService } from '../../services/stocktakeService';
 // UC-009 - Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
 import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
+import WarehousePageTitle from '../../components/warehouse/WarehousePageTitle';
 
 // UC-009 - Tự tải lại mỗi phút để việc chờ duyệt và số đơn luôn mới
 const AUTO_REFRESH_MS = 60 * 1000;
@@ -97,10 +98,11 @@ export default function WarehouseManagerDashboardPage() {
   const activeStocktake = stocktakes.find((item) => item.active) || stocktakes[0];
 
   return <main style={{ ...PAGE_CONTAINER_STYLE, display: 'grid', gap: '1rem', color: 'var(--ara-text, #24303d)' }}>
-    <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+    <header className="wms-page-header">
       <div>
-        <h1 style={{ margin: 0 }}>Tổng quan kho</h1>
-        <p style={{ margin: '.25rem 0 0', ...muted }}>{today.charAt(0).toUpperCase() + today.slice(1)} · Xin chào {user?.fullName || 'bạn'}</p>
+        <WarehousePageTitle icon="dashboard" eyebrow="VẬN HÀNH KHO / TỔNG QUAN" title="Tổng quan kho">
+          <p style={{ margin: 0, ...muted }}>{today.charAt(0).toUpperCase() + today.slice(1)} · Xin chào {user?.fullName || 'bạn'}</p>
+        </WarehousePageTitle>
       </div>
       <div style={{ display: 'flex', gap: '.5rem', alignItems: 'center' }}>
         {/* UC-009 - Kỳ thống kê chỉ áp cho khối luồng hàng và đội ngũ */}

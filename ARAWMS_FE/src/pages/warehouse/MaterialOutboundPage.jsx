@@ -34,6 +34,7 @@ import '../../styles/materialOutbound.css';
 import { toId as id } from '../../utils/warehouseFormat';
 // Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
 import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
+import WarehousePageTitle from '../../components/warehouse/WarehousePageTitle';
 
 // Các hàm định dạng: ngày, ngày giờ, số lượng; tính tổng số lượng
 const formatDate = (value) => (value ? new Date(value).toLocaleDateString('vi-VN') : '—');
@@ -991,9 +992,11 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
         )}
       </div>
 
-      <header className="mo-hero">
+      <header className="wms-page-header">
         <div>
-          <h1>{isStaff ? 'Lệnh xuất nguyên phụ liệu & thành phẩm' : 'Xuất nguyên phụ liệu'}</h1>
+          <WarehousePageTitle icon="outbound"
+            eyebrow={isStaff ? 'NHÂN VIÊN KHO / LỆNH XUẤT KHO' : 'KHO NGUYÊN PHỤ LIỆU / XUẤT CHO XƯỞNG MAY'}
+            title={isStaff ? 'Lệnh xuất nguyên phụ liệu & thành phẩm' : 'Xuất nguyên phụ liệu'} />
         </div>
         <div className="mo-actions">
           <button onClick={refreshAll} disabled={loading} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>

@@ -19,6 +19,7 @@ import {
   writeLocationLabel,
   writeLocationLabels,
 } from "../../utils/locationLabelPrint";
+import WarehousePageTitle from '../../components/warehouse/WarehousePageTitle';
 
 // Khu mặc định khi sơ đồ chưa có khu nào
 const defaultZones = [
@@ -966,10 +967,9 @@ export default function WarehouseLayoutPage() {
       className="warehouse-layout-page"
       style={PAGE_CONTAINER_STYLE}
     >
-      <header className="layout-header">
+      <header className="wms-page-header">
         <div>
-          <small>HỆ THỐNG VẬN HÀNH KHO</small>
-          <h1>Cấu hình vị trí kho</h1>
+          <WarehousePageTitle icon="layout" eyebrow="VẬN HÀNH KHO / VỊ TRÍ KHO" title="Cấu hình vị trí kho" />
         </div>
         <div className="layout-header-actions">
           <button
