@@ -1,7 +1,7 @@
 /*
  * File: SupplierInboundPage.jsx
- * Description: Redesigned Supplier Inbound Page following ARA ATELIER Design System
- * Design System: Editorial Luxury & Refined Beige + Enterprise WMS High-Contrast
+ * Mô tả: UC-063, UC-062, UC-061, UC-057, UC-051 - Trang nhập nguyên phụ liệu của Quản lý kho: xem yêu cầu nhập của kỹ thuật,
+ * lập / xác nhận phiếu nhập, phân bổ kệ, in tem và xem yêu cầu trả vải thừa (giao diện theo ARA ATELIER Design System).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
@@ -13,11 +13,13 @@ import {
 import { useAuth } from '../../hooks/useAuth';
 import { materialInboundService as api } from '../../services/materialInboundService';
 import DirectMaterialReceiptModal from '../../components/warehouse/DirectMaterialReceiptModal';
-import { formatMaterialUnit } from '../../utils/materialUnits';
 import LegacyMaterialReceiptForm from '../../components/warehouse/LegacyMaterialReceiptForm';
 import RemnantReturnReview from '../../components/warehouse/RemnantReturnReview';
 import '../../styles/supplierInbound.css';
 import { useRealtimeRefresh } from '../../hooks/useRealtimeRefresh';
+import { materialUnitLabel } from '../../utils/materialUnits';
+// Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
+import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
 
 const statusConfig = {
   WAITING_RECEIPT: { label: 'Chờ nhập', color: '#9A5B06', bg: '#FEF0C7', border: '#F5B95F', icon: Clock },
@@ -29,8 +31,10 @@ const statusConfig = {
   CANCELLED: { label: 'Đã hủy', color: '#A62626', bg: '#FCE4E4', border: '#EDA1A1', icon: XCircle }
 };
 
+// Định dạng số lượng theo kiểu Việt Nam
 const amount = (value) => Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
 
+// Nhãn màu hiển thị trạng thái yêu cầu / phiếu nhập
 function StatusBadge({ status }) {
   const config = statusConfig[status] || statusConfig.DRAFT;
   const Icon = config.icon;
@@ -56,6 +60,7 @@ function StatusBadge({ status }) {
   );
 }
 
+/** Trang nhập nguyên phụ liệu của Quản lý kho. */
 export default function SupplierInboundPage() {
   const [searchParams] = useSearchParams();
   const requestedId = searchParams.get('request');
@@ -74,7 +79,7 @@ export default function SupplierInboundPage() {
   const [filterStatus, setFilterStatus] = useState('');
   const [expandedRequest, setExpandedRequest] = useState(null);
 
-  // Load options
+  // Tải dữ liệu chọn lựa
   useEffect(() => {
     api.options().then((result) => {
       setOptions(result.data);
@@ -88,9 +93,10 @@ export default function SupplierInboundPage() {
     });
   }, [optionCacheKey]);
 
-  // Load data
+  // Tải dữ liệu yêu cầu nhập và phiếu nhập
   // Tự tải lại khi role khác thay đổi dữ liệu liên quan (không cần reload trang)
   useRealtimeRefresh(['arawms-inbound-plan-realtime', 'arawms-material-inbound-realtime', 'arawms-remnant-return-realtime'], () => loadData());
+  // UC-063 - Tải yêu cầu nhập của kỹ thuật và danh sách phiếu nhập
   const loadData = useCallback(async () => {
     setBusy(true);
     setError('');
@@ -120,13 +126,13 @@ export default function SupplierInboundPage() {
     loadData();
   }, [loadData, refreshKey]);
 
-  // Reload when a technician sends or updates an inbound request.
+  // Tải lại khi kỹ thuật gửi hoặc cập nhật yêu cầu nhập.
   useEffect(() => {
     window.addEventListener('arawms-material-request-realtime', loadData);
     return () => window.removeEventListener('arawms-material-request-realtime', loadData);
   }, [loadData]);
 
-  // Open the requested material workflow when arriving from the shared technician queue.
+  // Mở đúng luồng nhập nguyên phụ liệu được yêu cầu khi đi từ hàng đợi kỹ thuật dùng chung.
   useEffect(() => {
     if (!requestedId || openedRequestId.current === requestedId) return;
     const request = requests.find((item) => String(item._id) === requestedId);
@@ -144,7 +150,7 @@ export default function SupplierInboundPage() {
     }
   }, [requestedId, requests, receipts]);
 
-  // Calculate KPIs
+  // Tính các chỉ số KPI
   const kpis = {
     totalRequests: requests.length,
     waitingReceipt: requests.filter(r => ['WAITING_RECEIPT', 'PARTIALLY_RECEIVED', 'DRAFT', 'WAITING_QC',
@@ -154,7 +160,7 @@ export default function SupplierInboundPage() {
     pendingConfirm: receipts.filter(r => ['DRAFT', 'WAITING_QC', 'READY_TO_CONFIRM'].includes(r.status)).length
   };
 
-  // Filter requests
+  // Lọc danh sách yêu cầu
   const filteredRequests = requests.filter(request => {
     if (filterStatus && request.status !== filterStatus) return false;
     if (searchQuery) {
@@ -171,19 +177,19 @@ export default function SupplierInboundPage() {
   });
 
   return (
-    <main className="supplier-inbound-page" style={{ padding: '1.5rem', maxWidth: '1440px', margin: '0 auto', width: '100%', boxSizing: 'border-box' }}>
-      {/* Breadcrumb */}
+    <main className="supplier-inbound-page" style={PAGE_CONTAINER_STYLE}>
+      {/* Đường dẫn điều hướng (breadcrumb) */}
       <nav className="product-breadcrumb" aria-label="Đường dẫn" style={{ marginBottom: '1rem' }}>
         <Link to="/">Trang chủ</Link>
         <span>/</span>
-        <Link to="/warehouse/raw-materials/inbound">Quản lý kho</Link>
+        <Link to="/warehouse/dashboard">Quản lý kho</Link>
         <span>/</span>
         <strong>Nhập kho nguyên phụ liệu</strong>
       </nav>
 
       <div className="wms-container">
 
-        {/* PAGE HEADER */}
+        {/* TIÊU ĐỀ TRANG */}
         <section className="wms-page-header">
           <div>
             <div
@@ -218,7 +224,7 @@ export default function SupplierInboundPage() {
           </div>
         </section>
 
-        {/* KPI STRIP */}
+        {/* DẢI CHỈ SỐ KPI */}
         <div className="wms-kpi-strip">
           <div className="wms-kpi-card">
             <div className="wms-kpi-icon" style={{ background: '#EFE6DA', color: '#8A6A46' }}>
@@ -271,7 +277,7 @@ export default function SupplierInboundPage() {
           </div>
         </div>
 
-        {/* FILTERS & SEARCH */}
+        {/* BỘ LỌC & TÌM KIẾM */}
         <div className="wms-toolbar">
           <div className="wms-search-box">
             <Search size={16} />
@@ -298,7 +304,7 @@ export default function SupplierInboundPage() {
           </select>
         </div>
 
-        {/* ERROR MESSAGE */}
+        {/* THÔNG BÁO LỖI */}
         {error && (
           <div className="wms-alert wms-alert-error" role="alert">
             <AlertCircle size={16} />
@@ -306,7 +312,7 @@ export default function SupplierInboundPage() {
           </div>
         )}
 
-        {/* REQUESTS TABLE */}
+        {/* BẢNG YÊU CẦU NHẬP (UC-063) */}
         <div className="wms-card wms-table-card">
           <div className="wms-card-header">
             <h2 className="wms-card-title">Danh Sách Yêu Cầu Nhập Kho</h2>
@@ -377,7 +383,7 @@ export default function SupplierInboundPage() {
                               {line.rawMaterialId?.materialName || 'Vật tư không còn'}
                             </strong>
                             <span style={{ color: '#574F46', marginLeft: '6px' }}>
-                              {amount(line.receivedQty)} / {amount(line.requestedQty)} {formatMaterialUnit(line.rawMaterialId?.unit)}
+                              {amount(line.receivedQty)} / {amount(line.requestedQty)} {materialUnitLabel(line.rawMaterialId?.unit)}
                             </span>
                           </div>
                         ))}
@@ -391,7 +397,7 @@ export default function SupplierInboundPage() {
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'center' }}>
-                          {/* Historical inbound tickets with no confirmed receipt can be fulfilled as a new linked receipt. */}
+                          {/* Phiếu nhập cũ chưa có phiếu xác nhận có thể được xử lý bằng một phiếu nhập mới liên kết. */}
                           {['WAITING_RECEIPT', 'PARTIALLY_RECEIVED', 'DRAFT', 'WAITING_QC', 'READY_TO_CONFIRM'].includes(request.status) && (
                             <button
                               className="wms-btn wms-btn-sm wms-btn-primary"
@@ -402,19 +408,19 @@ export default function SupplierInboundPage() {
                             </button>
                           )}
 
-                          {/* Completed and cancelled tickets remain available for review. */}
+                          {/* Phiếu đã hoàn tất hoặc đã hủy vẫn được mở để xem lại. */}
                           {['COMPLETED', 'CANCELLED'].includes(request.status) && (
                             <button
                               className="wms-btn wms-btn-sm wms-btn-secondary"
                               onClick={() => {
                                 if (request.legacyCompleted) {
-                                  // For legacy tickets, open the legacy form
+                                  // Phiếu cũ: mở form phiếu cũ
                                   setTarget({ kind: 'legacy', id: request._id });
                                 } else if (linkedReceipts.length === 1) {
-                                  // For single receipt, open it directly
+                                  // Chỉ có một phiếu nhập: mở trực tiếp
                                   setTarget({ kind: 'receipt', id: linkedReceipts[0]._id });
                                 } else if (linkedReceipts.length > 1) {
-                                  // For multiple receipts, toggle expansion
+                                  // Nhiều phiếu nhập: mở / thu gọn danh sách
                                   setExpandedRequest(isExpanded ? null : request._id);
                                 }
                               }}
@@ -424,7 +430,7 @@ export default function SupplierInboundPage() {
                             </button>
                           )}
 
-                          {/* Show receipt count badge for multiple receipts */}
+                          {/* Hiển thị số lượng phiếu nhập khi có nhiều phiếu */}
                           {linkedReceipts.length > 1 && !isExpanded && (
                             <span style={{
                               fontSize: '11px',
@@ -439,7 +445,7 @@ export default function SupplierInboundPage() {
                           )}
                         </div>
 
-                        {/* Expanded receipts list */}
+                        {/* Danh sách phiếu nhập được mở rộng */}
                         {isExpanded && linkedReceipts.length > 0 && (
                           <div style={{
                             marginTop: '10px',
@@ -502,7 +508,7 @@ export default function SupplierInboundPage() {
           )}
         </div>
 
-        {/* RECEIPTS TABLE */}
+        {/* BẢNG PHIẾU NHẬP (UC-062, UC-063) */}
         <div className="wms-card wms-table-card">
           <div className="wms-card-header">
             <h2 className="wms-card-title">Phiếu Nhập Nguyên Phụ Liệu</h2>
@@ -539,7 +545,7 @@ export default function SupplierInboundPage() {
                             {line.rawMaterialId?.materialName || 'Vật tư không còn'}
                           </strong>
                           <span style={{ color: '#574F46', marginLeft: '6px' }}>
-                            {amount(line.acceptedQty)} {formatMaterialUnit(line.rawMaterialId?.unit)}
+                            {amount(line.acceptedQty)} {materialUnitLabel(line.rawMaterialId?.unit)}
                           </span>
                         </div>
                       ))}
@@ -573,12 +579,12 @@ export default function SupplierInboundPage() {
           )}
         </div>
 
-        {/* REMNANT RETURN REQUESTS */}
+        {/* YÊU CẦU TRẢ VẢI THỪA (UC-051) */}
         <RemnantReturnReview locations={options.locations} />
 
       </div>
 
-      {/* MODALS */}
+      {/* CÁC HỘP THOẠI */}
       {target?.kind === 'legacy' && (
         <LegacyMaterialReceiptForm
           key={target.id}

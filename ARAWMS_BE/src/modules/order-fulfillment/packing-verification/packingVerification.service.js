@@ -2,7 +2,7 @@
  * File: packingVerification.service.js
  * Author: Duy Anh
  * Date: 2026-10-21
- * Description: Manages station leases and packing scan rules.
+ * Mô tả: UC-092 - Quản lý quyền giữ phiên của trạm đóng gói và các quy tắc quét khi đóng gói.
  */
 import mongoose from 'mongoose';
 import SalesOrder from '../../../models/SalesOrder.model.js';
@@ -13,13 +13,14 @@ import ProductUnit from '../../../models/ProductUnit.js';
 import PackingScanEvent from '../../../models/PackingScanEvent.js';
 import { findProductUnit } from '../../../common/services/productUnitService.js';
 import { ensurePackingIndexes } from './packingIndexes.js';
+import { hasCarrierWaybill } from '../../../common/services/orderAccessService.js';
 
 const LEASE_MS = 120_000;
 const packableStatuses = new Set(['CONFIRMED_RESERVED', 'PICKING']);
 
-/** Carries an API error code and HTTP status for packing rule failures. */
+/** Lỗi đóng gói kèm mã lỗi API và HTTP status. */
 export class PackingError extends Error {
-  /** Associates a packing error code with the HTTP status sent by controllers. */
+  /** Gắn mã lỗi đóng gói với HTTP status mà controller sẽ trả về. */
   constructor(code, status = 409) {
     super(code);
     this.code = code;
@@ -27,7 +28,7 @@ export class PackingError extends Error {
   }
 }
 
-/** Snapshots order lines so scan validation stays stable throughout a session. */
+/** Chụp lại các dòng đơn để việc kiểm tra quét ổn định trong suốt phiên. */
 const snapshotItems = (order) => order.items.map((item, index) => ({
   lineKey: `${index}`,
   skuId: item.skuId,
@@ -41,7 +42,7 @@ const snapshotItems = (order) => order.items.map((item, index) => ({
   quantity: item.quantity ?? item.orderedQty,
 }));
 
-/** Returns the session progress and video state exposed to the client. */
+/** Trả về tiến độ phiên và trạng thái video cho client. */
 export const toPackingSessionView = (session) => ({
   id: String(session._id),
   orderId: session.orderKey,
@@ -64,9 +65,9 @@ export const toPackingSessionView = (session) => ({
   } : null,
 });
 
-/** Accepts only an available physical unit of a SKU on this order.
- * Its batch and location must match a FIFO pick reserved for that order line;
- * duplicate scans and scans beyond either the line or batch quantity are rejected.
+/** Chỉ chấp nhận một sản phẩm thật còn khả dụng thuộc SKU của đơn này.
+ * Lô và vị trí phải khớp lượt lấy FIFO đã giữ cho dòng đơn đó;
+ * quét trùng hoặc quét vượt số lượng của dòng hay của lô đều bị từ chối.
  */
 export const evaluatePackingBarcodeScan = (packing, unit, barcode) => {
   if (!unit) return { reason: 'BARCODE_NOT_FOUND' };
@@ -74,11 +75,11 @@ export const evaluatePackingBarcodeScan = (packing, unit, barcode) => {
     return { reason: 'UNIT_UNAVAILABLE' };
   }
   if (packing.scannedUnits.some((scan) => scan.barcode === barcode)) return { reason: 'BARCODE_ALREADY_SCANNED' };
-  // A different color or size has a different SKU, even when it belongs to the same product.
+  // Khác màu hoặc khác size là khác SKU, kể cả khi cùng sản phẩm.
   const orderLines = packing.items.filter((item) => String(item.skuId) === String(unit.skuId));
   if (!orderLines.length) return { reason: 'ITEM_NOT_IN_ORDER' };
-  // Any shelved unit of the ordered SKU is accepted, whichever batch/shelf it comes from; stock is
-  // deducted from the scanned unit's own batch and shelf when packing completes (consumePackedStock).
+  // Mọi sản phẩm trên kệ thuộc SKU đã đặt đều được chấp nhận, bất kể từ lô/kệ nào; tồn sẽ
+  // được trừ khỏi đúng lô và kệ của sản phẩm đã quét khi đóng gói xong (consumePackedStock).
   if (!unit.batchId) return { reason: 'UNIT_NOT_RESERVED' };
   const line = orderLines.find((item) =>
     packing.scannedUnits.filter((scan) => scan.lineKey === item.lineKey).length < item.quantity);
@@ -86,14 +87,14 @@ export const evaluatePackingBarcodeScan = (packing, unit, barcode) => {
   return { lineKey: line.lineKey, batchId: unit.batchId };
 };
 
-/** A unit outside the order's own FIFO picks may only use stock nobody else has reserved. */
+/** Sản phẩm ngoài các lượt lấy FIFO của đơn chỉ được dùng phần tồn chưa ai giữ. */
 export const checkScannedUnitStock = async (packing, unit, lineKey, dbSession) => {
   const item = packing.items.find((entry) => entry.lineKey === lineKey);
   const ownPick = (item?.pickAllocations || []).filter((pick) => String(pick.batchId) === String(unit.batchId) &&
     String(pick.locationId) === String(unit.warehouseId)).reduce((sum, pick) => sum + pick.allocatedQty, 0);
   const alreadyFromBatch = packing.scannedUnits.filter((scan) => String(scan.batchId) === String(unit.batchId)).length;
   const extraNeeded = alreadyFromBatch + 1 - ownPick;
-  // Units from the order's own reserved batch were validated when the session opened.
+  // Sản phẩm từ lô đã giữ cho đơn này đã được kiểm tra lúc mở phiên.
   if (extraNeeded <= 0) return null;
   const location = await WarehouseLocation.findOne({ _id: unit.warehouseId, warehouseType: 'FINISHED_GOODS',
     status: { $in: ['ACTIVE', 'FULL'] }, isFrozenForStocktake: false, isSystemUnplaced: { $ne: true },
@@ -105,14 +106,16 @@ export const checkScannedUnitStock = async (packing, unit, lineKey, dbSession) =
   return (batch.currentOnHandQty || 0) - (batch.reservedPickQty || 0) >= extraNeeded ? null : 'UNIT_RESERVED_OTHER_ORDER';
 };
 
-/** Opens or resumes a packing session for a reserved real order.
- * Verifies FIFO picks still point to usable batches and locations, then enforces
- * one active station lease per order and one order per station.
+/** UC-092 - Mở hoặc tiếp tục phiên đóng gói cho một đơn thật đã giữ hàng.
+ * Kiểm tra các lượt lấy FIFO vẫn trỏ tới lô và vị trí dùng được, rồi bảo đảm
+ * mỗi đơn chỉ một trạm đang giữ và mỗi trạm chỉ một đơn.
  */
 export const openPackingSession = async (order, operatorId, stationId) => {
   await ensurePackingIndexes();
   if (!/^[a-zA-Z0-9_-]{8,80}$/.test(stationId || '')) throw new PackingError('INVALID_STATION', 400);
   if (!packableStatuses.has(order.status) || !order.items?.length) throw new PackingError('ORDER_NOT_PACKABLE');
+  // UC-092, UC-093 - Đơn giao hàng chưa có mã vận đơn GHN thì không được đóng hàng
+  if (!hasCarrierWaybill(order)) throw new PackingError('ORDER_MISSING_WAYBILL');
   if (!order.items.every((item) => item.fifoPickList?.length > 0 &&
       item.fifoPickList.every((pick) => pick.batchId && pick.locationId && pick.allocatedQty > 0) &&
       item.fifoPickList.reduce((sum, pick) => sum + pick.allocatedQty, 0) === (item.orderedQty ?? item.quantity))) {
@@ -166,8 +169,8 @@ export const openPackingSession = async (order, operatorId, stationId) => {
   }
   if (!packing.video?.publicId && (!packing.orderVersion || !order.updatedAt ||
       packing.orderVersion.getTime() !== order.updatedAt.getTime())) {
-    // Nothing scanned yet: re-snapshot the current order instead of leaving the session stuck.
-    // Once units are scanned a changed order still needs reconciliation, so it stays blocked.
+    // Chưa quét gì: chụp lại đơn hiện tại thay vì để phiên bị kẹt.
+    // Khi đã quét sản phẩm mà đơn thay đổi thì vẫn cần đối chiếu lại, nên phiên vẫn bị chặn.
     if (packing.scannedUnits?.length || packing.state !== 'SCANNING') throw new PackingError('ORDER_CHANGED');
     const refreshed = await PackingSession.findOneAndUpdate(
       { _id: packing._id, version: packing.version, 'scannedUnits.0': { $exists: false } },
@@ -196,7 +199,7 @@ export const openPackingSession = async (order, operatorId, stationId) => {
   return toPackingSessionView(packing);
 };
 
-/** Extends an active station lease when its version still matches. */
+/** Gia hạn quyền giữ phiên của trạm khi version vẫn khớp. */
 export const renewPackingSessionLease = async (sessionId, stationId, leaseVersion) => {
   const packing = await PackingSession.findOneAndUpdate(
     { _id: sessionId, stationId, leaseVersion, leaseUntil: { $gt: new Date() } },
@@ -207,7 +210,7 @@ export const renewPackingSessionLease = async (sessionId, stationId, leaseVersio
   return toPackingSessionView(packing);
 };
 
-/** Releases a station lease while preserving the session for later resumption. */
+/** Nhả quyền giữ phiên của trạm nhưng giữ lại phiên để tiếp tục sau. */
 export const releasePackingSession = async (sessionId, stationId, leaseVersion) => {
   const packing = await PackingSession.findOneAndUpdate(
     { _id: sessionId, stationId, leaseVersion, leaseUntil: { $gt: new Date() } },
@@ -218,7 +221,7 @@ export const releasePackingSession = async (sessionId, stationId, leaseVersion) 
   return toPackingSessionView(packing);
 };
 
-/** Discards an attempt without video and clears barcode assignments atomically. */
+/** Hủy lượt đóng gói chưa có video và xóa các barcode đã gán trong một lần (nguyên tử). */
 export const discardPackingAttempt = async (sessionId, stationId, leaseVersion) => {
   if (!mongoose.isValidObjectId(sessionId)) throw new PackingError('INVALID_SESSION', 400);
   const dbSession = await mongoose.startSession();
@@ -248,9 +251,9 @@ export const discardPackingAttempt = async (sessionId, stationId, leaseVersion) 
   }
 };
 
-/** Removes a previously accepted scan while the station lease is current.
- * Deletes the unit assignment, marks the accepted scan event reversed, and
- * reopens scanning in the same MongoDB transaction.
+/** Gỡ một lượt quét đã được chấp nhận khi trạm vẫn đang giữ phiên.
+ * Xóa việc gán sản phẩm, đánh dấu sự kiện quét là đã đảo ngược và
+ * mở lại việc quét trong cùng một transaction MongoDB.
  */
 export const removeScannedBarcodeFromPacking = async ({ sessionId, stationId, leaseVersion, barcode }) => {
   if (!mongoose.isValidObjectId(sessionId)) throw new PackingError('INVALID_SESSION', 400);
@@ -294,10 +297,10 @@ export const removeScannedBarcodeFromPacking = async ({ sessionId, stationId, le
   }
 };
 
-/** Validates a physical barcode against the order's SKU, reserved FIFO batch,
- * location, and remaining line and batch quantities.
- * One client event ID is recorded once; accepted scans claim the unit and advance
- * the session to recording only after every order line reaches its quantity.
+/** UC-092 - Kiểm tra barcode thật với SKU của đơn, lô FIFO đã giữ,
+ * vị trí, và số lượng còn lại của dòng và của lô.
+ * Mỗi mã sự kiện của client chỉ được ghi một lần; lượt quét hợp lệ sẽ nhận sản phẩm và chuyển
+ * phiên sang bước quay video chỉ khi mọi dòng đơn đã đủ số lượng.
  */
 export const scanProductBarcodeForPacking = async ({ sessionId, stationId, leaseVersion, clientEventId, barcode }) => {
   await ensurePackingIndexes();
@@ -375,13 +378,13 @@ export const scanProductBarcodeForPacking = async ({ sessionId, stationId, lease
   }
 };
 
-/** Registers a product unit barcode with validation and transaction safety.
- * Reserves one label slot and creates the unit atomically to prevent duplicate inventory labels.
+/** Đăng ký barcode sản phẩm có kiểm tra dữ liệu và an toàn transaction.
+ * Giữ một chỗ tem và tạo sản phẩm trong một lần để tránh trùng tem tồn kho.
  */
 export const registerProductUnitBarcode = async ({ barcode, skuId, warehouseId, batchId }) => {
   await ensurePackingIndexes();
   
-  // Validate input format
+  // Kiểm tra định dạng dữ liệu vào
   if (typeof barcode !== 'string' || !/^[A-Za-z0-9_-]{3,128}$/.test(barcode)) {
     throw new PackingError('INVALID_BARCODE', 400);
   }
@@ -391,14 +394,14 @@ export const registerProductUnitBarcode = async ({ barcode, skuId, warehouseId, 
     throw new PackingError('INVALID_UNIT', 400);
   }
 
-  // Import models dynamically
+  // Nạp model động
   const Sku = (await import('../../../models/Sku.model.js')).default;
   const WarehouseLocation = (await import('../../../models/WarehouseLocation.model.js')).default;
   const ProductUnit = (await import('../../../models/ProductUnit.js')).default;
 
-  // Verify entities exist and are valid.
-  // The SKU may be stopped from sale: labels only cover units already on hand in the batch
-  // (e.g. restocked returns), and receiving new stock into an inactive SKU is blocked elsewhere.
+  // Kiểm tra các đối tượng tồn tại và hợp lệ.
+  // SKU có thể đã ngừng bán: tem chỉ dành cho sản phẩm đã có sẵn trong lô
+  // (ví dụ hàng hoàn nhập lại), còn nhập hàng mới vào SKU ngừng bán bị chặn ở chỗ khác.
   const [sku, warehouse, batch] = await Promise.all([
     Sku.findOne({
       _id: skuId,
@@ -422,13 +425,13 @@ export const registerProductUnitBarcode = async ({ barcode, skuId, warehouseId, 
     throw new PackingError('INVALID_UNIT', 400);
   }
 
-  // Create unit with transaction for atomicity
+  // Tạo sản phẩm trong transaction để bảo đảm tính nguyên tử
   const dbSession = await mongoose.startSession();
   let unit;
   
   try {
     await dbSession.withTransaction(async () => {
-      // Reserve one label slot
+      // Giữ một chỗ tem
       const labeled = await FinishedGoodsBatch.findOneAndUpdate({
         _id: batchId,
         $expr: { $lt: [{ $ifNull: ['$labeledQty', 0] }, '$currentOnHandQty'] },
@@ -442,7 +445,7 @@ export const registerProductUnitBarcode = async ({ barcode, skuId, warehouseId, 
         throw new PackingError('BATCH_LABEL_LIMIT');
       }
 
-      // Create product unit
+      // Tạo sản phẩm (ProductUnit)
       [unit] = await ProductUnit.create([{
         barcode,
         barcodeFormat: 'CODE_128',

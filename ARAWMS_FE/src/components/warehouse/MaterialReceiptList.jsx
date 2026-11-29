@@ -1,24 +1,26 @@
 /*
  * File: MaterialReceiptList.jsx
- * Description: Presents persisted supplier receipts using the inbound screen's reference layout.
+ * Mô tả: UC-063 - Hiển thị danh sách phiếu nhập nguyên phụ liệu đã lưu theo bố cục tham chiếu của màn hình nhập kho.
  */
 import { Link } from 'react-router-dom';
 import { CirclePlus, RefreshCw } from 'lucide-react';
 
-// Show the viewer's calendar date; receipts are stored at Vietnam midnight, which is the previous UTC day.
+// Hiển thị ngày theo lịch của người xem; phiếu được lưu lúc nửa đêm giờ Việt Nam, tức là ngày hôm trước theo UTC.
 const dateLabel = (value) => value && !Number.isNaN(new Date(value).getTime())
   ? new Date(value).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
+// Định dạng số tiền theo VNĐ
 const priceLabel = (value) => Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + ' ₫';
 const statuses = { DRAFT: 'Nháp', WAITING_QC: 'Chờ kiểm tra', READY_TO_CONFIRM: 'Sẵn sàng xác nhận',
   COMPLETED: 'Đã xác nhận', CANCELLED: 'Đã hủy' };
 
-/** Values come from saved receipt-line prices; older receipts without a snapshot show no invented total. */
+/** Giá trị lấy từ đơn giá đã lưu trên dòng phiếu; phiếu cũ không có ảnh chụp giá thì không tự bịa ra tổng tiền. */
 const receiptValue = (item) => {
   const lines = item.receiptLines || [];
   if (!lines.length || lines.some((line) => line.unitCost == null)) return '—';
   return priceLabel(lines.reduce((sum, line) => sum + Number(line.acceptedQty || 0) * Number(line.unitCost), 0));
 };
 
+/** UC-063 - Bảng danh sách phiếu nhập kèm bộ lọc, phân trang và các nút thao tác. */
 export default function MaterialReceiptList({ receipts, options, filters, onFilter, onReset, onRefresh,
   onCreate, onOpen, page, onPage, busy, error, notice }) {
   const pageCount = Math.max(1, Math.ceil(receipts.length / 10));

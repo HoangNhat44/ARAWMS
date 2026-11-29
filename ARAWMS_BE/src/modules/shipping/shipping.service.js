@@ -1,3 +1,8 @@
+/*
+ * File: shipping.service.js
+ * Mô tả: Nghiệp vụ vận chuyển GHN: tạo vận đơn, in tem vận đơn (UC-093), xem vận đơn (UC-094),
+ * bàn giao kiện cho nhà vận chuyển (UC-095), xuất biên bản bàn giao (UC-096) và nhận webhook trạng thái từ GHN.
+ */
 import mongoose from 'mongoose';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import CarrierShipment from '../../models/CarrierShipment.model.js';
@@ -12,6 +17,7 @@ export class ShippingError extends Error {
   constructor(code, status = 400) { super(code); this.code = code; this.status = status; }
 }
 
+// Chuyển bản ghi vận đơn thành dữ liệu hiển thị
 const shipmentView = (row) => ({
   id: row._id, orderId: row.orderId, orderCode: row.orderCode, clientOrderCode: row.clientOrderCode,
   createStatus: row.createStatus, shipmentStatus: row.shipmentStatus, providerStatus: row.providerStatus,
@@ -20,11 +26,13 @@ const shipmentView = (row) => ({
   lastError: row.lastError, createdAt: row.createdAt,
 });
 
+// Lấy video đóng gói đã hoàn tất của phiên (để kiểm tra đơn đủ điều kiện giao)
 const completedVideoFor = async (session) => {
   if (!session?.video?.recordingId) return null;
   return session.video.status === 'COMPLETED' ? session.video : null;
 };
 
+// UC-094 - Danh sách đơn đã đóng gói cần tạo / đã tạo vận đơn
 export async function listShippingOrders() {
   const orders = await SalesOrder.find({ status: 'PACKED' })
     .select('orderCode status shippingRecipient financialSummary items warehouseFulfillment updatedAt')
@@ -49,6 +57,7 @@ export async function listShippingOrders() {
   return rows.filter(Boolean);
 }
 
+// Đọc cấu hình GHN (URL, token, shop id) từ biến môi trường
 const ghnConfig = () => {
   const token = process.env.GHN_TOKEN;
   const shopId = process.env.GHN_SHOP_ID;
@@ -57,6 +66,7 @@ const ghnConfig = () => {
   return { token, shopId, baseUrl: baseUrl.replace(/\/$/, '') };
 };
 
+// Gọi API POST của GHN có giới hạn thời gian chờ
 async function ghnRequest(path, body, timeoutMs = 15000) {
   const config = ghnConfig();
   const apiBase = config.baseUrl.endsWith('/shiip/public-api')
@@ -78,6 +88,7 @@ async function ghnRequest(path, body, timeoutMs = 15000) {
   } finally { clearTimeout(timer); }
 }
 
+// Gọi API GET của GHN có giới hạn thời gian chờ
 async function ghnGet(path, params, timeoutMs = 15000) {
   const config = ghnConfig();
   const apiBase = config.baseUrl.endsWith('/shiip/public-api') ? config.baseUrl : `${config.baseUrl}/shiip/public-api`;
@@ -97,6 +108,7 @@ async function ghnGet(path, params, timeoutMs = 15000) {
   } finally { clearTimeout(timer); }
 }
 
+// Chuẩn hóa dữ liệu tạo vận đơn GHN từ form và đơn hàng
 const normalizeCreatePayload = (input, order, clientOrderCode) => {
   const { address, wardName, provinceName, weight, length, width, height, serviceTypeId,
     paymentTypeId, codAmount, declaredValue, requiredNote, note = '' } = input || {};
@@ -126,6 +138,7 @@ const normalizeCreatePayload = (input, order, clientOrderCode) => {
   };
 };
 
+// Tạo vận đơn GHN cho đơn hàng (chống tạo trùng khi kết quả từ GHN chưa chắc chắn)
 export async function createCarrierShipment(orderId, input, userId) {
   if (!mongoose.isValidObjectId(orderId)) throw new ShippingError('ORDER_NOT_FOUND', 404);
   const order = await SalesOrder.findById(orderId);
@@ -155,7 +168,7 @@ export async function createCarrierShipment(orderId, input, userId) {
       }), createdBy: userId });
   }
   const wasUncertain = shipment.createStatus === 'UNKNOWN' || shipment.createStatus === 'CREATING';
-  // Keep the original body with the same client code when the provider result was uncertain.
+  // Giữ nguyên body gốc với cùng mã client khi kết quả từ nhà vận chuyển chưa chắc chắn.
   const payload = wasUncertain && shipment.requestSnapshot
     ? shipment.requestSnapshot : normalizeCreatePayload(input, order, shipment.clientOrderCode);
   if (!shipment.requestSnapshot || !wasUncertain) shipment.requestSnapshot = payload;
@@ -170,7 +183,7 @@ export async function createCarrierShipment(orderId, input, userId) {
   try {
     let result;
     if (wasUncertain) {
-      // A prior CREATING/UNKNOWN attempt may have succeeded at GHN before its response was lost.
+      // Lần tạo trước ở trạng thái CREATING/UNKNOWN có thể đã thành công ở GHN nhưng mất response.
       try { result = await ghnGet('/shiip/public-api/v2/shipping-order/detail-by-client-code', { client_order_code: shipment.clientOrderCode }); }
       catch (error) { if (error.ghnResult?.code !== 400 && error.ghnResult?.code !== 404) throw error; }
     }
@@ -192,22 +205,26 @@ export async function createCarrierShipment(orderId, input, userId) {
   }
 }
 
+// UC-094 - Danh sách vận đơn GHN đã tạo
 export async function listShipments() {
   const rows = await CarrierShipment.find().sort({ createdAt: -1 }).limit(500).lean();
   return rows.map(shipmentView);
 }
 
+// Chuyển bản ghi phiên bàn giao thành dữ liệu hiển thị
 const handoverView = (row) => ({
   id: row._id, reportCode: row.reportCode, carrier: row.carrier, warehouseType: row.warehouseType,
   senderName: row.senderName, receiverName: row.receiverName, note: row.note, status: row.status,
   parcels: row.parcels, confirmedAt: row.confirmedAt, createdAt: row.createdAt,
 });
 
+// UC-096 - Danh sách phiên bàn giao (phiên lập biên bản bàn giao kiện)
 export async function listHandovers() {
   const rows = await CarrierHandover.find().sort({ createdAt: -1 }).limit(200).lean();
   return rows.map(handoverView);
 }
 
+// UC-096 - Tạo phiên bàn giao nháp (phiên lập biên bản bàn giao kiện)
 export async function createHandoverDraft(input) {
   const { senderName, receiverName, note } = input || {};
   if (!senderName?.trim() || !receiverName?.trim()) throw new ShippingError('HANDOVER_PEOPLE_REQUIRED');
@@ -215,6 +232,7 @@ export async function createHandoverDraft(input) {
   return handoverView(draft);
 }
 
+// UC-096 - Quét mã vận đơn / mã đơn để thêm kiện vào phiên bàn giao (phiên lập biên bản bàn giao kiện)
 export async function scanParcelIntoHandover(handoverId, rawCode, scannedByName = '') {
   const code = String(rawCode || '').trim();
   if (!code) throw new ShippingError('PARCEL_CODE_REQUIRED');
@@ -252,6 +270,7 @@ export async function scanParcelIntoHandover(handoverId, rawCode, scannedByName 
   return { duplicate: false, handover: handoverView(draft) };
 }
 
+// UC-096 - Gỡ một kiện khỏi phiên bàn giao (phiên lập biên bản bàn giao kiện)
 export async function removeParcelFromHandover(handoverId, waybillCode) {
   const draft = await CarrierHandover.findOne({ _id: handoverId, status: 'DRAFT' });
   if (!draft) throw new ShippingError('HANDOVER_NOT_DRAFT', 409);
@@ -266,6 +285,7 @@ export async function removeParcelFromHandover(handoverId, waybillCode) {
   return handoverView(draft);
 }
 
+// UC-096 - Xác nhận bàn giao: chuyển các đơn trong phiên sang đã bàn giao cho nhà vận chuyển (phiên lập biên bản bàn giao kiện)
 export async function confirmCarrierHandover(handoverId, confirmed) {
   if (confirmed !== true) throw new ShippingError('HANDOVER_CONFIRMATION_REQUIRED');
   const session = await mongoose.startSession();
@@ -295,6 +315,7 @@ export async function confirmCarrierHandover(handoverId, confirmed) {
   } finally { await session.endSession(); }
 }
 
+// Lấy danh sách tỉnh / thành của GHN
 export async function getGhnProvinces() {
   const config = ghnConfig();
   const response = await fetch(`${config.baseUrl.endsWith('/shiip/public-api') ? config.baseUrl : `${config.baseUrl}/shiip/public-api`}/v3/master-data/province/all?offset=0&limit=200`, {
@@ -305,6 +326,7 @@ export async function getGhnProvinces() {
   return (result.data || []).filter((item) => item.status === 1).map(({ _id, name }) => ({ id: _id, name }));
 }
 
+// Lấy danh sách phường / xã của GHN theo tỉnh
 export async function getGhnWards(provinceId) {
   if (!/^\d+$/.test(String(provinceId || ''))) throw new ShippingError('INVALID_PROVINCE', 400);
   const config = ghnConfig();
@@ -313,10 +335,12 @@ export async function getGhnWards(provinceId) {
     headers: { Token: config.token, ShopId: config.shopId },
   });
   const result = await response.json().catch(() => null);
-  if (!response.ok || result?.code !== 200) throw new ShippingError('GHN_MASTER_DATA_FAILED', 502);
-  return (result.data || []).filter((item) => item.status === 1).map(({ _id, name }) => ({ id: _id, name }));
+  // GHN trả code 200 nhưng data: null khi mã tỉnh không tồn tại; tỉnh hợp lệ không có phường thì data: [].
+  if (!response.ok || result?.code !== 200 || !Array.isArray(result.data)) throw new ShippingError('GHN_MASTER_DATA_FAILED', 502);
+  return result.data.filter((item) => item.status === 1).map(({ _id, name }) => ({ id: _id, name }));
 }
 
+// UC-093 - Lấy token in tem vận đơn GHN
 export async function getPrintToken(id) {
   const shipment = await CarrierShipment.findById(id);
   if (!shipment?.waybillCode || shipment.createStatus !== 'CREATED') throw new ShippingError('SHIPMENT_NOT_CREATED', 409);
@@ -324,6 +348,7 @@ export async function getPrintToken(id) {
   return { token: data?.token, url: `${new URL(ghnConfig().baseUrl).origin}/a5/public-api/printA5` };
 }
 
+// Chuyển trạng thái GHN sang trạng thái hiển thị tiếng Việt
 const displayStatus = (providerStatus) => ({
   ready_to_pick: 'WAITING_FOR_PICKUP', picking: 'PICKUP_IN_PROGRESS', picked: 'IN_TRANSIT',
   storing: 'IN_TRANSIT', transporting: 'IN_TRANSIT', sorting: 'IN_TRANSIT', delivering: 'OUT_FOR_DELIVERY',
@@ -331,6 +356,7 @@ const displayStatus = (providerStatus) => ({
   returned: 'RETURNED_TO_SENDER', cancel: 'CANCELLED', exception: 'EXCEPTION',
 }[String(providerStatus || '').toLowerCase()] || 'CARRIER_UPDATE');
 
+// Nhận webhook trạng thái vận đơn từ GHN (kiểm tra secret trước khi cập nhật)
 export async function acceptGhnWebhook(payload, secretHeader) {
   const expected = process.env.GHN_WEBHOOK_SECRET;
   if (!expected || !secretHeader) throw new ShippingError('GHN_WEBHOOK_NOT_CONFIGURED', 503);
@@ -365,6 +391,12 @@ export async function acceptGhnWebhook(payload, secretHeader) {
 }
 
 /* ---------- Bàn giao đơn cho đơn vị vận chuyển bằng QR đơn hàng ---------- */
+/**
+ * Chuyển đơn hàng thành dữ liệu hiển thị ở màn hình bàn giao.
+ * UC-096 - [IN BIÊN BẢN BÀN GIAO ĐVVC] Biên bản giao nhận dùng các trường: orderCode (cột Mã đơn hàng),
+ * recipient.name / phone / address (cột Người nhận), codAmount (cột Tiền thu hộ và Tổng tiền hàng),
+ * handedOverAt (lọc đơn theo ngày bàn giao).
+ */
 const handoverOrderView = (order) => ({
   id: order._id, orderCode: order.orderCode, status: order.status,
   recipient: order.shippingRecipient || {},
@@ -378,14 +410,17 @@ const handoverOrderView = (order) => ({
 });
 const handoverOrderFields = 'orderCode status shippingRecipient items financialSummary warehouseFulfillment';
 
-/** Đơn đã đóng hàng thành công (PACKED) và chưa bàn giao. */
+/** UC-095 - Đơn đã đóng hàng thành công (PACKED) và chưa bàn giao. */
 export async function listReadyForHandover() {
   const orders = await SalesOrder.find({ status: 'PACKED', isDeleted: { $ne: true } })
     .select(handoverOrderFields).sort({ 'warehouseFulfillment.packedAt': -1 }).lean();
   return orders.map(handoverOrderView);
 }
 
-/** Đơn đã bàn giao cho bên vận chuyển, mới nhất trước. */
+/**
+ * UC-095 - Đơn đã bàn giao cho bên vận chuyển (trạng thái HANDED_OVER_CARRIER), mới nhất trước, tối đa 500 đơn.
+ * UC-096 - [IN BIÊN BẢN BÀN GIAO ĐVVC] Đây là danh sách đơn mà FE cho chọn để in biên bản giao nhận.
+ */
 export async function listHandedOverOrders() {
   const orders = await SalesOrder.find({ status: 'HANDED_OVER_CARRIER', isDeleted: { $ne: true } })
     .select(handoverOrderFields).sort({ 'warehouseFulfillment.handedOverAt': -1 }).limit(500).lean();
@@ -402,7 +437,7 @@ async function findOrderByScan(value) {
   return SalesOrder.findOne({ orderCode: value.toUpperCase(), isDeleted: { $ne: true } });
 }
 
-/** Quét QR đơn → chuyển PACKED sang HANDED_OVER_CARRIER và ghi thời gian bàn giao. */
+/** UC-095 - Quét QR đơn → chuyển PACKED sang HANDED_OVER_CARRIER và ghi thời gian bàn giao. */
 export async function scanOrderHandover(rawCode, user) {
   const value = String(rawCode || '').trim();
   if (!value) throw new ShippingError('ORDER_CODE_REQUIRED');

@@ -2,14 +2,14 @@
  * File: WarehouseRackContents.jsx
  * Author: Duy Anh
  * Date: 2026-10-28
- * Description: Shows current stock and reserved putaway space for one rack. Loads unit barcodes in pages only when a manager opens a bin.
+ * Mô tả: UC-022 - Hiển thị tồn hiện tại và chỗ đã giữ chờ xếp của một kệ. Chỉ tải barcode theo trang khi quản lý mở một ô.
  */
 import { useEffect, useRef, useState } from 'react';
 import { warehousePutawayService as api } from '../../services/warehousePutawayService';
-import { MATERIAL_UNIT_OPTIONS } from '../../utils/materialUnits';
+import { materialUnitLabel } from '../../utils/materialUnits';
 import { code128Svg } from '../../utils/barcodePrint';
 
-/** Shows the scannable Code 128 image next to the typed code; invalid codes fall back to text only. */
+/** Hiển thị ảnh Code 128 quét được bên cạnh mã chữ; mã không hợp lệ thì chỉ hiển thị chữ. */
 function UnitBarcode({ value }) {
   let src = '';
   try { src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(code128Svg(String(value || '').toUpperCase()))}`; }
@@ -20,11 +20,11 @@ function UnitBarcode({ value }) {
   </div>;
 }
 
-const unitShort = new Map(MATERIAL_UNIT_OPTIONS.map((option) => [option.value, option.shortLabel]));
+// Định dạng số lượng kèm đơn vị
 const qty = (value, unit) => `${Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 })} ${
-  unitShort.get(String(unit || '').toUpperCase()) || String(unit || '').toLowerCase()}`.trim();
+  materialUnitLabel(unit)}`.trim();
 
-/** Raw-material bins hold rolls and lots in their own units instead of counted finished-goods pieces. */
+/** Ô kho nguyên phụ liệu chứa cuộn và lô theo đơn vị riêng thay vì đếm theo chiếc như thành phẩm. */
 function MaterialBin({ bin, busy, onOpen }) {
   return <div className="layout-contents-bin"><div className="layout-bin-heading"><div>
     <strong>Tầng {bin.floorNo} · Ô {String(bin.binNo).padStart(2, '0')}</strong><small>{bin.locationCode}</small></div>
@@ -40,7 +40,7 @@ function MaterialBin({ bin, busy, onOpen }) {
     <button type="button" disabled={busy} onClick={() => onOpen(bin.binId)}>Xem barcode cuộn / lô</button></div>;
 }
 
-/** Uses current unit locations for actual stock and confirmed allocation lines for pending work. */
+/** Dùng vị trí hiện tại của sản phẩm cho tồn thực tế và các dòng phân bổ đã xác nhận cho phần việc chờ xếp. */
 export default function WarehouseRackContents({ rackId, notify, requestConfirm }) {
   const refreshPending = useRef(false);
   const refreshQueued = useRef(false);
@@ -52,7 +52,7 @@ export default function WarehouseRackContents({ rackId, notify, requestConfirm }
   const [selectedBinId, setSelectedBinId] = useState('');
   const [busy, setBusy] = useState(false);
 
-  /** Refreshes data when the rack opens or the manager requests an update. */
+  /** Tải lại dữ liệu khi mở kệ hoặc khi quản lý bấm cập nhật. */
   const refresh = async () => {
     if (refreshPending.current) { refreshQueued.current = true; return; }
     refreshPending.current = true;
@@ -70,8 +70,9 @@ export default function WarehouseRackContents({ rackId, notify, requestConfirm }
   };
   useEffect(() => { refresh(); }, [rackId]);
   useEffect(() => {
+    // Tải lại khi có sự kiện thay đổi tồn kho thành phẩm
     const update = (event) => { if (event.detail?.warehouseType === 'FINISHED_GOODS') refresh(); };
-    // Material receipts and outbound picks change what sits on raw-material shelves.
+    // Phiếu nhập nguyên phụ liệu và lượt lấy hàng xuất kho làm thay đổi hàng trên kệ nguyên phụ liệu.
     const materialEvents = ['arawms-material-request-realtime', 'arawms-material-outbound-realtime'];
     window.addEventListener('arawms-putaway-realtime', update);
     materialEvents.forEach((name) => window.addEventListener(name, refresh));
@@ -81,7 +82,7 @@ export default function WarehouseRackContents({ rackId, notify, requestConfirm }
     };
   }, [rackId]);
 
-  /** Retrieves one page of barcodes, employee names, and scan times for the selected bin. */
+  /** Lấy một trang barcode, tên nhân viên và thời điểm quét của ô được chọn. */
   const openBin = async (binId, page = 1) => {
     if (unitsPending.current) return;
     unitsPending.current = true;
@@ -91,6 +92,7 @@ export default function WarehouseRackContents({ rackId, notify, requestConfirm }
     finally { unitsPending.current = false; setBusy(false); }
   };
 
+  // UC-061 - Xử lý báo thiếu khi xếp: chấp nhận thiếu hoặc trả về cho nhân viên quét tiếp
   const resolve = async (issue, accept) => {
     setBusy(true);
     try {
@@ -100,6 +102,7 @@ export default function WarehouseRackContents({ rackId, notify, requestConfirm }
     } catch (err) { notify(err.response?.data?.message || err.message, 'error'); setBusy(false); }
   };
 
+  // UC-061 - Ghi nhận đã xem xét một sự cố khi xếp hàng
   const reviewIncident = async (incident) => {
     const note = window.prompt('Ghi kết quả xử lý sự cố:');
     if (!note?.trim()) return;

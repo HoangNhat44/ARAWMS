@@ -4,8 +4,8 @@ import { ArrowDownToLine, Box, Filter, Search } from 'lucide-react';
 import { formatNumber as number } from '../../utils/warehouseFormat';
 
 
-/** Shows server-confirmed SKU totals. "Chi tiết" opens the product detail page.
- * Receipt progress covers recent documents; it must not be used to infer SKU availability. */
+/** UC-030, UC-033, UC-083 - Hiển thị tổng tồn SKU do máy chủ xác nhận. Nút "Chi tiết" mở trang chi tiết sản phẩm.
+ * Tiến độ phiếu nhập chỉ gồm các phiếu gần đây; không được dùng để suy ra số lượng khả dụng của SKU. */
 export default function FinishedGoodsOverview({
   products,
   recentDocuments,
@@ -21,12 +21,14 @@ export default function FinishedGoodsOverview({
   const [availability, setAvailability] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [page, setPage] = useState(1);
+  // Danh sách danh mục sản phẩm (không trùng, đã sắp xếp) cho bộ lọc
   const categories = useMemo(() => [...new Set(products.map((product) => product.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi')), [products]);
+  // Trải phẳng sản phẩm thành từng dòng SKU và áp dụng bộ lọc tìm kiếm / danh mục
   const rows = useMemo(() => products.flatMap((product) => product.skus?.length
     ? product.skus.map((sku) => ({ product, sku })) : [{ product, sku: null }]), [products]);
   const filtered = rows.filter(({ product, sku }) => {
     const query = search.trim().toLocaleLowerCase('vi');
-    // TODO(xóa sampleCode): product.sampleCode only matters for legacy products before the migration.
+    // TODO(xóa sampleCode): product.sampleCode chỉ còn ý nghĩa với sản phẩm cũ trước khi migrate.
     const text = [product.productCode, product.productName, product.sampleCode, product.category, sku?.skuCode, sku?.color, sku?.size].join(' ').toLocaleLowerCase('vi');
     const available = sku ? Number(sku.pickableQty ?? 0) : 0;
     const matchesAvailability = !availability || (availability === 'available' ? available > 0 : available === 0);
@@ -43,8 +45,11 @@ export default function FinishedGoodsOverview({
     .reduce((sum, document) => sum + Number(document.pending || 0), 0);
   const recentInbound = recentDocuments.filter((document) => document.direction === 'IN');
 
+  // Mở trang chi tiết sản phẩm (kèm SKU nếu có)
   const openDetail = (product, sku) => navigate(`${detailBasePath}/${product.id}${sku ? `?sku=${sku.id}` : ''}`);
+  // Xuất danh sách tồn kho đang hiển thị ra file CSV
   const exportCsv = () => {
+    // Ghép các giá trị thành một dòng CSV (bọc nháy kép, thoát ký tự ")
     const cells = (values) => values.map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(',');
     const header = ['Mã sản phẩm', 'Tên sản phẩm', 'Mã SKU', 'Màu', 'Size', 'Danh mục', 'Tồn thực tế', 'Tạm giữ', 'Khả dụng'];
     const body = filtered.map(({ product, sku }) => [product.productCode, product.productName, sku?.skuCode, sku?.color, sku?.size, product.category, sku?.onHandQty || 0, sku?.reservedQty || 0, Number(sku?.pickableQty || 0)]);

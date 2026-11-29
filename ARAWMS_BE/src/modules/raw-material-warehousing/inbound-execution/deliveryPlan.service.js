@@ -1,6 +1,6 @@
 /*
  * File: deliveryPlan.service.js
- * Description: Schedules supplier delivery batches and computes receipt progress from accepted stock only.
+ * Mô tả: UC-044 - Lập lịch các đợt giao của nhà cung cấp và tính tiến độ nhận hàng chỉ từ số lượng đã nhập đạt.
  */
 import mongoose from 'mongoose';
 import { isFractionalMaterialUnit } from '../../../common/constants/materialUnits.js';
@@ -13,13 +13,16 @@ import WarehouseLocation from '../../../models/WarehouseLocation.model.js';
 import User from '../../../models/User.model.js';
 import { canAccessLocation } from '../../../common/services/warehouseAccess.js';
 
+// Các hàm tiện ích: chuyển id, làm tròn, ném lỗi nghiệp vụ
 const id = (value) => String(value || '');
 const round = (value) => Math.round((Number(value) + Number.EPSILON) * 1000) / 1000;
 const fail = (condition, message, code, status = 400) => {
   if (!condition) throw Object.assign(new Error(message), { code, status });
 };
+// Kiểm tra quyền quản lý và quyền truy cập vị trí kho
 const managers = (user) => user?.roles?.some((role) => ['OWNER', 'ADMIN', 'WAREHOUSE_MANAGER'].includes(role));
 const accessible = (location, user) => canAccessLocation(location, user);
+// Các hàm xử lý ngày (YYYY-MM-DD theo giờ VN) và kiểm tra số lượng theo đơn vị
 const day = (value) => value ? new Date(value).toISOString().slice(0, 10) : '';
 const dayNumber = (value) => Date.parse(`${day(value)}T00:00:00.000Z`) / 86400000;
 const today = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
@@ -31,10 +34,11 @@ const quantity = (value, unit) => {
   'Số lượng kế hoạch không hợp lệ theo đơn vị', 'INVALID_PLAN_QUANTITY');
   return round(amount);
 };
+// Đợt giao còn đang mở và còn mặt hàng chưa nhận đủ
 const active = (batch) => batch.status === 'OPEN' && batch.items.some((item) =>
   round(item.plannedQty - (item.acceptedQty || 0)) > 0.0001);
 
-/** Freezes each receipt's timing against the period in force when stock is confirmed. */
+/** Chốt thời điểm của mỗi phiếu nhập theo khung giờ giao đang áp dụng khi xác nhận tồn kho. */
 export function evaluateDeliveryTimeliness(receivedAt, start, end) {
   const received = dayNumber(receivedAt);
   const first = dayNumber(start);
@@ -44,7 +48,7 @@ export function evaluateDeliveryTimeliness(receivedAt, start, end) {
   return { label: 'ON_TIME', daysDifference: 0, expectedStart: start, expectedEnd: end };
 }
 
-/** Loads the assigned batch and its server-owned material lines for draft and confirmation checks. */
+/** Tải đợt giao được chỉ định và các dòng nguyên phụ liệu do máy chủ quản lý để kiểm tra lúc nháp và lúc xác nhận. */
 export async function getDeliveryBatchContext(planId, batchId, user, session = null) {
   fail(mongoose.isValidObjectId(planId) && mongoose.isValidObjectId(batchId),
     'Cần chọn kế hoạch và đợt giao', 'DELIVERY_BATCH_REQUIRED');
@@ -60,7 +64,7 @@ export async function getDeliveryBatchContext(planId, batchId, user, session = n
   return { plan, batch, warehouse };
 }
 
-/** Creates a plan with stable batch/item IDs; an item may appear in several batches. */
+/** Tạo kế hoạch với id đợt giao / mặt hàng cố định; một mặt hàng có thể xuất hiện ở nhiều đợt. */
 export async function createDeliveryPlan(input, user) {
   fail(managers(user), 'Không có quyền lập kế hoạch nhập', 'FORBIDDEN', 403);
   fail(mongoose.isValidObjectId(input.supplierId) && mongoose.isValidObjectId(input.warehouseLocationId),
@@ -106,6 +110,7 @@ export async function createDeliveryPlan(input, user) {
     expectedItems: [...totals].map(([rawMaterialId, plannedQty]) => ({ rawMaterialId, plannedQty })) });
 }
 
+// Dựng dữ liệu hiển thị của một kế hoạch (tiến độ từng đợt, hạn giao, lịch sử)
 async function viewPlan(plan, user, includeHistory, lookups = null) {
   const legacy = !plan.deliveryBatches?.length;
   const plannedBatches = legacy ? [{ _id: null, batchCode: 'Đợt cũ',
@@ -169,7 +174,7 @@ async function viewPlan(plan, user, includeHistory, lookups = null) {
     batches, history: plan.deliveryHistory || [] };
 }
 
-/** Lists plans independently of receipt drafts and calculates deadline labels per batch. */
+/** UC-044 - Liệt kê kế hoạch nhập độc lập với phiếu nháp và tính nhãn hạn giao cho từng đợt. */
 export async function listDeliveryPlans(query, user) {
   const plans = await MaterialInboundPlan.find({ isDeleted: { $ne: true } })
     .sort({ createdAt: -1 }).limit(100).lean();
@@ -191,6 +196,7 @@ export async function listDeliveryPlans(query, user) {
       .select('ticketCode inboundPlanId deliveryBatchId receivedAt receiptLines.rawMaterialId receiptLines.actualQty receiptLines.acceptedQty receiptLines.rejectedQty status deliveryTimeliness')
       .sort({ receivedAt: 1, createdAt: 1 }).lean(),
   ]);
+  // Tạo Map tra cứu theo id
   const lookup = (rows) => new Map(rows.map((row) => [id(row._id), row]));
   const byPlan = new Map();
   for (const receipt of receipts) {
@@ -214,7 +220,7 @@ export async function listDeliveryPlans(query, user) {
       .some((value) => String(value || '').toLocaleLowerCase('vi').includes(search))));
 }
 
-/** Returns one plan with separate receipt history for every delivery batch. */
+/** UC-044 - Trả về một kế hoạch kèm lịch sử phiếu nhập riêng cho từng đợt giao. */
 export async function getDeliveryPlan(planId, user) {
   fail(mongoose.isValidObjectId(planId), 'Mã kế hoạch không hợp lệ', 'INVALID_PLAN');
   const plan = await MaterialInboundPlan.findOne({ _id: planId, isDeleted: { $ne: true } }).lean();
@@ -222,7 +228,7 @@ export async function getDeliveryPlan(planId, user) {
   return viewPlan(plan, user, true);
 }
 
-/** Assigns one explicit warehouse and delivery window to an old plan while keeping its original totals and audit fields. */
+/** Gán một kho và khung giờ giao cụ thể cho kế hoạch cũ, vẫn giữ nguyên tổng số và các trường kiểm toán. */
 export async function setupLegacyDeliveryPlan(planId, input, user) {
   fail(managers(user), 'Không có quyền thiết lập kế hoạch cũ', 'FORBIDDEN', 403);
   fail(mongoose.isValidObjectId(planId) && mongoose.isValidObjectId(input.warehouseLocationId),
@@ -266,7 +272,7 @@ export async function setupLegacyDeliveryPlan(planId, input, user) {
   return getDeliveryPlan(planId, user);
 }
 
-/** A manager may close a short batch only with an explicit reason; stock stays unchanged. */
+/** Quản lý chỉ được đóng thiếu một đợt khi có lý do rõ ràng; tồn kho không thay đổi. */
 export async function closeDeliveryBatch(planId, batchId, input, user) {
   fail(managers(user), 'Không có quyền đóng đợt giao', 'FORBIDDEN', 403);
   const { plan, batch } = await getDeliveryBatchContext(planId, batchId, user);
@@ -281,7 +287,7 @@ export async function closeDeliveryBatch(planId, batchId, input, user) {
   return getDeliveryPlan(planId, user);
 }
 
-/** Cancels an untouched batch with a reason; a partly received batch must be closed short instead. */
+/** Hủy một đợt chưa nhận gì kèm lý do; đợt đã nhận một phần thì phải đóng thiếu. */
 export async function cancelDeliveryBatch(planId, batchId, input, user) {
   fail(managers(user), 'Không có quyền hủy đợt giao', 'FORBIDDEN', 403);
   const { plan, batch } = await getDeliveryBatchContext(planId, batchId, user);
@@ -298,7 +304,7 @@ export async function cancelDeliveryBatch(planId, batchId, input, user) {
   return getDeliveryPlan(planId, user);
 }
 
-/** Revising a window records the old dates; already confirmed receipts retain their timing snapshot. */
+/** Đổi khung giờ giao sẽ ghi lại ngày cũ; phiếu nhập đã xác nhận giữ nguyên thời điểm đã chốt. */
 export async function reviseDeliveryWindow(planId, batchId, input, user) {
   fail(managers(user), 'Không có quyền sửa lịch giao', 'FORBIDDEN', 403);
   const { plan, batch } = await getDeliveryBatchContext(planId, batchId, user);
@@ -319,7 +325,7 @@ export async function reviseDeliveryWindow(planId, batchId, input, user) {
   return getDeliveryPlan(planId, user);
 }
 
-/** Adjusts planned accepted quantities or adds a material, retaining line IDs and a reason after receipts exist. */
+/** Điều chỉnh số lượng dự kiến hoặc thêm nguyên phụ liệu, giữ nguyên id dòng và lý do khi đã có phiếu nhập. */
 export async function reviseDeliveryItems(planId, batchId, input, user) {
   fail(managers(user), 'Không có quyền sửa mặt hàng kế hoạch', 'FORBIDDEN', 403);
   const { plan, batch } = await getDeliveryBatchContext(planId, batchId, user);
@@ -367,7 +373,7 @@ export async function reviseDeliveryItems(planId, batchId, input, user) {
   return getDeliveryPlan(planId, user);
 }
 
-/** Commits only accepted quantities, with one versioned plan write inside the receipt transaction. */
+/** Chỉ ghi số lượng đã nhập đạt, với một lần ghi kế hoạch có version bên trong transaction của phiếu nhập. */
 export async function commitDeliveryReceipt(receipt, user, session) {
   const { plan, batch, warehouse } = await getDeliveryBatchContext(receipt.inboundPlanId, receipt.deliveryBatchId, user, session);
   fail(id(receipt.supplierId) === id(plan.supplierId) && id(receipt.receivingLocationId) === id(warehouse._id),

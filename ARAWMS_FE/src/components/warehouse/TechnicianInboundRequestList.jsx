@@ -1,21 +1,24 @@
-/* Lists Garment Technician requests and the receipts belonging to each request. */
+/* UC-063 - Liệt kê yêu cầu nhập của Kỹ thuật may và các phiếu nhập thuộc từng yêu cầu. */
 import { useCallback, useEffect, useState } from 'react';
 import { materialInboundService as api } from '../../services/materialInboundService';
 import { getDirectLocalDrafts } from './DirectMaterialReceiptModal';
-import { formatMaterialUnit } from '../../utils/materialUnits';
+import { materialUnitLabel } from '../../utils/materialUnits';
 
 const statusName = { WAITING_RECEIPT: 'Chờ nhập', PARTIALLY_RECEIVED: 'Đã nhập một phần',
   DISCREPANCY_REPORTED: 'Đã báo sai lệch',
   DRAFT: 'Bản nháp', WAITING_QC: 'Chờ kiểm tra', READY_TO_CONFIRM: 'Chờ xác nhận',
   COMPLETED: 'Đã hoàn thiện', CANCELLED: 'Đã hủy' };
+// Định dạng số lượng theo kiểu Việt Nam
 const amount = (value) => Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
 
+/** Danh sách yêu cầu nhập của kỹ thuật; cho phép tạo phiếu nhận hàng hoặc mở phiếu đã tạo. */
 export default function TechnicianInboundRequestList({ onReceive, onOpenReceipt, user, refreshKey }) {
   const [requests, setRequests] = useState([]);
   const [allReceipts, setAllReceipts] = useState([]);
   const [expandedId, setExpandedId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // Tải danh sách yêu cầu nhập từ máy chủ
   const load = useCallback(async () => {
     setBusy(true); setError('');
     try {
@@ -55,7 +58,7 @@ export default function TechnicianInboundRequestList({ onReceive, onOpenReceipt,
             <td><strong>{request.ticketCode}</strong>{request.legacyCompleted && <div><small>Phiếu lịch sử</small></div>}</td>
             <td>{request.requestedByTechnicianId?.fullName || (request.legacyCompleted ? 'Chưa lưu người yêu cầu' : '—')}</td>
             <td>{request.requestLines.map((line) => <div key={line.clientLineId || line.rawMaterialId?._id || String(line.rawMaterialId)}>
-              {line.rawMaterialId?.materialName || 'Vật tư không còn trong danh mục'} · {line.supplierNameSnapshot || line.supplierId?.supplierName || 'Chưa rõ nhà cung cấp'}: đã nhận {amount(line.receivedQty)} / {amount(line.acceptedQty ?? line.requestedQty)} {formatMaterialUnit(line.rawMaterialId?.unit)}
+              {line.rawMaterialId?.materialName || 'Vật tư không còn trong danh mục'} · {line.supplierNameSnapshot || line.supplierId?.supplierName || 'Chưa rõ nhà cung cấp'}: đã nhận {amount(line.receivedQty)} / {amount(line.acceptedQty ?? line.requestedQty)} {materialUnitLabel(line.rawMaterialId?.unit)}
             </div>)}</td>
             <td>{statusName[request.status] || request.status}</td>
             <td>{request.ticketType === 'INBOUND_FROM_PLAN' &&
@@ -105,7 +108,7 @@ export default function TechnicianInboundRequestList({ onReceive, onOpenReceipt,
         {allReceipts.map((receipt) => <tr key={receipt._id}>
           <td><strong>{receipt.ticketCode}</strong></td>
           <td>{receipt.receiptLines?.map((line, index) => <div key={line.clientLineId || index}>
-            {line.rawMaterialId?.materialName || 'Vật tư không còn trong danh mục'}: {amount(line.acceptedQty)} {formatMaterialUnit(line.rawMaterialId?.unit)}
+            {line.rawMaterialId?.materialName || 'Vật tư không còn trong danh mục'}: {amount(line.acceptedQty)} {materialUnitLabel(line.rawMaterialId?.unit)}
           </div>)}</td>
           <td>{statusName[receipt.status] || receipt.status}</td>
           <td><button type="button" onClick={() => onOpenReceipt({ kind: 'receipt', id: receipt._id })}>

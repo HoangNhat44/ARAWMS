@@ -1,7 +1,7 @@
 /*
  * File: MaterialOutboundPage.jsx
- * Description: Raw material outbound workflow: Garment Technician request -> Warehouse Manager approves & assigns
- *              -> Warehouse Staff scans barcodes & records actual picked quantities -> Handover confirmation & atomic inventory deduction.
+ * Mô tả: UC-058, UC-059, UC-060, UC-065 - Quy trình xuất nguyên phụ liệu: Kỹ thuật may gửi yêu cầu -> Quản lý kho duyệt & phân công
+ * -> Nhân viên kho quét barcode & ghi số lượng thực lấy -> Xác nhận bàn giao & trừ tồn kho nguyên tử.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -27,20 +27,24 @@ import {
   Barcode,
 } from 'lucide-react';
 import { materialOutboundService as api } from '../../services/materialOutboundService';
-import { MATERIAL_UNIT_OPTIONS } from '../../utils/materialUnits';
+import { materialUnitLabel } from '../../utils/materialUnits';
 import { useBarcodeCamera } from '../../hooks/useBarcodeCamera';
 import '../../styles/materialOutbound.css';
 import { toId as id } from '../../utils/warehouseFormat';
+// Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
+import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
 
+// Các hàm định dạng: ngày, ngày giờ, số lượng; tính tổng số lượng
 const formatDate = (value) => (value ? new Date(value).toLocaleDateString('vi-VN') : '—');
 const formatDateTime = (value) => (value ? new Date(value).toLocaleString('vi-VN') : '—');
 const display = (value) => Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
-const units = Object.fromEntries(MATERIAL_UNIT_OPTIONS.map(({ value, shortLabel }) => [value, shortLabel]));
 const sum = (list) => Math.round(list.reduce((total, entry) => total + Number(entry.quantity || 0), 0) * 1000) / 1000;
-// Formats accepted when picking by camera: unit/lot labels, QR, and common supplier barcodes.
+// Các định dạng mã được chấp nhận khi quét bằng camera: tem sản phẩm / lô, QR và các barcode phổ biến của nhà cung cấp.
 const OUTBOUND_SCAN_FORMATS = ['CODE_128', 'QR_CODE', 'CODE_39', 'EAN_13', 'UPC_A'];
+// Lấy thông báo lỗi từ response
 const errorMessage = (error) => error?.response?.data?.message || error?.message || 'Không thể thực hiện thao tác.';
 
+// Phát âm báo khi quét thành công / thất bại
 const playScanSound = (isSuccess) => {
   try {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -55,7 +59,7 @@ const playScanSound = (isSuccess) => {
     gain.connect(ctx.destination);
 
     if (isSuccess) {
-      // Crisp confirmation tone
+      // Âm báo xác nhận trong trẻo
       osc.type = 'sine';
       osc.frequency.setValueAtTime(880, ctx.currentTime);
       osc.frequency.setValueAtTime(1320, ctx.currentTime + 0.08);
@@ -64,7 +68,7 @@ const playScanSound = (isSuccess) => {
       osc.start(ctx.currentTime);
       osc.stop(ctx.currentTime + 0.22);
     } else {
-      // Low buzz error tone
+      // Âm báo lỗi trầm
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(220, ctx.currentTime);
       osc.frequency.setValueAtTime(150, ctx.currentTime + 0.12);
@@ -74,16 +78,17 @@ const playScanSound = (isSuccess) => {
       osc.stop(ctx.currentTime + 0.38);
     }
   } catch {
-    // AudioContext blocked or unsupported
+    // AudioContext bị chặn hoặc không được hỗ trợ
   }
 };
 
+// Lấy tên kệ dễ hiểu bằng tiếng Việt thay vì mã thô
 export const resolveRackName = (rackName, rackCode, line, locCode) => {
   const cleanName = String(rackName || '').trim();
   const cleanCode = String(rackCode || '').trim().toUpperCase();
   const cleanLoc = String(locCode || '').trim().toUpperCase();
 
-  // If rackName is already a valid descriptive name (not equal to raw code)
+  // Nếu rackName đã là tên mô tả hợp lệ (khác mã thô) thì dùng luôn
   if (
     cleanName &&
     cleanName.toUpperCase() !== cleanCode &&
@@ -98,11 +103,11 @@ export const resolveRackName = (rackName, rackCode, line, locCode) => {
     return cleanName.startsWith('Kệ ') || cleanName.startsWith('kệ ') ? cleanName : `Kệ ${cleanName}`;
   }
 
-  // Location code / rack code hints
+  // Gợi ý theo mã vị trí / mã kệ
   if (cleanLoc.includes('VAI') || cleanCode.includes('VAI')) return 'Kệ vải';
   if (cleanLoc.includes('HOP') || cleanCode.includes('HOP') || cleanCode.includes('PK')) return 'Kệ hộp';
 
-  // Material type / unit hints
+  // Gợi ý theo loại nguyên phụ liệu / đơn vị
   const matType = line?.materialType;
   const unit = String(line?.unit || '').toUpperCase();
   const matName = String(line?.materialName || '').toLowerCase();
@@ -128,13 +133,14 @@ export const resolveRackName = (rackName, rackCode, line, locCode) => {
   return unit === 'METER' ? 'Kệ vải' : 'Kệ hộp';
 };
 
+// Chuỗi hiển thị vị trí nguồn lấy hàng (kệ · ô)
 export const formatSourceLocation = (source, line) => {
   const locCode = source?.locationCode || 'Kho NPL';
   const rack = resolveRackName(source?.rackName, source?.rackCode, line || source, locCode);
   const locationText = `${locCode}, ${rack}`;
   const matName = line?.materialName || source?.materialName || 'Nguyên phụ liệu';
   const qtyVal = display(source?.quantity != null ? source.quantity : source?.available);
-  const unitStr = units[line?.unit] || line?.unit || '';
+  const unitStr = materialUnitLabel(line?.unit) || '';
   const qtyText = unitStr ? `${qtyVal} ${unitStr}` : qtyVal;
   return {
     locationCode: locCode,
@@ -146,6 +152,7 @@ export const formatSourceLocation = (source, line) => {
   };
 };
 
+/** Trang xuất nguyên phụ liệu: Quản lý kho duyệt / phân công (UC-058); isStaffMode = Nhân viên kho soạn hàng (UC-059, UC-060) và soạn phiếu xuất thành phẩm (UC-065). */
 export default function MaterialOutboundPage({ isStaffMode = false }) {
   const location = useLocation();
   const isStaff = isStaffMode || location.pathname.includes('/staff');
@@ -155,7 +162,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
-  // Data lists
+  // Các danh sách dữ liệu
   const [requests, setRequests] = useState([]);
   const [staffTasks, setStaffTasks] = useState([]);
   const [finishedOutboundDocs, setFinishedOutboundDocs] = useState([]);
@@ -163,49 +170,49 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
   const [staffUsers, setStaffUsers] = useState([]);
   const [options, setOptions] = useState({ warehouses: [], locations: [], materials: [], sources: [] });
 
-  // Filters
+  // Bộ lọc
   const [filters, setFilters] = useState({ search: '', status: '', department: '' });
 
-  // 1. Manager Approval State & Modal
+  // 1. Trạng thái & hộp thoại duyệt của quản lý (UC-058)
   const [approvingRequest, setApprovingRequest] = useState(null);
   const [approvalLines, setApprovalLines] = useState([]);
   const [selectedStaffId, setSelectedStaffId] = useState('');
   const [sourceModalLineIndex, setSourceModalLineIndex] = useState(null);
 
-  // 2. Staff Picking Task State & Modal
+  // 2. Trạng thái & hộp thoại lấy hàng của nhân viên (UC-060)
   const [pickingTask, setPickingTask] = useState(null);
   const [activeLineIndex, setActiveLineIndex] = useState(0);
   const [scannedBarcode, setScannedBarcode] = useState('');
-  const [scanNotice, setScanNotice] = useState(null); // { type: 'error' | 'success', message: string, scannedCode: string }
+  const [scanNotice, setScanNotice] = useState(null); // { type: 'error' | 'success', message: chuỗi thông báo, scannedCode: mã vừa quét }
   const barcodeInputRef = useRef(null);
 
-  // Scan Quantity Prompt Modal
+  // Hộp thoại nhập số lượng sau khi quét
   const [scanPrompt, setScanPrompt] = useState(null); // { scanId, barcode, kind, objectId, locationId, locationCode, available, lineIndex, pickedQuantity }
 
-  // Discrepancy / Shortage Report Modal
+  // Hộp thoại báo thiếu / sai lệch
   const [shortageModalOpen, setShortageModalOpen] = useState(false);
   const [shortageReason, setShortageReason] = useState('');
 
-  // Handover Confirmation Modal
+  // Hộp thoại xác nhận bàn giao
   const [handoverModalOpen, setHandoverModalOpen] = useState(false);
   const [handoverRecipient, setHandoverRecipient] = useState('');
   const [handoverName, setHandoverName] = useState('');
   const [handoverReviewed, setHandoverReviewed] = useState(false);
 
-  // Detail Modal (for viewing completed or in-progress tickets)
+  // Hộp thoại xem chi tiết (phiếu đã hoàn tất hoặc đang làm)
   const [viewingTicket, setViewingTicket] = useState(null);
 
-  // 3. Staff Finished Goods Outbound Picking State & Modal
+  // 3. Trạng thái & hộp thoại soạn hàng xuất thành phẩm của nhân viên (UC-065)
   const [fgPickingDoc, setFgPickingDoc] = useState(null);
   const [fgDetailDoc, setFgDetailDoc] = useState(null);
   const [fgScannedBarcode, setFgScannedBarcode] = useState('');
-  const [fgScanNotice, setFgScanNotice] = useState(null); // { type: 'error' | 'success', message: string, scannedCode: string }
+  const [fgScanNotice, setFgScanNotice] = useState(null); // { type: 'error' | 'success', message: chuỗi thông báo, scannedCode: mã vừa quét }
   const [fgBusy, setFgBusy] = useState(false);
   const [fgFilterStatus, setFgFilterStatus] = useState('ALL');
   const fgBarcodeInputRef = useRef(null);
 
-  // Camera scanning for raw-material picking and finished-goods picking. Each read closes the camera
-  // and goes through the same handler as a typed barcode.
+  // Quét bằng camera khi lấy nguyên phụ liệu và thành phẩm. Mỗi lần đọc sẽ đóng camera
+  // và đi qua cùng hàm xử lý như khi gõ barcode.
   const reportCameraError = (setNotice) => (message) => {
     setError(message);
     setNotice({ type: 'error', message, scannedCode: '' });
@@ -215,13 +222,14 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     onError: reportCameraError(setScanNotice), formats: OUTBOUND_SCAN_FORMATS, stopAfterScan: true,
     duplicateWindowMs: 0, resolution: 'hd' });
   const { videoRef, cameraOn: cameraActive, stopCamera } = materialCamera;
+  // Bật camera để quét
   const startCamera = () => { setScanNotice(null); setError(''); materialCamera.startCamera(); };
   const fgCamera = useBarcodeCamera({ onScan: (code) => handleFgScanBarcode(code),
     onError: reportCameraError(setFgScanNotice), formats: OUTBOUND_SCAN_FORMATS, stopAfterScan: true,
     duplicateWindowMs: 0, resolution: 'hd' });
   const { videoRef: fgVideoRef, cameraOn: fgCameraActive, startCamera: startFgCamera, stopCamera: stopFgCamera } = fgCamera;
 
-  // Sync tab with role mode
+  // Đồng bộ tab với chế độ vai trò
   useEffect(() => {
     if (isStaff && activeTab === 'REQUESTS') {
       setActiveTab('STAFF_TASKS');
@@ -230,7 +238,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     }
   }, [isStaff]);
 
-  // Load all required data
+  // Tải toàn bộ dữ liệu cần thiết
   const refreshAll = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -258,6 +266,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
 
   useEffect(() => {
     refreshAll();
+    // Tải lại khi có sự kiện thay đổi từ vai trò khác
     const handleRealtime = () => {
       refreshAll();
     };
@@ -275,7 +284,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     };
   }, [refreshAll]);
 
-  // Filter requests
+  // UC-059 - Lọc danh sách yêu cầu
   const filteredRequests = useMemo(() => {
     return requests.filter((item) => {
       const text = `${item.ticketCode} ${item.recipient} ${item.department} ${(item.lines || [])
@@ -289,7 +298,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     });
   }, [requests, filters]);
 
-  // Filter tasks
+  // UC-059 - Lọc danh sách công việc
   const filteredTasks = useMemo(() => {
     return staffTasks.filter((item) => {
       const text = `${item.ticketCode} ${item.recipient} ${item.department} ${item.assignedStaffName}`.toLocaleLowerCase('vi');
@@ -300,7 +309,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     });
   }, [staffTasks, filters]);
 
-  // Filter history
+  // Lọc lịch sử phiếu xuất
   const filteredHistory = useMemo(() => {
     return historyTickets.filter((item) => {
       const text = `${item.ticketCode} ${item.recipient} ${item.department} ${(item.lines || [])
@@ -311,7 +320,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
   }, [historyTickets, filters]);
 
   // ==========================================
-  // 1. Quản lý kho duyệt yêu cầu và giao việc
+  // UC-058 - 1. Quản lý kho duyệt yêu cầu và giao việc
   // ==========================================
   const openApprovalModal = async (ticket) => {
     setBusy(true);
@@ -355,12 +364,14 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     }
   };
 
+  // Sửa số lượng duyệt của một dòng
   const handleLineApprovedQtyChange = (index, val) => {
     const updated = [...approvalLines];
     updated[index].approvedQuantity = val;
     setApprovalLines(updated);
   };
 
+  // Bật / tắt chỉ định nguồn cụ thể cho một dòng
   const handleToggleDesignated = (index, checked) => {
     const updated = [...approvalLines];
     updated[index].hasDesignatedSources = checked;
@@ -370,6 +381,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     setApprovalLines(updated);
   };
 
+  // Áp dụng gợi ý nguồn theo FIFO cho một dòng
   const handleApplyFifoToLine = (index) => {
     const updated = [...approvalLines];
     const line = updated[index];
@@ -402,6 +414,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     setMessage(`Đã áp dụng ${selected.length} nguồn theo thứ tự FIFO.`);
   };
 
+  // UC-058 - Gửi duyệt yêu cầu và phân công nhân viên
   const submitApproveAndAssign = async () => {
     if (!selectedStaffId) {
       setError('Vui lòng chọn nhân viên kho thực hiện');
@@ -459,7 +472,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
   };
 
   // ==========================================
-  // 2. Nhân viên kho xem việc & Bắt đầu lấy hàng
+  // UC-059, UC-060 - 2. Nhân viên kho xem việc & bắt đầu lấy hàng
   // ==========================================
   const startOrContinuePicking = async (task) => {
     setBusy(true);
@@ -489,7 +502,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     }
   };
 
-  // Perform Barcode Scan
+  // UC-060 - Thực hiện quét barcode
   const handleScanBarcode = async (barcodeToScan = scannedBarcode) => {
     const code = String(barcodeToScan || '').trim().toUpperCase();
     if (!code) {
@@ -518,7 +531,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
       playScanSound(true);
 
       if (scanResult.alreadyRecorded) {
-        // Re-scanning recorded barcode: open prompt to view or edit quantity; do NOT auto-increment!
+        // Quét lại barcode đã ghi nhận: mở hộp thoại để xem hoặc sửa số lượng; KHÔNG tự cộng thêm!
         setScanPrompt({
           scanId: scanResult.scanId,
           barcode: scanResult.barcode,
@@ -533,7 +546,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
           isEdit: true,
         });
       } else {
-        // Genuine new scan: prompt for actual picked quantity
+        // Lượt quét mới thật sự: hỏi số lượng thực lấy
         const defaultQty = Math.min(stillNeeded, scanResult.available);
         setScanPrompt({
           scanId: scanResult.scanId,
@@ -566,7 +579,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     }
   };
 
-  // Submit actual picked quantity from prompt
+  // UC-060 - Gửi số lượng thực lấy từ hộp thoại
   const submitPickedQuantity = async () => {
     if (!scanPrompt) return;
     const qty = Number(scanPrompt.pickedQuantity);
@@ -591,7 +604,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
       });
 
       const promptCode = scanPrompt.barcode;
-      const unitStr = units[res.data?.lines?.[scanPrompt.lineIndex]?.unit] || '';
+      const unitStr = materialUnitLabel(res.data?.lines?.[scanPrompt.lineIndex]?.unit);
       setPickingTask(res.data);
       setMessage(`Đã ghi nhận ${qty} ${unitStr} từ barcode ${promptCode}`);
       setScanPrompt(null);
@@ -612,7 +625,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     }
   };
 
-  // Remove a picked source
+  // UC-060 - Xóa một nguồn đã lấy
   const handleRemoveSource = async (lineIdx, source) => {
     if (!window.confirm(`Xóa nguồn ${source.barcode} (${source.locationCode || 'kệ'}) và bỏ số lượng khỏi tiến độ lấy hàng?`)) return;
 
@@ -634,7 +647,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     }
   };
 
-  // Report Shortage / Discrepancy
+  // UC-060 - Báo thiếu / sai lệch
   const submitShortageReport = async () => {
     if (!shortageReason.trim()) {
       setError('Vui lòng nêu rõ lý do thiếu hàng hoặc sai lệch tem barcode');
@@ -660,7 +673,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     }
   };
 
-  // Pause Picking Task
+  // UC-060 - Tạm dừng lấy hàng
   const handlePausePicking = async () => {
     setBusy(true);
     setError('');
@@ -677,7 +690,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     }
   };
 
-  // Confirm Handover and Commit Outbound
+  // UC-060 - Xác nhận bàn giao và trừ tồn kho
   const submitConfirmHandover = async () => {
     if (!handoverReviewed) {
       setError('Vui lòng đánh dấu xác nhận đã bàn giao hàng thực tế');
@@ -705,7 +718,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     }
   };
 
-  // Manager: Resolve Shortage
+  // UC-058 - Quản lý: xử lý báo thiếu
   const handleResolveShortage = async (ticket, lineIdx, action) => {
     setBusy(true);
     setError('');
@@ -727,17 +740,17 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     }
   };
 
-  // Check if all lines are ready for handover
+  // Kiểm tra mọi dòng đã sẵn sàng bàn giao chưa
   const isReadyForHandover = useMemo(() => {
     if (!pickingTask) return false;
     const lines = pickingTask.lines || [];
     if (lines.length === 0) return false;
 
-    // Must not have unapproved shortages
+    // Không được còn báo thiếu chưa được duyệt
     const hasUnapprovedShortage = lines.some((l) => l.shortageReport?.reported && !l.shortageReport?.approvedByManagerId);
     if (hasUnapprovedShortage) return false;
 
-    // Every line must have pickedTotal equal to approvedQuantity (or >= approvedQuantity)
+    // Mỗi dòng phải có tổng đã lấy bằng (hoặc lớn hơn) số lượng được duyệt
     return lines.every((line) => {
       const approved = Number(line.approvedQuantity || line.quantity || 0);
       const picked = Number(line.pickedTotal || 0);
@@ -745,7 +758,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     });
   }, [pickingTask]);
 
-  // Filter finished goods outbound documents
+  // UC-065 - Lọc danh sách phiếu xuất thành phẩm
   const filteredFinishedOutboundDocs = useMemo(() => {
     return finishedOutboundDocs.filter((doc) => {
       const docStatus = doc.status || 'WAITING_PICKING';
@@ -761,7 +774,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     });
   }, [finishedOutboundDocs, fgFilterStatus, filters.search]);
 
-  // List of all scanned items in the active picking session
+  // Danh sách tất cả sản phẩm đã quét trong phiên soạn hàng đang mở
   const fgAllScannedList = useMemo(() => {
     if (!fgPickingDoc) return [];
     const list = [];
@@ -778,6 +791,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     return list.reverse();
   }, [fgPickingDoc]);
 
+  // UC-065 - Quét barcode sản phẩm cho phiếu xuất thành phẩm
   const handleFgScanBarcode = async (barcodeToScan = fgScannedBarcode) => {
     const code = String(barcodeToScan || '').trim().toUpperCase();
     if (!code) {
@@ -824,6 +838,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     }
   };
 
+  // UC-065 - Gỡ mã quét nhầm
   const handleFgRemoveScan = async (barcode, skuId) => {
     if (!fgPickingDoc) return;
     setFgBusy(true);
@@ -852,6 +867,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     }
   };
 
+  // UC-065 - Xác nhận xuất kho thành phẩm
   const handleFgConfirmOutbound = async () => {
     if (!fgPickingDoc) return;
     const totalScanned = fgPickingDoc.totalScannedQty || 0;
@@ -883,6 +899,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     }
   };
 
+  // UC-065 - Mở trạm soạn hàng cho một phiếu xuất thành phẩm
   const openFgPickingModal = (doc) => {
     setFgPickingDoc(doc);
     setFgScanNotice(null);
@@ -893,16 +910,16 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
   };
 
   return (
-    <div className="material-outbound-page" style={{ padding: '1.5rem', maxWidth: '1440px', margin: '0 auto', width: '100%', boxSizing: 'border-box' }}>
+    <div className="material-outbound-page" style={PAGE_CONTAINER_STYLE}>
       <div className="mo-breadcrumb">
         <Link to="/">Trang chủ</Link> /{' '}
         {isStaff ? (
           <>
-            <Link to="/warehouse/putaway">Nhân viên kho</Link> / Lệnh xuất nguyên phụ liệu & thành phẩm
+            <Link to="/warehouse/staff/dashboard">Nhân viên kho</Link> / Lệnh xuất nguyên phụ liệu & thành phẩm
           </>
         ) : (
           <>
-            <Link to="/warehouse/raw-materials/inbound">Quản lý kho</Link> / Xuất nguyên phụ liệu
+            <Link to="/warehouse/dashboard">Quản lý kho</Link> / Xuất nguyên phụ liệu
           </>
         )}
       </div>
@@ -1008,7 +1025,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
         </div>
       )}
 
-      {/* Navigation Tabs */}
+      {/* Các tab điều hướng */}
       <nav className="mo-nav-tabs">
         {!isStaff && (
           <button
@@ -1050,7 +1067,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
         </button>
       </nav>
 
-      {/* Filters bar */}
+      {/* Thanh bộ lọc */}
       <section className="mo-card mo-filters">
         <input
           aria-label="Tìm kiếm"
@@ -1075,7 +1092,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
       </section>
 
       {/* ========================================================= */}
-      {/* TAB 1: Quản lý kho duyệt yêu cầu và giao việc */}
+      {/* TAB 1: Quản lý kho duyệt yêu cầu và giao việc (UC-058, UC-059) */}
       {/* ========================================================= */}
       {activeTab === 'REQUESTS' && (
         <section className="mo-card mo-list">
@@ -1143,7 +1160,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
       )}
 
       {/* ========================================================= */}
-      {/* TAB 2: Yêu cầu xuất cần thực hiện (Nhân viên kho) */}
+      {/* TAB 2: Yêu cầu xuất cần thực hiện - Nhân viên kho (UC-059, UC-060) */}
       {/* ========================================================= */}
       {activeTab === 'STAFF_TASKS' && (
         <section className="mo-card mo-list">
@@ -1212,7 +1229,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
       )}
 
       {/* ========================================================= */}
-      {/* TAB 2.5: Lệnh xuất thành phẩm (Nhân viên kho) */}
+      {/* TAB 2.5: Lệnh xuất thành phẩm - Nhân viên kho (UC-065) */}
       {/* ========================================================= */}
       {activeTab === 'FINISHED_OUTBOUND' && (
         <section className="mo-card mo-list">
@@ -1231,7 +1248,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
             </div>
           </div>
 
-          {/* Status Filter Tabs for Finished Goods */}
+          {/* Tab lọc trạng thái cho phiếu thành phẩm */}
           <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
             {[
               { id: 'ALL', label: 'Tất cả', count: finishedOutboundDocs.length },
@@ -1442,7 +1459,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
               {error && <p role="alert" className="mo-error">{error}</p>}
               {message && <p className="mo-success">{message}</p>}
 
-              {/* General Info */}
+              {/* Thông tin chung */}
               <section className="mo-card">
                 <h3>Thông tin yêu cầu</h3>
                 <div className="mo-grid">
@@ -1470,7 +1487,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                 </div>
               </section>
 
-              {/* Lines approval table */}
+              {/* Bảng duyệt các dòng */}
               <section className="mo-card">
                 <h3>Danh sách nguyên phụ liệu cần cấp</h3>
                 <div className="mo-table-wrap">
@@ -1492,7 +1509,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                         <tr key={id(line.rawMaterialId)}>
                           <td><strong>{line.materialName}</strong><small>{line.materialCode}</small></td>
                           <td>{line.specification || line.color || '—'}</td>
-                          <td>{units[line.unit] || line.unit}</td>
+                          <td>{materialUnitLabel(line.unit)}</td>
                           <td>{display(line.requestedQuantity)}</td>
                           <td>{display(line.issuedQuantity)}</td>
                           <td><strong>{display(line.remainingQuantity)}</strong></td>
@@ -1590,7 +1607,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
               <button onClick={() => setSourceModalLineIndex(null)}>×</button>
             </header>
             <p>
-              Số lượng duyệt cấp lần này: <strong>{display(approvalLines[sourceModalLineIndex].approvedQuantity)} {units[approvalLines[sourceModalLineIndex].unit] || approvalLines[sourceModalLineIndex].unit}</strong>.
+              Số lượng duyệt cấp lần này: <strong>{display(approvalLines[sourceModalLineIndex].approvedQuantity)} {materialUnitLabel(approvalLines[sourceModalLineIndex].unit)}</strong>.
               Chọn cây vải / lô phụ liệu và nhập số lượng cần lấy từ từng nguồn để chỉ định.
             </p>
 
@@ -1645,7 +1662,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                               {resolveRackName(source.rackName, source.rackCode, approvalLines[sourceModalLineIndex], source.locationCode)}
                             </div>
                           </td>
-                          <td>{display(source.available)} {units[approvalLines[sourceModalLineIndex].unit] || approvalLines[sourceModalLineIndex].unit}</td>
+                          <td>{display(source.available)} {materialUnitLabel(approvalLines[sourceModalLineIndex].unit)}</td>
                           <td>
                             <input
                               type="number"
@@ -1703,7 +1720,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
 
             <footer>
               <div>
-                Đã chọn: <strong>{display(sum(approvalLines[sourceModalLineIndex].designatedSources))}</strong> / {display(approvalLines[sourceModalLineIndex].approvedQuantity)} {units[approvalLines[sourceModalLineIndex].unit]}
+                Đã chọn: <strong>{display(sum(approvalLines[sourceModalLineIndex].designatedSources))}</strong> / {display(approvalLines[sourceModalLineIndex].approvedQuantity)} {materialUnitLabel(approvalLines[sourceModalLineIndex].unit)}
               </div>
               <div>
                 <button className="primary" onClick={() => setSourceModalLineIndex(null)}>
@@ -1739,7 +1756,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
               {error && <p role="alert" className="mo-error">{error}</p>}
               {message && <p className="mo-success">{message}</p>}
 
-              {/* Task general info */}
+              {/* Thông tin chung của công việc */}
               <section className="mo-card" style={{ padding: 16 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
                   <div><strong>Bộ phận nhận:</strong> {pickingTask.department}</div>
@@ -1749,7 +1766,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                 </div>
               </section>
 
-              {/* Line items progress */}
+              {/* Tiến độ các dòng hàng */}
               <section className="mo-card">
                 <h3>Các dòng nguyên phụ liệu cần lấy</h3>
                 <div className="mo-table-wrap">
@@ -1777,7 +1794,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                             <strong>{line.materialName}</strong>
                             <small>{line.materialCode} · {line.specification || line.color || '—'}</small>
                           </td>
-                          <td><strong>{display(line.approvedQuantity)}</strong> {units[line.unit] || line.unit}</td>
+                          <td><strong>{display(line.approvedQuantity)}</strong> {materialUnitLabel(line.unit)}</td>
                           <td>
                             {line.hasDesignatedSources && line.designatedSources?.length > 0 ? (
                               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -1805,10 +1822,10 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                               </div>
                             )}
                           </td>
-                          <td><strong style={{ color: '#2b7042' }}>{display(line.pickedTotal)}</strong> {units[line.unit]}</td>
+                          <td><strong style={{ color: '#2b7042' }}>{display(line.pickedTotal)}</strong> {materialUnitLabel(line.unit)}</td>
                           <td>
                             <strong style={{ color: line.stillNeededToPick > 0 ? '#b06000' : '#2b7042' }}>
-                              {display(line.stillNeededToPick)} {units[line.unit]}
+                              {display(line.stillNeededToPick)} {materialUnitLabel(line.unit)}
                             </strong>
                           </td>
                           <td>
@@ -1860,16 +1877,16 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                 </div>
               </section>
 
-              {/* Barcode Scanner Box */}
+              {/* Khung quét barcode */}
               <section className="mo-card mo-scan-box">
                 <div style={{ marginBottom: 12 }}>
                   <h3 style={{ margin: 0, fontSize: 18 }}>
                     Quét barcode cho dòng: <strong>{pickingTask.lines[activeLineIndex]?.materialName}</strong>
                   </h3>
-                  <small>Cần lấy: {display(pickingTask.lines[activeLineIndex]?.approvedQuantity)} · Còn thiếu: {display(pickingTask.lines[activeLineIndex]?.stillNeededToPick)} {units[pickingTask.lines[activeLineIndex]?.unit]}</small>
+                  <small>Cần lấy: {display(pickingTask.lines[activeLineIndex]?.approvedQuantity)} · Còn thiếu: {display(pickingTask.lines[activeLineIndex]?.stillNeededToPick)} {materialUnitLabel(pickingTask.lines[activeLineIndex]?.unit)}</small>
                 </div>
 
-                {/* Standard Warehouse Camera (Identical to WarehousePutawayPage & MaterialPutawayPanel) */}
+                {/* Camera kho chuẩn (giống WarehousePutawayPage và MaterialPutawayPanel) */}
                 <div className="putaway-camera">
                   <video ref={videoRef} muted playsInline autoPlay className={cameraActive ? '' : 'hidden'} />
                   <div className="putaway-camera-top">
@@ -2073,7 +2090,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                                 {resolveRackName(source.rackName, source.rackCode, line, source.locationCode)}
                               </div>
                             </td>
-                            <td><strong>{display(source.quantity)} {units[line.unit]}</strong></td>
+                            <td><strong>{display(source.quantity)} {materialUnitLabel(line.unit)}</strong></td>
                           </tr>
                         ))
                       )}
@@ -2152,7 +2169,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                         <tr key={id(line.rawMaterialId)}>
                           <td><strong>{line.materialName}</strong><small>{line.materialCode}</small></td>
                           <td>{line.specification || line.color || '—'}</td>
-                          <td>{units[line.unit] || line.unit}</td>
+                          <td>{materialUnitLabel(line.unit)}</td>
                           <td><strong>{display(line.quantity || line.issuedQuantity)}</strong></td>
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -2229,7 +2246,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
             </header>
 
             <div className="mo-modal-body" style={{ maxHeight: '72vh', overflowY: 'auto', padding: 20 }}>
-              {/* Progress Banner */}
+              {/* Thanh tiến độ */}
               {(() => {
                 const totalScanned = fgPickingDoc.totalScannedQty || 0;
                 const totalQty = fgPickingDoc.totalQuantity || 0;
@@ -2269,7 +2286,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                 );
               })()}
 
-              {/* Main Content: 2-Columns */}
+              {/* Nội dung chính: 2 cột */}
               <div className="mo-grid" style={{ gap: 20 }}>
                 {/* Column 1: Danh sách mặt hàng cần lấy */}
                 <div>
@@ -2346,7 +2363,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                     Trạm quét mã vạch
                   </h3>
 
-                  {/* Scan Notice */}
+                  {/* Thông báo kết quả quét */}
                   {fgScanNotice && (
                     <div
                       style={{
@@ -2375,7 +2392,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                     </div>
                   )}
 
-                  {/* Camera Component */}
+                  {/* Thành phần camera */}
                   <div className="putaway-camera" style={{ height: fgCameraActive ? 220 : 120 }}>
                     <video ref={fgVideoRef} playsInline autoPlay muted className={fgCameraActive ? '' : 'hidden'} />
                     <div className="putaway-camera-top">
@@ -2388,7 +2405,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                     <p>{fgCameraActive ? 'Đưa mã vạch của sản phẩm (tem ARA... hoặc tem SKU) vào khung' : 'Bấm Mở camera để quét trực tiếp hoặc dùng súng quét mã bên dưới'}</p>
                   </div>
 
-                  {/* Barcode input form */}
+                  {/* Form nhập barcode */}
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();

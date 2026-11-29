@@ -18,7 +18,6 @@ import {
   LayoutDashboard,
   PanelLeftClose,
   PanelLeftOpen,
-  X,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import WmsHeader from '../common/WmsHeader';
@@ -145,16 +144,6 @@ export default function GarmentLayout({ children }) {
               title={collapsed ? 'Mở rộng sidebar' : 'Thu gọn sidebar'}
             >
               {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
-            </button>
-
-            <button
-              type="button"
-              className="wms-icon-button"
-              style={{ display: mobileOpen ? 'inline-flex' : 'none' }}
-              onClick={() => setMobileOpen(false)}
-              aria-label="Đóng thanh điều hướng"
-            >
-              <X size={18} />
             </button>
           </div>
         </div>

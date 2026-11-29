@@ -93,6 +93,25 @@ export const listCategories = async () => {
  * @param {Object} data - Thông tin danh mục
  * @returns {Promise<Object>} Danh mục vừa tạo
  */
+/**
+ * Chặn trùng tên danh mục (không phân biệt hoa thường, bỏ khoảng trắng đầu/cuối).
+ * @param {string} name - Tên danh mục đã trim
+ * @param {string} [excludeId] - Bỏ qua chính danh mục đang sửa
+ */
+const assertCategoryNameAvailable = async (name, excludeId = null) => {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const duplicate = await MaterialCategory.exists({
+    categoryName: { $regex: `^\\s*${escaped}\\s*$`, $options: 'i' },
+    isDeleted: { $ne: true },
+    ...(excludeId ? { _id: { $ne: excludeId } } : {}),
+  });
+  if (duplicate) {
+    const error = new Error('Tên danh mục đã tồn tại trong hệ thống');
+    error.status = 409;
+    throw error;
+  }
+};
+
 export const createCategory = async (data = {}) => {
   if (!data.categoryName || !data.categoryName.trim()) {
     const error = new Error('Vui lòng nhập tên danh mục');
@@ -120,6 +139,9 @@ export const createCategory = async (data = {}) => {
     error.status = 409;
     throw error;
   }
+
+  // Kiểm tra trùng tên danh mục
+  await assertCategoryNameAvailable(data.categoryName.trim());
 
   const newCat = new MaterialCategory({
     categoryCode: code,
@@ -159,6 +181,7 @@ export const updateCategory = async (id, data = {}) => {
   }
 
   if (data.categoryName && data.categoryName.trim()) {
+    await assertCategoryNameAvailable(data.categoryName.trim(), category._id);
     category.categoryName = data.categoryName.trim();
   }
 

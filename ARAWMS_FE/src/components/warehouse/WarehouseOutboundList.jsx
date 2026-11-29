@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 
-/** Lists technician material requests and warehouse-created finished-goods issues together. */
+/** UC-059, UC-065 - Liệt kê chung yêu cầu xuất nguyên phụ liệu của kỹ thuật và phiếu xuất thành phẩm do kho tạo. */
 export default function WarehouseOutboundList({ materialRequests, finishedDocuments, loading, error,
   onRefresh, onOpen }) {
   const [warehouse, setWarehouse] = useState('');
   const [completion, setCompletion] = useState('');
   const [page, setPage] = useState(1);
+  // Gộp hai nguồn (yêu cầu nguyên phụ liệu và phiếu thành phẩm) thành một danh sách hiển thị
   const records = useMemo(() => [
     ...materialRequests.filter((item) => item.ticketType === 'OUTBOUND_FOR_CUTTING')
       .map((item) => ({ ...item, id: String(item._id), code: item.ticketCode,

@@ -24,7 +24,9 @@ export const activeStocktakeLock = (now = new Date()) => StocktakeSession.findOn
   scheduledAt: { $lte: now }, dueAt: { $gt: now },
 }).sort({ dueAt: -1 }).select('sessionCode name scheduledAt dueAt').lean();
 
+// Phiên đóng gói có lần đóng đang dở chưa (đã quét hoặc đang ghi video nhưng chưa lưu video)
 const hasAttempt = (packing) => !packing.video?.publicId && (packing.scannedUnits?.length > 0 || Boolean(packing.pendingVideo?.recordingId));
+// Thời điểm bắt đầu lần đóng gói hiện tại
 const attemptStart = (packing) => {
   const times = (packing.scannedUnits || []).map((unit) => new Date(unit.scannedAt).getTime()).filter(Number.isFinite);
   return times.length ? new Date(Math.min(...times)) : null;
@@ -72,6 +74,7 @@ export const resetPackingAttempt = async (packingId) => {
   }
 };
 
+// Tạo lỗi STOCKTAKE_LOCK (423) kèm thông tin phiên kiểm kê đang khóa
 const lockError = (lock) => Object.assign(new PackingError('STOCKTAKE_LOCK', 423),
   { details: { stocktakeCode: lock.sessionCode, from: lock.scheduledAt, to: lock.dueAt } });
 

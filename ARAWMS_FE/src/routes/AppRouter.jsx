@@ -13,7 +13,6 @@ import React, { lazy, Suspense } from 'react';
 import { Routes, Route, Link, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { Result } from 'antd';
 import { WmsButton } from '../components/ui/WmsControls';
-import HomePage from '../pages/HomePage';
 import LoginPage from '../pages/LoginPage';
 import AccountPage from '../pages/AccountPage';
 import ForgotPasswordPage from '../pages/ForgotPasswordPage';
@@ -94,11 +93,12 @@ export const PublicRoute = ({ children }) => {
   return children;
 };
 
+/** UC-001, UC-009 - Trang gốc "/": chưa đăng nhập thì chuyển sang trang đăng nhập, đã đăng nhập thì vào trang chính theo vai trò. */
 function HomeEntry() {
   const { user, loading, authError, refreshSession } = useAuth();
   if (loading) return <LoadingSpinner message="Đang xác thực thông tin đăng nhập..." />;
   if (authError) return <SessionError message={authError} retry={refreshSession} />;
-  return user ? <Navigate to={getRoleHome(user.roleCode)} replace /> : <HomePage />;
+  return <Navigate to={user ? getRoleHome(user.roleCode) : '/login'} replace />;
 }
 
 // Điều hướng trang tài khoản: Owner dùng layout riêng, các vai trò khác dùng trang hồ sơ chuẩn

@@ -2,7 +2,7 @@
  * File: packingStock.service.js
  * Author: Duy Anh
  * Date: 2026-10-25
- * Description: Deducts reserved finished goods when a real order is packed.
+ * Mô tả: UC-092 - Trừ hàng thành phẩm đã giữ khi đơn hàng thật được đóng gói xong.
  */
 import { randomUUID } from 'node:crypto';
 import ProductUnit from '../../../models/ProductUnit.js';
@@ -12,11 +12,11 @@ import WarehouseLocation from '../../../models/WarehouseLocation.model.js';
 import InventoryTransaction from '../../../models/InventoryTransaction.model.js';
 import { PackingError } from './packingVerification.service.js';
 
-/** Deducts exactly the physical units scanned for a completed order.
- * Rechecks every barcode against the order line's SKU, reserved batch, location,
- * and allocated quantity before any balance changes are committed.
- * Updates SKU, FIFO batch, and location balances, records inventory movements,
- * and marks unit barcodes unavailable inside the caller's MongoDB transaction.
+/** Trừ đúng các sản phẩm thật đã quét của đơn đã đóng gói xong.
+ * Kiểm tra lại từng barcode với SKU của dòng đơn, lô đã giữ, vị trí
+ * và số lượng được phân bổ trước khi ghi bất kỳ thay đổi số dư nào.
+ * Cập nhật số dư SKU, lô FIFO và vị trí, ghi giao dịch tồn kho,
+ * và đánh dấu barcode không còn khả dụng, bên trong transaction MongoDB của hàm gọi.
  */
 export const consumePackedStock = async (packing, order, dbSession) => {
   if (!packing.items.length || packing.scannedUnits.length !== packing.items.reduce((n, item) => n + item.quantity, 0)) {
@@ -29,7 +29,7 @@ export const consumePackedStock = async (packing, order, dbSession) => {
   const byBarcode = new Map(units.map((unit) => [unit.barcode, unit]));
   const groups = new Map();
   const releases = new Map();
-  // Each scanned unit only has to be the line's SKU; stock leaves the unit's own batch and shelf.
+  // Mỗi sản phẩm quét chỉ cần đúng SKU của dòng; hàng được trừ khỏi đúng lô và kệ của chính sản phẩm đó.
   for (const item of packing.items) {
     const orderItem = order.items[Number(item.lineKey)];
     if (!orderItem || String(orderItem.skuId) !== String(item.skuId)) throw new PackingError('ORDER_CHANGED');
@@ -48,13 +48,13 @@ export const consumePackedStock = async (packing, order, dbSession) => {
       groups.set(key, group);
     }
   }
-  // Release the FIFO holds this order placed at confirmation (batch-level picking reservations).
+  // Nhả phần giữ hàng FIFO mà đơn này đặt lúc xác nhận (giữ hàng theo lô).
   for (const [batchId, quantity] of releases) {
     const released = await FinishedGoodsBatch.updateOne({ _id: batchId, reservedPickQty: { $gte: quantity } },
       { $inc: { reservedPickQty: -quantity } }, { session: dbSession });
     if (released.matchedCount !== 1) throw new PackingError('BATCH_STOCK_CHANGED');
   }
-  // Deduct from the batches actually scanned, never below what other orders still hold there.
+  // Trừ từ các lô thực sự được quét, không bao giờ thấp hơn phần các đơn khác còn đang giữ ở đó.
   for (const group of groups.values()) {
     const batch = await FinishedGoodsBatch.findOneAndUpdate({
       _id: group.batchId, skuId: group.skuId, locationId: group.locationId,

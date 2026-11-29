@@ -848,6 +848,11 @@ export const scanReturnUnitBarcode = async (sessionId, rawBarcode) => {
     if (unit.packedOrderId && String(unit.packedOrderId) !== String(session.orderId)) {
       return { result: 'REJECTED', reason: 'BARCODE_ASSIGNED_OTHER_ORDER', session: session.toObject() };
     }
+    // UC-100 - Tem phải là đúng chiếc đã được đóng vào đơn hoàn này (đã ra kho theo đơn); tem chưa đóng vào đơn nào
+    // (ví dụ chiếc cùng SKU còn trên kệ) thì không được nhận
+    if (!unit.packedOrderId || unit.inventoryStatus !== 'UNAVAILABLE') {
+      return { result: 'REJECTED', reason: 'BARCODE_NOT_PACKED_IN_ORDER', session: session.toObject() };
+    }
     const skuId = String(unit.skuId?._id || unit.skuId);
     const matchingOrderItem = orderItems.find((it) => String(it.skuId) === skuId);
     if (!matchingOrderItem) {
@@ -878,6 +883,10 @@ export const scanReturnUnitBarcode = async (sessionId, rawBarcode) => {
   }
 
   // 2. Fallback: nếu đơn cũ chưa có ProductUnit riêng, cho phép quét theo skuBarcode hoặc skuCode của sản phẩm trong đơn
+  // UC-100 - Đơn đã đóng bằng tem từng chiếc thì bắt buộc quét đúng tem đã đóng, không nhận mã SKU
+  if (await ProductUnit.exists({ packedOrderId: session.orderId })) {
+    return { result: 'REJECTED', reason: 'UNIT_BARCODE_REQUIRED', session: session.toObject() };
+  }
   const upper = barcode.toUpperCase();
   const matchingSkuItem = orderItems.find(
     (it) =>

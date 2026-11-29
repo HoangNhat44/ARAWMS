@@ -2,7 +2,7 @@
  * File: PendingReceiptAllocation.jsx
  * Author: Duy Anh
  * Date: 2026-10-28
- * Description: Assigns still-unallocated accepted units from an existing receipt to eligible bins.
+ * Mô tả: UC-061 - Phân bổ vị trí nhập kho: gán các sản phẩm đạt chưa phân bổ của một phiếu nhập vào các ô kệ phù hợp.
  */
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -11,6 +11,7 @@ import RackAvailability from './RackAvailability';
 
 const field = { width: '100%', padding: '.65rem', border: '1px solid var(--ara-border)', borderRadius: 8, font: 'inherit' };
 
+/** Hộp thoại phân bổ ô kệ cho phần hàng còn chưa phân bổ của phiếu nhập. */
 export default function PendingReceiptAllocation({ receipt, products, onDone, onClose }) {
   const [progress, setProgress] = useState([]);
   const [bins, setBins] = useState([]);
@@ -35,6 +36,7 @@ export default function PendingReceiptAllocation({ receipt, products, onDone, on
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [receipt.id]);
+  // Gửi kế hoạch phân bổ lên máy chủ (kèm khóa chống trùng)
   const save = async (event) => {
     event.preventDefault();
     if (saving) return;
@@ -82,7 +84,7 @@ export default function PendingReceiptAllocation({ receipt, products, onDone, on
     {loading ? <p role="status">Đang tải hàng và ô phù hợp...</p> : <form onSubmit={save} style={{ display: 'grid', gap: '1rem' }}>
       <RackAvailability bins={bins} racks={racks} rows={rows} />
       {progress.length > 0 && bins.length === 0 && <p role="status" className="receiving-setup-note">
-        {binDiagnostics?.withCapacity === 0 ? 'Các ô kệ khu B chưa được đặt sức chứa.'
+        {binDiagnostics?.withCapacity === 0 ? 'Các ô kệ khu thành phẩm chưa được đặt sức chứa.'
           : 'Chưa có ô kệ hoạt động và còn chỗ.'}
         {' '}Hãy mở <Link to="/warehouse/layout">Cấu hình vị trí kho</Link> để cập nhật sức chứa từng ô.
       </p>}

@@ -2,8 +2,8 @@
  * File: binLabel.service.js
  * Author: Duy Anh
  * Date: 2026-10-27
- * Description: Shelf bin labels and history: label data, label images (Code 128 / QR), print requests,
- * and rotating a bin barcode so old printed labels stop working.
+ * Mô tả: Tem ô kệ và lịch sử ô: dữ liệu tem, ảnh tem (Code 128 / QR), ghi nhận lượt in,
+ * và đổi barcode của ô để các tem cũ đã in không còn dùng được.
  */
 import mongoose from 'mongoose';
 import bwipjs from 'bwip-js';
@@ -14,13 +14,14 @@ import WarehouseBarcodeHistory from '../../../models/WarehouseBarcodeHistory.mod
 import SystemLog from '../../../models/SystemLog.model.js';
 import { requestError } from '../shared/warehouseHttp.js';
 
+// Tìm ô theo id, báo lỗi nếu không tồn tại
 const findBin = async (binId, select) => {
   const bin = await WarehouseLocation.findOne({ _id: binId, layoutBin: true, isDeleted: { $ne: true } }).select(select).lean();
   if (!bin) throw requestError('Không tìm thấy ô', 'BIN_NOT_FOUND', 404);
   return bin;
 };
 
-/** The last 50 logged changes of a bin. */
+/** UC-022 - 50 thay đổi gần nhất của một ô. */
 export async function getBinHistory(binId) {
   const bin = await findBin(binId, '_id');
   const history = await SystemLog.find({ targetId: bin._id }).select('action actorId createdAt beforeSnapshot afterSnapshot')
@@ -28,11 +29,12 @@ export async function getBinHistory(binId) {
   return { history };
 }
 
+// Lấy dữ liệu tem của ô để in
 export async function getBinLabel(binId) {
   return { bin: await findBin(binId, 'locationCode barcode zoneCode rackCode floorNo binNo') };
 }
 
-/** Renders the bin label as PNG. The QR carries the same rotating location barcode as the Code 128 label.
+/** Vẽ tem ô dạng PNG. Mã QR chứa cùng barcode vị trí (có thể đổi) như tem Code 128.
  * @param {'code128'|'qr'} kind
  * @returns {Promise<{ png: Buffer, filename: string }>} */
 export async function renderBinLabelPng(binId, kind) {
@@ -44,7 +46,7 @@ export async function renderBinLabelPng(binId, kind) {
   return { png, filename: kind === 'qr' ? `${bin.locationCode}-qr.png` : `${bin.locationCode}.png` };
 }
 
-/** Logs that a label was printed. */
+/** Ghi nhận một lượt in tem. */
 export async function recordLabelPrint(binId, user) {
   const bin = await findBin(binId);
   await SystemLog.create({ actorId: user._id, actorRole: user.roleCode,
@@ -52,7 +54,7 @@ export async function recordLabelPrint(binId, user) {
     targetCollection: 'warehouse_locations', targetId: bin._id, targetCode: bin.locationCode });
 }
 
-/** Issues a new barcode for a bin on the active layout and revokes the old one. */
+/** Cấp barcode mới cho ô trên sơ đồ đang áp dụng và thu hồi barcode cũ. */
 export async function rotateBinBarcode(binId, reason, user) {
   const session = await mongoose.startSession();
   try {

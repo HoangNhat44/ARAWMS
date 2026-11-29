@@ -37,8 +37,21 @@ const lineReadyForPacking = (item) => !item.fifoPickList?.length ||
   item.fifoPickList.every((pick) => pick.batchId && pick.locationId && pick.allocatedQty > 0) &&
   item.fifoPickList.reduce((total, pick) => total + pick.allocatedQty, 0) === (item.orderedQty ?? item.quantity);
 
-/** Restricts staff QR issuance to orders ready for packing or already packed. */
+/**
+ * UC-092, UC-093 - Đơn đã có mã vận đơn của đơn vị vận chuyển (GHN trả về) chưa.
+ * Đơn bán tại quầy (POS_DIRECT) giao ngay cho khách nên không cần vận đơn; mọi đơn giao hàng khác phải có
+ * warehouseFulfillment.waybillCode thì mới được đóng hàng và in barcode vận đơn trên tem.
+ */
+export const hasCarrierWaybill = (order) => order?.orderType === 'POS_DIRECT' ||
+  Boolean(String(order?.warehouseFulfillment?.waybillCode || '').trim());
+
+/**
+ * UC-091 - Ai được tạo / lấy tem (QR) của đơn: đơn giao hàng phải có mã vận đơn GHN (UC-093);
+ * nhân viên kho chỉ cho đơn đã đóng hoặc đã giữ hàng đủ lô / vị trí; quản lý và người bán phụ trách đơn thì được cấp.
+ */
 export const canIssueQr = (user, order) => {
+  // UC-091, UC-093 - Chưa có mã vận đơn GHN thì không cấp tem (không chọn hàng loạt, không lấy tem trong chi tiết đơn)
+  if (!hasCarrierWaybill(order)) return false;
   if (hasRole(user, 'WAREHOUSE_STAFF')) return order.status === 'PACKED'
     ? canViewOrder(user, order)
     : ['CONFIRMED_RESERVED', 'PICKING'].includes(order.status) && order.items?.length > 0 &&

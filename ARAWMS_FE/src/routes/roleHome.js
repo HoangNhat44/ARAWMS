@@ -1,8 +1,9 @@
+// UC-009 - Trang mặc định sau khi đăng nhập theo vai trò; quản lý kho và nhân viên kho vào trang Tổng quan (dashboard)
 export const ROLE_HOME = new Map([
   ['OWNER', '/owner/dashboard'],
-  ['WAREHOUSE_MANAGER', '/warehouse/raw-materials/inbound'],
+  ['WAREHOUSE_MANAGER', '/warehouse/dashboard'],
   ['GARMENT_TECHNICIAN', '/garment/dashboard'],
-  ['WAREHOUSE_STAFF', '/warehouse/putaway'],
+  ['WAREHOUSE_STAFF', '/warehouse/staff/dashboard'],
   ['SELLER', '/seller/chat'],
   ['ACCOUNTANT', '/accountant'],
 ]);

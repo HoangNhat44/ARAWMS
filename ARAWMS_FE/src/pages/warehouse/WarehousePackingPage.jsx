@@ -2,7 +2,7 @@
  * File: WarehousePackingPage.jsx
  * Author: Duy Anh
  * Date: 2026-10-19
- * Description: Runs order QR scans, unit scans, and packing recordings.
+ * Mô tả: UC-092 - Quét đóng gói đơn hàng kèm video: quét QR đơn, quét barcode từng sản phẩm và quay video đóng gói.
  */
 import { useEffect, useRef, useState } from 'react';
 import { packingSessionService } from '../../services/packingSessionService';
@@ -11,24 +11,28 @@ import { packingVideoUploadManager } from '../../services/packingVideoUploadMana
 import { useStocktakePackingLock } from '../../hooks/useStocktakePackingLock';
 import '../../styles/warehousePacking.css';
 import { formatOrderMoney as formatMoney, formatShortDateTime as formatDate } from '../../utils/warehouseFormat';
+// Khung căn lề chuẩn của trang kho (lấy theo trang Lệnh nhập thành phẩm)
+import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
 
 const panel = { background: '#fff', border: '1px solid var(--ara-border)', borderRadius: 10, padding: '1.5rem' };
 const inputStyle = { flex: '1 1 240px', padding: '0.7rem', border: '1px solid var(--ara-border)', borderRadius: 6 };
+// Các hàm định dạng: dung lượng MB, giờ:phút, khung giờ kiểm kê, thông báo khóa do kiểm kê
 const formatBytes = (value) => `${(value / 1024 / 1024).toFixed(1)} MB`;
 const clock = (value) => new Date(value).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
 const stocktakeWindow = (item) => `${new Date(item.scheduledAt).toLocaleDateString('vi-VN')} · ${clock(item.scheduledAt)} – ${clock(item.dueAt)}`;
 const stocktakeLockMessage = (item) => `Đang kiểm kê kho thành phẩm (${item.sessionCode}, ${stocktakeWindow(item)}). Chức năng đóng hàng bị khóa đến ${clock(item.dueAt)}. Lần đóng dở đã bị hủy, đơn chưa được tính là đã đóng; hết giờ kiểm kê hãy quét QR và đóng lại từ đầu.`;
+// Một dòng thông tin (nhãn - giá trị)
 function Detail({ label, value }) {
   if (value == null || value === '') return null;
   return <div><span style={{ color: 'var(--ara-text-muted)' }}>{label}: </span><strong>{value}</strong></div>;
 }
-/** Creates an unpredictable ID for the station or a recording retry key. */
+/** Tạo id ngẫu nhiên cho trạm đóng gói hoặc khóa thử lại của một lần ghi hình. */
 const createRandomPackingId = (prefix) => {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   return `${prefix}_${Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
 };
-/** Explains why the current order cannot be closed before every unit is scanned. */
+/** Giải thích vì sao đơn hiện tại chưa thể đóng khi chưa quét đủ mọi sản phẩm. */
 const incompleteScanMessage = (session) => {
   const scanned = session.items.reduce((sum, item) => sum + item.scanned, 0);
   const total = session.items.reduce((sum, item) => sum + item.quantity, 0);
@@ -53,6 +57,8 @@ const reasons = {
   PACKING_RESTARTED_AFTER_STOCKTAKE: 'Lần đóng này bị gián đoạn bởi kiểm kê kho nên không được ghi nhận. Hãy quét lại QR đơn và đóng lại từ đầu.',
   ORDER_CHANGED: 'Nội dung đơn đã thay đổi. Cần đối soát lại trước khi quét tiếp.',
   ORDER_NOT_PACKABLE: 'Đơn chưa được phân bổ đủ lô và vị trí kho để đóng hàng.',
+  // UC-092, UC-093 - Đơn giao hàng chưa có mã vận đơn GHN thì không được đóng hàng
+  ORDER_MISSING_WAYBILL: 'Đơn chưa có mã vận đơn GHN. Hãy tạo / đồng bộ vận đơn trước khi đóng hàng.',
   SCAN_INCOMPLETE: 'Chưa quét đủ hàng của đơn. Hãy kiểm tra lại phiên đóng hàng.',
   UNIT_NOT_RESERVED: 'Tem hàng chưa gắn với lô hàng trong kho.',
   UNIT_NOT_ON_SHELF: 'Sản phẩm này chưa được xếp lên kệ (còn ở khu chờ xếp).',
@@ -68,11 +74,12 @@ const reasons = {
   AUTH_REQUIRED: 'Phiên đăng nhập hết hạn. Hãy đăng nhập lại rồi thử upload video.',
 };
 
-/** Groups scan rejections so staff see at a glance whether the code is unusable or the wrong item. */
+/** Gom các lý do quét bị từ chối để nhân viên thấy ngay mã không dùng được hay là sai hàng. */
 const usedOrInvalid = new Set(['BARCODE_NOT_FOUND', 'UNIT_UNAVAILABLE', 'BARCODE_ALREADY_SCANNED',
   'BARCODE_ALREADY_ASSIGNED', 'BARCODE_ASSIGNED_OTHER_ORDER', 'BARCODE_REMOVED', 'INVALID_BARCODE',
   'UNIT_NOT_RESERVED', 'UNIT_NOT_ON_SHELF', 'UNIT_RESERVED_OTHER_ORDER']);
 const wrongItem = new Set(['ITEM_NOT_IN_ORDER', 'QTY_EXCEEDED']);
+// Thông báo lỗi cụ thể theo lý do quét bị từ chối
 const scanRejectMessage = (reason, barcode) => {
   const detail = reasons[reason] || reason;
   if (wrongItem.has(reason)) return `Barcode sai mẫu (${barcode}): ${detail} Không nhận barcode này.`;
@@ -80,7 +87,7 @@ const scanRejectMessage = (reason, barcode) => {
   return `Không nhận barcode ${barcode}: ${detail}`;
 };
 
-/** Displays recording upload progress, local storage use, and actionable errors. */
+/** Hiển thị tiến độ tải video, dung lượng lưu trên máy và các lỗi cần xử lý. */
 function VideoUploadStatusPanel({ queue }) {
   const jobs = queue.jobs;
   const active = jobs.filter((job) => job.status !== 'COMPLETED');
@@ -103,14 +110,14 @@ function VideoUploadStatusPanel({ queue }) {
       <div>Quay lúc {formatDate(job.createdAt)}{job.nextRetryAt ? ` · hệ thống sẽ thử lại ${formatDate(job.nextRetryAt)}` : ''}</div>
       {job.lastError && <div role="alert" style={{ color: 'var(--ara-error)' }}>{reasons[job.lastError] || job.lastError}</div>}
       {job.autoRetry === false && <div role="alert" style={{ color: 'var(--ara-error)' }}>Video vẫn ở thiết bị. Hãy báo quản lý để kiểm tra.
-        {/* After the manager reconciles stock, the same recording can be submitted again without re-filming. */}
+        {/* Sau khi quản lý đối chiếu lại tồn kho, có thể gửi lại cùng video mà không cần quay lại. */}
         <button type="button" className="btn-ara-secondary" style={{ marginLeft: '.5rem' }}
           onClick={() => packingVideoUploadManager.retry(job.recordingId)}>Thử lưu lại</button></div>}
     </div>)}
   </section>;
 }
 
-// Keep the station ID stable within this tab so the backend lease identifies one station.
+// Giữ id trạm cố định trong tab này để backend nhận diện quyền giữ phiên của một trạm.
 const stationId = (() => {
   const saved = sessionStorage.getItem('arawms_packing_station_id');
   if (saved) return saved;
@@ -119,8 +126,8 @@ const stationId = (() => {
   return id;
 })();
 
-/** Runs the station workflow from order QR through unit scans and video capture.
- * Preserves upload progress and session state when a recording must retry. */
+/** UC-092 - Chạy toàn bộ quy trình tại trạm: quét QR đơn, quét từng sản phẩm và quay video.
+ * Giữ tiến độ tải và trạng thái phiên khi video phải gửi lại. */
 export default function WarehousePackingPage() {
   const [qrInput, setQrInput] = useState('');
   const [barcodeInput, setBarcodeInput] = useState('');
@@ -157,17 +164,17 @@ export default function WarehousePackingPage() {
     return true;
   };
 
-  // Subscribe to the shared upload queue so progress updates appear in this view.
+  // Đăng ký hàng đợi tải lên dùng chung để tiến độ hiển thị trên màn hình này.
   useEffect(() => packingVideoUploadManager.subscribe(setQueue), []);
 
-  /** Displays a brief result for a scan without replacing persistent errors. */
+  /** Hiển thị nhanh kết quả một lượt quét mà không thay thế các lỗi đang hiển thị. */
   const showScanNotice = (value) => {
     clearTimeout(noticeTimerRef.current);
     setScanNotice(value);
     noticeTimerRef.current = setTimeout(() => setScanNotice(''), 3000);
   };
 
-  /** Stops QR or barcode scanning and invalidates pending camera requests. */
+  /** Dừng quét QR / barcode và hủy các yêu cầu camera đang chờ. */
   const stopCamera = () => {
     cameraRequestRef.current += 1;
     controlsRef.current?.stop();
@@ -175,7 +182,7 @@ export default function WarehousePackingPage() {
     setCameraMode(null);
   };
 
-  // Preserve an active recording in the local queue when the page unmounts.
+  // Giữ video đang quay trong hàng đợi cục bộ khi rời trang.
   useEffect(() => () => {
     cameraRequestRef.current += 1;
     const active = recorderRef.current;
@@ -198,7 +205,7 @@ export default function WarehousePackingPage() {
   }, []);
 
   useEffect(() => {
-    /** Warns before a page unload while the local recorder is still active. */
+    /** Cảnh báo trước khi rời trang khi máy quay cục bộ vẫn đang ghi. */
     const warnBeforeLeaving = (event) => {
       if (recorderRef.current) {
         event.preventDefault();
@@ -209,7 +216,7 @@ export default function WarehousePackingPage() {
     return () => window.removeEventListener('beforeunload', warnBeforeLeaving);
   }, []);
 
-  /** Starts recording the current camera stream; persistence follows when recording stops. */
+  /** UC-092 - Bắt đầu quay luồng camera hiện tại; việc lưu trữ thực hiện khi dừng quay. */
   const startRecording = async () => {
     if (!window.indexedDB || !navigator.storage?.getDirectory) throw new Error('Trình duyệt này cần IndexedDB và OPFS để lưu video an toàn.');
     const { usage, quota } = await storageEstimate();
@@ -241,7 +248,7 @@ export default function WarehousePackingPage() {
     setRecording(true);
   };
 
-  /** Stops recording and queues the video in OPFS and IndexedDB. */
+  /** UC-092 - Dừng quay và đưa video vào hàng đợi (lưu ở OPFS và IndexedDB). */
   const stopRecordingAndQueueVideo = async (activeSession) => {
     const active = recorderRef.current;
     if (!active) throw new Error('Video của đơn chưa được quay.');
@@ -256,7 +263,7 @@ export default function WarehousePackingPage() {
     packingVideoUploadManager.pump();
   };
 
-  /** Fetches an authorized saved recording for playback. */
+  /** Tải video đã lưu (có kiểm tra quyền) để xem lại. */
   const viewSavedVideo = async () => {
     if (!session) return;
     setError('');
@@ -268,7 +275,7 @@ export default function WarehousePackingPage() {
     } catch (err) { setError(`Không xem được video: ${err.message}`); }
   };
 
-  // Renew the station lease each minute while its packing session is open.
+  // Gia hạn quyền giữ phiên của trạm mỗi phút khi phiên đóng gói đang mở.
   useEffect(() => {
     if (!session) return undefined;
     const timer = setInterval(async () => {
@@ -288,7 +295,7 @@ export default function WarehousePackingPage() {
     return () => clearInterval(timer);
   }, [session?.id, session?.leaseVersion]);
 
-  /** Finalizes the current recording before opening the next scanned order. */
+  /** Hoàn tất video hiện tại trước khi mở đơn tiếp theo vừa quét. */
   const openPackingOrderFromQr = async (value) => {
     if (busyRef.current) return;
     if (blockedByStocktake()) return;
@@ -302,14 +309,14 @@ export default function WarehousePackingPage() {
         throw new Error('Hãy mở camera trước để quay video cho đơn.');
       }
       if (sessionRef.current) {
-        // Check the next QR before ending the current recording.
+        // Kiểm tra QR đơn tiếp theo trước khi kết thúc video hiện tại.
         const nextOrder = await packingSessionService.resolveOrderQr(qrValue);
         if (nextOrder.data.order.id === sessionRef.current.orderId) {
           setMessage('QR này thuộc đơn đang quay. Tiếp tục quay và quét QR đơn khác khi hoàn tất.');
           return;
         }
         const previous = sessionRef.current;
-        // A video for an incomplete order is rejected by the server (SCAN_INCOMPLETE) and blocks re-packing.
+        // Video của đơn chưa quét đủ sẽ bị máy chủ từ chối (SCAN_INCOMPLETE) và chặn việc đóng lại.
         if (recorderRef.current && previous.state !== 'READY_TO_RECORD') throw new Error(incompleteScanMessage(previous));
         const queued = (await listPendingVideos()).some((job) => job.sessionId === previous.id && job.status !== 'COMPLETED');
         if (recorderRef.current) await stopRecordingAndQueueVideo(previous);
@@ -350,8 +357,8 @@ export default function WarehousePackingPage() {
     finally { busyRef.current = false; setBusy(false); }
   };
 
-  /** Sends one unit barcode for server validation against the order SKU and FIFO pick.
-   * Accepted scans update progress; rejected scans show the specific rule that failed.
+  /** UC-092 - Gửi một barcode sản phẩm để máy chủ kiểm tra với SKU của đơn và lượt lấy FIFO.
+   * Lượt quét hợp lệ cập nhật tiến độ; lượt bị từ chối hiển thị đúng quy tắc bị vi phạm.
    */
   const scanBarcode = async (value) => {
     const activeSession = sessionRef.current;
@@ -374,7 +381,7 @@ export default function WarehousePackingPage() {
       if (response.data.result === 'ACCEPTED') {
         showScanNotice(`✓ Đã quét barcode ${barcode}`);
       } else {
-        // Rejected scans are errors (red), never a green status message.
+        // Lượt quét bị từ chối là lỗi (màu đỏ), không bao giờ là thông báo màu xanh.
         setError(scanRejectMessage(response.data.reason, barcode));
       }
     } catch (err) {
@@ -385,7 +392,7 @@ export default function WarehousePackingPage() {
     finally { busyRef.current = false; setBusy(false); }
   };
 
-  /** Removes a scanned unit during recording so it can be replaced. */
+  /** Gỡ một sản phẩm đã quét trong lúc quay để thay bằng sản phẩm khác. */
   const removeScannedBarcode = async (barcode) => {
     const activeSession = sessionRef.current;
     if (!activeSession || !recording || busyRef.current) return;
@@ -405,7 +412,7 @@ export default function WarehousePackingPage() {
     finally { busyRef.current = false; setBusy(false); }
   };
 
-  /** Queues the recording before releasing the station lease. */
+  /** Đưa video vào hàng đợi trước khi nhả quyền giữ phiên của trạm. */
   const saveVideoAndReleaseOrder = async () => {
     if (!session) return;
     if (blockedByStocktake()) return;
@@ -426,7 +433,7 @@ export default function WarehousePackingPage() {
     finally { busyRef.current = false; setBusy(false); }
   };
 
-  /** Discards the current attempt only when no video is awaiting upload. */
+  /** Chỉ hủy lượt đóng gói hiện tại khi không có video nào đang chờ tải lên. */
   const discardCurrentPackingAttempt = async () => {
     const activeSession = sessionRef.current;
     if (!activeSession || !recorderRef.current || busyRef.current) return;
@@ -481,7 +488,7 @@ export default function WarehousePackingPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stocktakeLock?._id]);
 
-  /** Starts QR and Code 128 scanning while suppressing consecutive duplicate reads. */
+  /** Bắt đầu quét QR và Code 128, bỏ qua các lượt đọc trùng liên tiếp. */
   const startCamera = async () => {
     setError('');
     navigator.storage?.persist?.().catch(() => {});
@@ -523,7 +530,7 @@ export default function WarehousePackingPage() {
   };
 
   return (
-    <main className="packing-page">
+    <main className="packing-page" style={PAGE_CONTAINER_STYLE}>
       <p className="packing-crumb">Trang chủ <span>/</span> Đóng hàng</p>
       <header className="packing-heading"><div><h1>Đóng hàng</h1><p>Quét QR đơn, đối soát từng sản phẩm rồi quay video đóng gói.</p></div><div className="packing-heading-actions"><span className="packing-warehouse">Kho Tổng TP.HCM</span><span className={`packing-network ${queue.online ? 'is-online' : 'is-offline'}`}>{queue.online ? 'Đang kết nối' : 'Mất kết nối'}</span></div></header>
       <ol className="packing-steps"><li className="is-current">1 <span>Quét QR đơn</span></li><li className={session ? 'is-current' : ''}>2 <span>Quét đủ từng chiếc</span></li><li className={recording ? 'is-current' : ''}>3 <span>Quay video</span></li><li className={session?.video ? 'is-current' : ''}>4 <span>Lưu và chờ tải</span></li></ol>

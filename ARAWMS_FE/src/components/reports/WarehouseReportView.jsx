@@ -24,7 +24,7 @@ const STATUS = { SELLING: ['Đang bán', 'ready'], STOPPED: ['Ngừng bán', 'mu
 const WAREHOUSE = { FINISHED_GOODS: 'Kho thành phẩm', RAW_MATERIAL: 'Kho nguyên phụ liệu', DEFECT_QUARANTINE: 'Khu hàng lỗi', ALL: 'Cả hai kho' };
 const ROLL = { PENDING_QC: 'Chờ kiểm', QC_PASSED: 'Đạt, chờ lên kệ', IN_STOCK: 'Trong kho', REMNANT_RETURNED: 'Vải thừa trả về',
   DEFECTIVE: 'Lỗi cách ly', ISSUED_FOR_CUTTING: 'Đã cấp cắt', DEPLETED: 'Đã hết', RETURNED_TO_SUPPLIER: 'Đã trả NCC' };
-const STOCKTAKE = { WAITING: 'Chờ kiểm', FROZEN_COUNTING: 'Đang đếm', VARIANCE_REVIEW: 'Chờ duyệt chênh lệch', APPROVED_PENDING_ADJUSTMENT: 'Đã duyệt, chờ điều chỉnh', RECOUNT_REQUESTED: 'Đã yêu cầu kiểm lại',
+const STOCKTAKE = { WAITING: 'Chờ kiểm', FROZEN_COUNTING: 'Đang đếm', VARIANCE_REVIEW: 'Chờ duyệt chênh lệch', APPROVED_PENDING_ADJUSTMENT: 'Đã duyệt, chờ điều chỉnh',
   APPROVED_COMPLETED: 'Đã duyệt', CANCELLED: 'Đã hủy' };
 const CONDITION = { GOOD_INTACT: 'Nguyên vẹn', MISSING_TAG: 'Mất tem', DIRTY_OR_DAMAGED: 'Bẩn / hỏng', DEFECTIVE_SEWING: 'Lỗi may',
   WRONG_ITEM: 'Sai sản phẩm', USED: 'Đã qua sử dụng' };

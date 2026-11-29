@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { formatMaterialUnit } from '../../utils/materialUnits';
+import { materialUnitLabel } from '../../utils/materialUnits';
 
 const pageSize = 20;
 const materialStatus = {
@@ -9,14 +9,16 @@ const materialStatus = {
   WAITING_QC: 'Chờ kiểm tra', READY_TO_CONFIRM: 'Chờ xác nhận',
   COMPLETED: 'Đã hoàn thành', CANCELLED: 'Đã hủy',
 };
+// Định dạng số lượng theo kiểu Việt Nam (tối đa 3 chữ số thập phân)
 const quantity = (value) => Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
 
-/** Combines the two technician request queues for lookup without changing their receiving workflows. */
+/** UC-055, UC-063 - Gộp hai hàng đợi yêu cầu nhập của kỹ thuật (thành phẩm và nguyên phụ liệu) để tra cứu, không đổi luồng nhận hàng riêng của từng loại. */
 export default function UnifiedTechnicalInboundList({ finishedRequests, materialRequests, loading, error,
   onRefresh, onOpen }) {
   const [warehouse, setWarehouse] = useState('');
   const [completion, setCompletion] = useState('');
   const [page, setPage] = useState(1);
+  // Gộp và lọc yêu cầu theo loại kho, trạng thái hoàn tất và từ khóa
   const requests = useMemo(() => [
     ...finishedRequests.map((request) => ({ ...request, warehouse: 'FINISHED_GOODS',
       completed: request.status === 'COMPLETED' || Boolean(request.receiptId),
@@ -31,6 +33,7 @@ export default function UnifiedTechnicalInboundList({ finishedRequests, material
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pages);
   const visible = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  // Đổi bộ lọc kho / trạng thái và quay về trang 1
   const changeWarehouse = (value) => { setWarehouse(value); setPage(1); };
   const changeCompletion = (value) => { setCompletion(value); setPage(1); };
 
@@ -65,7 +68,7 @@ export default function UnifiedTechnicalInboundList({ finishedRequests, material
           <div key={line.skuId}>{line.skuCode}: {quantity(line.expectedQty)} đạt KCS</div>) :
           request.requestLines?.map((line, index) => <div key={line.clientLineId || index}>
             {line.rawMaterialId?.materialCode || line.rawMaterialId?.materialName || 'Vật tư không còn trong danh mục'}:
-            {' '}{quantity(line.receivedQty)} / {quantity(line.acceptedQty ?? line.requestedQty)} {formatMaterialUnit(line.rawMaterialId?.unit)}
+            {' '}{quantity(line.receivedQty)} / {quantity(line.acceptedQty ?? line.requestedQty)} {materialUnitLabel(line.rawMaterialId?.unit)}
           </div>)}</td>
         <td>{request.date ? new Date(request.date).toLocaleString('vi-VN') : '—'}</td>
         <td>{request.warehouse === 'FINISHED_GOODS'

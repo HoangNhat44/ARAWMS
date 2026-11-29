@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * @title        : Inbound Progress Page
+ * @title        : Trang tiến độ nhập kho (UC-063, UC-061, UC-057, UC-055)
  * @author       : AraWMS Team
  * @createdDate  : 2026-11-11
  * @lastModified : 2026-11-11
@@ -9,8 +9,8 @@
  *                 - Danh sách phiếu nhập thành phẩm gần đây kèm chức năng in tem Barcode.
  *                 - Tiến độ phân bổ và cất hàng theo từng Rack / Tầng / Ô kệ (Location).
  *                 - Danh sách hàng nhập chờ phân bổ vị trí lưu trữ.
- * @module       : Warehouse / Inbound Progress
- * @layer        : Front-end (Page)
+ * @module       : Kho / Tiến độ nhập kho
+ * @layer        : Giao diện (Page)
  * ============================================================================
  */
 
@@ -27,6 +27,8 @@ import WarehouseRequestDialog from '../../components/warehouse/WarehouseRequestD
 import PendingReceiptAllocation from '../../components/warehouse/PendingReceiptAllocation';
 import '../../styles/finishedGoods.css';
 import { useRealtimeRefresh } from '../../hooks/useRealtimeRefresh';
+// Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
+import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
 
 const panel = {
   background: '#fff',
@@ -36,6 +38,7 @@ const panel = {
   boxShadow: 'var(--ara-shadow-sm)',
 };
 
+/** UC-063 - Trang theo dõi tiến độ nhập kho, phân bổ vị trí (UC-061) và in tem (UC-057) của Quản lý kho. */
 export default function InboundProgressPage() {
   const { user } = useAuth();
   const ownerId = user?.id || user?._id;
@@ -70,7 +73,7 @@ export default function InboundProgressPage() {
     }
   };
 
-  // Tải tiến độ nhập kho
+  // UC-063 - Tải tiến độ nhập kho
   const loadInboundProgress = async () => {
     if (!navigator.onLine) return;
     setProgressLoading(true);
@@ -85,7 +88,7 @@ export default function InboundProgressPage() {
     }
   };
 
-  // Tải các yêu cầu nhập kỹ thuật liên quan
+  // UC-055 - Tải các yêu cầu nhập kỹ thuật liên quan
   const loadTechnicalRequests = async () => {
     if (!navigator.onLine) return;
     try {
@@ -121,7 +124,7 @@ export default function InboundProgressPage() {
     }
   };
 
-  // Tải danh sách phiếu chờ phân bổ vị trí
+  // UC-061 - Tải danh sách phiếu chờ phân bổ vị trí
   const loadPendingReceipts = async () => {
     if (!navigator.onLine) return;
     try {
@@ -148,7 +151,7 @@ export default function InboundProgressPage() {
     }
   };
 
-  // In tem mã vạch thành phẩm
+  // UC-057 - In tem mã vạch thành phẩm
   const printDocumentBarcodes = async (document) => {
     try {
       const tab = window.open('', '_blank');
@@ -180,17 +183,17 @@ export default function InboundProgressPage() {
   }, [ownerId]);
 
   return (
-    <main className="finished-goods-page" style={{ padding: '1.5rem', maxWidth: '1440px', margin: '0 auto' }}>
-      {/* Breadcrumb */}
+    <main className="finished-goods-page" style={PAGE_CONTAINER_STYLE}>
+      {/* Đường dẫn điều hướng (breadcrumb) */}
       <nav className="product-breadcrumb" aria-label="Đường dẫn">
         <Link to="/">Trang chủ</Link>
         <span>/</span>
-        <Link to="/warehouse/finished-goods">Quản lý kho</Link>
+        <Link to="/warehouse/dashboard">Quản lý kho</Link>
         <span>/</span>
         <strong>Tiến độ nhập kho</strong>
       </nav>
 
-      {/* Page Header */}
+      {/* Tiêu đề trang */}
       <div className="product-page-head finished-goods-hero" style={{ marginBottom: '1.5rem' }}>
         <div className="finished-goods-intro">
           <div
@@ -235,7 +238,7 @@ export default function InboundProgressPage() {
         </div>
       </div>
 
-      {/* KPI Cards Grid */}
+      {/* Lưới thẻ KPI */}
       <div
         style={{
           display: 'grid',

@@ -12,7 +12,7 @@ const router = express.Router();
  */
 router.post('/services', async (req, res, next) => {
   try {
-    const { from_district_id = 1444, to_district_id = 1442 } = req.body;
+    const { from_district_id, to_district_id } = req.body;
     const result = await ghnService.getAvailableServices(from_district_id, to_district_id);
     return res.status(200).json(result);
   } catch (error) {

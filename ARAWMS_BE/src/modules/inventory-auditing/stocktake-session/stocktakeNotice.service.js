@@ -2,7 +2,7 @@
  * File: stocktakeNotice.service.js
  * Author: Duy Anh
  * Date: 2026-11-20
- * Description: Báo lịch kiểm kê cho nhân viên kỹ thuật được giao (chuẩn bị đi kiểm) và nhân viên kho
+ * Mô tả: UC-070 - Báo lịch kiểm kê cho nhân viên kỹ thuật được giao (chuẩn bị đi kiểm) và nhân viên kho
  * (kho thành phẩm khóa đóng hàng trong khung giờ đó). Kèm danh sách lịch sắp tới / đang diễn ra cho dải thông báo.
  */
 import StocktakeSession from '../../../models/StocktakeSession.model.js';
@@ -38,10 +38,6 @@ export function announceStocktakeStep(session, step, user, extra = {}) {
     notifyWorkflow({ ...base, type: 'INVENTORY_VARIANCE', users: inspector,
       title: `Báo cáo kiểm kê đã được duyệt: ${code}`,
       message: `Quản lý kho đã duyệt báo cáo kiểm kê ${code} (${where}).` });
-  } else if (step === 'RECOUNT') {
-    notifyWorkflow({ ...base, type: 'INVENTORY_VARIANCE', priority: 'HIGH', users: inspector,
-      title: `Báo cáo kiểm kê bị trả về: ${code}`,
-      message: `Quản lý kho yêu cầu kiểm kê lại ${code}${extra.reason ? `. Lý do: ${extra.reason}` : ''}${extra.recountCode ? `. Phiên kiểm lại: ${extra.recountCode}` : ''}.` });
   } else if (step === 'ADJUSTED') {
     const accountantUrl = session.warehouseType === 'FINISHED_GOODS'
       ? ROLE_PAGES.ACCOUNTANT.productValuation : ROLE_PAGES.ACCOUNTANT.materialValuation;
@@ -55,7 +51,9 @@ export function announceStocktakeStep(session, step, user, extra = {}) {
 }
 
 const WAREHOUSE = { RAW_MATERIAL: 'kho nguyên phụ liệu', FINISHED_GOODS: 'kho thành phẩm', ALL: 'toàn bộ kho' };
+// Kiểm kê kho thành phẩm (hoặc toàn bộ) sẽ khóa việc đóng hàng trong khung giờ kiểm
 export const locksPacking = (session) => ['FINISHED_GOODS', 'ALL'].includes(session.warehouseType);
+// Định dạng giờ và ngày theo giờ Việt Nam
 const vnClock = (date) => new Date(date).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
 const vnDate = (date) => new Date(date).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric' });
 // Vd "22/11/2026 · 07:30 – 09:30"; khung giờ qua ngày khác thì ghi rõ ngày kết thúc.
@@ -63,15 +61,15 @@ export const windowText = (session) => vnDate(session.scheduledAt) === vnDate(se
   ? `${vnDate(session.scheduledAt)} · ${vnClock(session.scheduledAt)} – ${vnClock(session.dueAt)}`
   : `${vnDate(session.scheduledAt)} ${vnClock(session.scheduledAt)} – ${vnDate(session.dueAt)} ${vnClock(session.dueAt)}`;
 
-/** Gửi thông báo khi phát lệnh kiểm kê (hoặc kiểm lại). Lỗi gửi thông báo không làm hỏng việc tạo lệnh. */
-export async function notifyStocktakeScheduled(session, user, { recount = false } = {}) {
+/** UC-068, UC-069 - Gửi thông báo lịch kiểm kê cho nhân viên kỹ thuật được giao và nhân viên kho. Lỗi gửi thông báo không làm hỏng việc tạo lệnh. */
+export async function notifyStocktakeScheduled(session, user) {
   const where = `${WAREHOUSE[session.warehouseType] || 'kho'}${session.zoneCode ? ` · khu ${session.zoneCode}` : ''}`;
   const common = { type: 'STOCKTAKE_SCHEDULED', priority: 'HIGH', senderUserId: user?._id, senderRole: user?.roleCode || 'WAREHOUSE_MANAGER',
     metadata: { stocktakeSessionId: session._id, sessionCode: session.sessionCode, from: session.scheduledAt, to: session.dueAt, locksPacking: locksPacking(session) } };
   const jobs = [];
   if (session.inspectorId) {
     jobs.push(createNotification({ ...common, recipientRole: 'GARMENT_TECHNICIAN', recipientUserId: session.inspectorId,
-      title: `${recount ? 'Kiểm kê lại' : 'Lịch kiểm kê'} ${session.sessionCode}: ${windowText(session)}`,
+      title: `Lịch kiểm kê ${session.sessionCode}: ${windowText(session)}`,
       message: `Bạn được giao kiểm kê ${where} lúc ${windowText(session)}. Chuẩn bị máy quét và có mặt đúng giờ.${session.instructions ? ` Hướng dẫn: ${session.instructions}` : ''}`.slice(0, 2000),
       targetUrl: '/garment/stocktake-execution' }));
   }
@@ -82,7 +80,7 @@ export async function notifyStocktakeScheduled(session, user, { recount = false 
       : `Kho sẽ kiểm kê lúc ${windowText(session)}. Hạn chế di chuyển hàng trong khu được kiểm.` }));
   const results = await Promise.allSettled(jobs);
   for (const result of results) if (result.status === 'rejected') console.error('[stocktake] Không gửi được thông báo:', result.reason?.message);
-  publishStocktakeChanged(session, recount ? 'RECOUNT_SCHEDULED' : 'SCHEDULED');
+  publishStocktakeChanged(session, 'SCHEDULED');
 }
 
 /** Lịch kiểm kê sắp tới (7 ngày) hoặc đang diễn ra, cho dải thông báo của nhân viên kho / kỹ thuật. */
@@ -93,7 +91,7 @@ export async function upcomingStocktakes(user) {
   // Kỹ thuật chỉ cần lịch mình được giao; kho cần mọi lịch (để biết khi nào khóa đóng hàng).
   if (user?.roleCode === 'GARMENT_TECHNICIAN') filter.inspectorId = user._id;
   const sessions = await StocktakeSession.find(filter).sort({ scheduledAt: 1 }).limit(10)
-    .select('sessionCode name warehouseType zoneCode scheduledAt dueAt status recountOfSessionId').lean();
+    .select('sessionCode name warehouseType zoneCode scheduledAt dueAt status').lean();
   return sessions.map((session) => ({ ...session, locksPacking: locksPacking(session),
     active: session.scheduledAt <= now && session.dueAt > now }));
 }

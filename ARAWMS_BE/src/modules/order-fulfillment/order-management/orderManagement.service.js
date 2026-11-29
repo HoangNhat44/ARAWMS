@@ -20,6 +20,7 @@ import Customer from '../../../models/Customer.model.js';
 import InventoryTransaction from '../../../models/InventoryTransaction.model.js';
 import CounterSequence from '../../../models/CounterSequence.model.js';
 import SystemLog from '../../../models/SystemLog.model.js';
+import User from '../../../models/User.model.js';
 import { ORDER_STATUS, getOrderStatusLabel } from '../../../common/constants/enums.js';
 import notificationTemplateService from '../../conversational-commerce/chat-interface/notificationTemplate.service.js';
 import {
@@ -1134,12 +1135,11 @@ export const getOrderList = async (filters, user) => {
   const { status, search, page = 1, limit = 20 } = filters;
   const baseQuery = {};
 
-  // 1. Phạm vi dữ liệu: Seller mặc định chỉ thấy đơn của mình
-  if (user.roleCode === 'SELLER') {
-    if (filters.viewAll !== 'true') {
-      baseQuery.sellerId = user._id;
-    }
-  } else if (filters.sellerId) {
+  // 1. Phạm vi dữ liệu: mọi role đều thấy toàn bộ đơn, có thể lọc theo nhân viên phụ trách.
+  //    sellerId = 'ME' là lối tắt cho "đơn của tôi"; viewAll = 'false' giữ hành vi cũ của Seller.
+  if (filters.sellerId === 'ME' || (user.roleCode === 'SELLER' && filters.viewAll === 'false')) {
+    baseQuery.sellerId = user._id;
+  } else if (filters.sellerId && filters.sellerId !== 'ALL' && mongoose.isValidObjectId(filters.sellerId)) {
     baseQuery.sellerId = new mongoose.Types.ObjectId(filters.sellerId);
   }
 
@@ -1211,6 +1211,8 @@ export const getOrderList = async (filters, user) => {
   let searchCondition = null;
   if (search && search.trim()) {
     const re = new RegExp(escapeRegex(search.trim()), 'i');
+    // Cho phép tìm theo tên / mã nhân viên phụ trách đơn
+    const matchedStaff = await User.find({ $or: [{ fullName: re }, { employeeCode: re }] }).select('_id').lean();
     searchCondition = {
       $or: [
         { orderCode: re },
@@ -1219,6 +1221,7 @@ export const getOrderList = async (filters, user) => {
         { 'shippingRecipient.name': re },
         { 'shippingRecipient.phone': re },
         { 'items.skuCode': re },
+        ...(matchedStaff.length ? [{ sellerId: { $in: matchedStaff.map((u) => u._id) } }] : []),
       ],
     };
   }
@@ -1238,19 +1241,50 @@ export const getOrderList = async (filters, user) => {
   const sortField = SORTABLE_FIELDS[filters.sortBy] || 'createdAt';
   const sortDir = filters.sortDir === 'asc' ? 1 : -1;
 
-  const [orders, total, countsAgg] = await Promise.all([
-    SalesOrder.find(query)
-      .populate('customerId', 'customerCode fullName phone facebookPsid')
-      .populate('sellerId', 'employeeCode fullName email')
-      .populate('items.skuId', 'skuCode styleName color size')
-      .sort({ [sortField]: sortDir, _id: sortDir })
-      .skip((pageNum - 1) * limitNum)
-      .limit(limitNum)
-      .lean(),
+  const populateOrders = (q) => q
+    .populate('customerId', 'customerCode fullName phone facebookPsid')
+    .populate('sellerId', 'employeeCode fullName email')
+    .populate('items.skuId', 'skuCode styleName color size')
+    .lean();
+
+  // Sắp xếp theo tên nhân viên phải join sang users, nên lấy thứ tự _id bằng aggregate rồi mới populate
+  const fetchPage = async () => {
+    if (filters.sortBy !== 'seller') {
+      return populateOrders(
+        SalesOrder.find(query)
+          .sort({ [sortField]: sortDir, _id: sortDir })
+          .skip((pageNum - 1) * limitNum)
+          .limit(limitNum)
+      );
+    }
+    const ordered = await SalesOrder.aggregate([
+      { $match: query },
+      { $lookup: { from: 'users', localField: 'sellerId', foreignField: '_id', as: 'seller' } },
+      { $addFields: { sellerName: { $ifNull: [{ $arrayElemAt: ['$seller.fullName', 0] }, ''] } } },
+      { $sort: { sellerName: sortDir, createdAt: -1, _id: -1 } },
+      { $skip: (pageNum - 1) * limitNum },
+      { $limit: limitNum },
+      { $project: { _id: 1 } },
+    ]);
+    const ids = ordered.map((o) => o._id);
+    const docs = await populateOrders(SalesOrder.find({ _id: { $in: ids } }));
+    const byId = new Map(docs.map((d) => [String(d._id), d]));
+    return ids.map((id) => byId.get(String(id))).filter(Boolean);
+  };
+
+  const [orders, total, countsAgg, sellerIds] = await Promise.all([
+    fetchPage(),
     SalesOrder.countDocuments(query),
     // 3. Đếm theo trạng thái trên cùng phạm vi lọc (bỏ qua bộ lọc status)
     SalesOrder.aggregate([{ $match: baseQuery }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
+    // 4. Danh sách nhân viên đã có đơn, phục vụ ô lọc theo nhân viên
+    SalesOrder.distinct('sellerId'),
   ]);
+
+  const sellers = await User.find({ _id: { $in: sellerIds } })
+    .select('employeeCode fullName roleCode')
+    .sort({ fullName: 1 })
+    .lean();
 
   const statusCounts = countsAgg.reduce((acc, c) => ({ ...acc, [c._id]: c.count }), {});
   statusCounts.ALL = countsAgg.reduce((sum, c) => sum + c.count, 0);
@@ -1258,6 +1292,7 @@ export const getOrderList = async (filters, user) => {
   return {
     items: orders,
     statusCounts,
+    sellers,
     pagination: {
       total,
       page: pageNum,

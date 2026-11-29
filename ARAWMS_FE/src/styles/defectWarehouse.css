@@ -28,3 +28,9 @@
   .dw-outbound-actions .btn-ara-primary { flex: 1 1 100%; }
   .dw-search { min-width: 0; flex: 1 1 100%; }
 }
+
+/* UC-066 - Chi tiết phiếu xuất hàng lỗi: từng dòng SKU và các tem đã xuất */
+.dw-ticket-line { padding: 6px 0; font-size: .85rem; }
+.dw-ticket-line + .dw-ticket-line { border-top: 1px dashed #eadfcf; }
+.dw-ticket-barcodes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.dw-ticket-barcodes code { padding: 2px 8px; border-radius: 6px; background: #f7f2ea; font-size: .78rem; }
