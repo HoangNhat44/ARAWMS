@@ -8,7 +8,7 @@ import { httpError } from '../../../common/utils/httpError.js';
 import { dashboardRange } from '../../managerial-financial-analytics/executive-dashboard/executiveDashboard.validation.js';
 /** Tạo bộ lọc theo kỳ, người thực hiện và đối tượng. Nếu bật truy vết, bắt buộc có khóa để xác định đối tượng hoặc người thao tác. */
 export const activityFilter = (query, trace = false) => {
-  // UC-10/11: Chỉ cho lọc bằng các trường hỗ trợ; không chuyển thẳng query của FE vào MongoDB.
+  // UC-017: Chỉ cho lọc bằng các trường hỗ trợ; không chuyển thẳng query của FE vào MongoDB.
   objectFields(query, ['page', 'limit', 'from', 'to', 'actorId', 'targetId', 'targetCode', 'action', 'majorFeature', 'search']);
   const { page, limit } = pagination(query);
   const filter = { isDeleted: { $ne: true } };
@@ -25,11 +25,11 @@ export const activityFilter = (query, trace = false) => {
     const search = escapedSearch(textField(query.search, 'Từ khóa', 100));
     filter.$or = ['action', 'targetCode', 'majorFeature', 'subFeature'].map((field) => ({ [field]: { $regex: search, $options: 'i' } }));
   }
-  // UC-11: Cần biết đang truy vết ai hoặc đối tượng nào, tránh trả toàn bộ log dưới tên truy vết.
+  // UC-017: Cần biết đang truy vết ai hoặc đối tượng nào, tránh trả toàn bộ log dưới tên truy vết.
   if (trace && !filter.actorId && !filter.targetId && !filter.targetCode) throw httpError(400, 'Truy vết cần mã đối tượng, mã nghiệp vụ hoặc ID người thực hiện.');
   return { filter, page, limit };
 };
-// UC-10/11: Các nhật ký cũ có thể chứa snapshot; ẩn khóa bảo mật trước khi trả FE.
+// UC-017: Các nhật ký cũ có thể chứa snapshot; ẩn khóa bảo mật trước khi trả FE.
 /** Chuẩn hóa dữ liệu nhật ký lồng nhau và loại trường chứa thông tin xác thực. Giới hạn số phần tử và độ sâu trả về. */
 export const redactActivity = (value, depth = 0) => {
   // Giới hạn độ sâu và độ dài mảng của dữ liệu cũ để phản hồi không phình quá lớn.

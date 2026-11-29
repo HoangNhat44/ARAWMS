@@ -44,7 +44,7 @@ const FG_GROUPS = [
     columns: [['SKU', (row) => row.skuCode], ['Tồn', (row) => nf(row.onHand)]] },
   { key: 'defective', title: 'Hàng lỗi / cách ly', hint: 'Hàng hoàn bị đánh giá lỗi',
     columns: [['SKU', (row) => row.skuCode], ['Trong kho lỗi', (row) => nf(row.inStock)], ['Chờ nhập kho lỗi', (row) => nf(row.pending)]] },
-  { key: 'unlabeled', title: 'Chưa dán barcode', hint: 'Chiếc trong lô chưa có tem',
+  { key: 'unlabeled', title: 'Chưa dán mã vạch', hint: 'Chiếc trong lô chưa có tem',
     columns: [['SKU', (row) => row.skuCode], ['Số chiếc chưa có tem', (row) => nf(row.quantity)]] },
 ];
 /** The 4 raw-material attention groups. */
@@ -73,7 +73,7 @@ function Table({ columns, rows, empty = 'Không có dữ liệu.' }) {
 }
 
 /** Attention groups as tiles; a tile opens its list. */
-function AttentionGroups({ groups, data }) {
+function AttentionGroups({ groups, data, showExplanations }) {
   const [open, setOpen] = useState(null);
   const active = groups.find((group) => group.key === open);
   return <>
@@ -81,7 +81,7 @@ function AttentionGroups({ groups, data }) {
       const count = data?.[group.key]?.length || 0;
       return <button type="button" key={group.key} className={`wr-attention ${count ? 'has-items' : ''} ${open === group.key ? 'is-open' : ''}`}
         aria-expanded={open === group.key} onClick={() => setOpen(open === group.key ? null : group.key)}>
-        <span>{group.title}</span><strong>{count}</strong><small>{group.hint}</small>
+        <span>{group.title}</span><strong>{count}</strong>{showExplanations && <small>{group.hint}</small>}
       </button>;
     })}</div>
     {active && <div className="wr-attention-list"><h3>{active.title}</h3>
@@ -178,8 +178,9 @@ function Highlights({ items }) {
  * @param {object} [props.comments] Comments to show (defaults to content.comments).
  * @param {boolean} [props.editable] Comments can be typed (draft only).
  * @param {(key: string, value: string) => void} [props.onCommentChange]
+ * @param {boolean} [props.showExplanations] Show explanatory captions alongside the report data.
  */
-export default function WarehouseReportView({ content, comments = content?.comments || {}, editable = false, onCommentChange }) {
+export default function WarehouseReportView({ content, comments = content?.comments || {}, editable = false, onCommentChange, showExplanations = true }) {
   if (!isWarehouseReportContent(content)) return <p className="fg-empty">Báo cáo chưa có số liệu.</p>;
   const { finishedGoods: fg, materials: rm, common } = content;
   const change = (key) => (value) => onCommentChange?.(key, value);
@@ -195,8 +196,8 @@ export default function WarehouseReportView({ content, comments = content?.comme
   const freeBins = sumBy(common.locations.byType, 'empty');
 
   return <div className="wr-report">
-    <p className="fg-stock-note">Số tồn và giá trị là số tại thời điểm tổng hợp ({new Date(content.generatedAt).toLocaleString('vi-VN')}).
-      Hàng hoàn, xuất cắt, kiểm kê và nhập – xuất tính theo kỳ {date(content.period.from)} – {date(new Date(content.period.to) - 1)}.</p>
+    <p className="fg-stock-note">Số liệu tổng hợp lúc {new Date(content.generatedAt).toLocaleString('vi-VN')}.
+      {showExplanations && <> Hàng hoàn, xuất cắt, kiểm kê và nhập – xuất tính theo kỳ {date(content.period.from)} – {date(new Date(content.period.to) - 1)}.</>}</p>
 
     {/* Tổng quan: the few numbers the Owner reads first. */}
     <section className="fg-metrics wr-summary" aria-label="Tổng quan báo cáo">
@@ -210,19 +211,19 @@ export default function WarehouseReportView({ content, comments = content?.comme
         hint={`Đang chứa ÷ sức chứa · ${nf(freeBins)}/${nf(common.locations.total)} ô trống`} />
     </section>
 
-    <Section tag="Phần A" title="Kho thành phẩm" description="Tồn kho, hàng cần xử lý và hàng hoàn về kho">
+    <Section tag="Phần A" title="Kho thành phẩm" description={showExplanations && 'Tồn kho, hàng cần xử lý và hàng hoàn về kho'}>
       <div className="fg-metrics wr-metrics">
         <Metric label="Tổng tồn" value={nf(fg.overview.onHand)} hint={`${nf(fg.overview.skuCount.selling)} SKU đang bán`} />
         <Metric label="Có thể xuất" value={nf(fg.overview.available)} hint={`Tồn − đang giữ (${nf(fg.overview.reserved)} giữ cho đơn)`} tone="available" />
         <Metric label="Hàng lỗi / cách ly" value={nf(fgDefect)} hint={`${nf(fg.overview.defect)} trong kho lỗi · ${nf(fg.overview.defectPending)} chờ nhập`} tone="defect" />
-        <Metric label="Giá trị tồn" value={vnd(fg.overview.value)} hint="Tồn × giá bán niêm yết của SKU" tone="value" />
+        <Metric label="Giá trị tồn" value={vnd(fg.overview.value)} hint={showExplanations && 'Tồn × giá bán niêm yết của SKU'} tone="value" />
       </div>
       <div className="wr-split" role="img" aria-label="Phân loại tồn kho thành phẩm">
         {fg.overview.split.map((part) => part.percent > 0 && <span key={part.key} className={`wr-split-${part.key}`} style={{ width: `${part.percent}%` }} />)}
       </div>
       <ul className="wr-legend">{fg.overview.split.map((part) => <li key={part.key}><i className={`wr-split-${part.key}`} />
         {part.label}: <strong>{part.percent}%</strong> ({nf(part.quantity)} chiếc)</li>)}</ul>
-      <p className="wr-formula">Tỷ lệ = số chiếc của nhóm ÷ tổng 4 nhóm.</p>
+      {showExplanations && <p className="wr-formula">Tỷ lệ = số chiếc của nhóm ÷ tổng 4 nhóm.</p>}
       <Highlights items={[
         { label: 'Cần xử lý', value: fgFlags.items ? `${nf(fgFlags.items)} mục ở ${fgFlags.groups} nhóm` : 'Không có', tone: fgFlags.items ? 'warn' : 'ok' },
         { label: 'SKU an toàn', value: `${fg.attention.safeRate}% (${nf(fg.attention.checkedSkus - fg.attention.flaggedSkus)}/${nf(fg.attention.checkedSkus)} SKU không có cảnh báo)` },
@@ -230,10 +231,10 @@ export default function WarehouseReportView({ content, comments = content?.comme
           ? `${nf(fg.returns.total)} chiếc · ${fg.returns.restockedPercent}% nhập lại · ${fg.returns.defectivePercent}% lỗi` : 'Không có' },
       ]} />
       <Details>
-        <h3>Tồn kho chi tiết (Sản phẩm → Màu → Size → Lô)</h3>
+        <h3>Tồn kho chi tiết (Sản phẩm → Màu → Kích cỡ → Lô)</h3>
         <ProductTree products={fg.products} />
         <h3>Hàng cần xử lý</h3>
-        <AttentionGroups groups={FG_GROUPS} data={fg.attention.groups} />
+        <AttentionGroups groups={FG_GROUPS} data={fg.attention.groups} showExplanations={showExplanations} />
         <h3>Hàng hoàn về kho trong kỳ</h3>
         {fg.returns.total ? <Table rows={[...fg.returns.byCondition, { key: 'RESULTS' }]} columns={[
           ['Tình trạng', (row) => (row.key === 'RESULTS' ? 'Kết quả theo phiếu (đạt / một phần / không đạt)' : CONDITION[row.key] || row.key)],
@@ -242,15 +243,15 @@ export default function WarehouseReportView({ content, comments = content?.comme
           : <p className="fg-empty">Không có phiếu kiểm hàng hoàn trong kỳ.</p>}
       </Details>
       <Comment label="Nhận xét của quản lý kho – Phần A" value={comments.finishedGoods} editable={editable} onChange={change('finishedGoods')}
-        placeholder="Nguyên nhân hàng hoàn, kiến nghị Owner duyệt thanh lý các mã ngừng bán…" />
+        placeholder="Nguyên nhân hàng hoàn, kiến nghị Chủ cửa hàng duyệt thanh lý các mã ngừng bán…" />
     </Section>
 
-    <Section tag="Phần B" title="Kho nguyên phụ liệu" description="Tồn kho vải, phụ liệu và xuất cho xưởng cắt">
+    <Section tag="Phần B" title="Kho nguyên phụ liệu" description={showExplanations && 'Tồn kho vải, phụ liệu và xuất cho xưởng cắt'}>
       <div className="fg-metrics wr-metrics">
         <Metric label="Vải" value={perUnit(fabric, 'onHand')} hint={`${nf(rm.overview.rollCount)} cuộn · ${nf(rm.overview.remnantRollCount)} cuộn vải thừa`} />
         <Metric label="Phụ liệu" value={perUnit(auxiliary, 'onHand')} hint={`${nf(rm.overview.materialCount)} mã nguyên phụ liệu`} />
         <Metric label="Cần xử lý" value={nf(rmFlags.items)} hint={rmFlags.items ? `${rmFlags.groups} nhóm có mục cần xử lý` : 'Không có mục nào'} tone={rmFlags.items ? 'defect' : ''} />
-        <Metric label="Giá trị tồn" value={vnd(rm.overview.value)} hint="Tồn × đơn giá nguyên liệu" tone="value" />
+        <Metric label="Giá trị tồn" value={vnd(rm.overview.value)} hint={showExplanations && 'Tồn × đơn giá nguyên liệu'} tone="value" />
       </div>
       <Highlights items={[
         { label: 'Xuất cho xưởng cắt trong kỳ', value: rm.cutting.lines ? `${nf(rm.cutting.documents)} phiếu · `
@@ -268,21 +269,21 @@ export default function WarehouseReportView({ content, comments = content?.comme
         <Table rows={rm.rolls} empty="Không có cuộn vải nào trong kho." columns={[['Mã cuộn', (row) => <code>{row.rollBarcode}</code>],
           ['Vải', (row) => `${row.materialCode} ${row.materialName}`], ['Khổ (cm)', (row) => nf(row.widthCm)], ['Ban đầu (mét)', (row) => nf(row.initialMeters)],
           ['Còn lại (mét)', (row) => nf(row.remainingMeters)], ['Đã dùng (mét)', (row) => nf(row.usedMeters)],
-          ['Vải thừa', (row) => (row.isRemnant ? 'Có' : '—')], ['Vị trí', (row) => row.locationCode || '—'], ['Trạng thái', (row) => ROLL[row.status] || row.status]]} />
+          ['Vải thừa', (row) => (row.isRemnant ? 'Có' : '—')], ['Vị trí', (row) => row.locationCode || '—'], ['Trạng thái', (row) => ROLL[row.status] || 'Chưa cập nhật']]} />
         <h3>Hàng cần xử lý</h3>
-        <AttentionGroups groups={RM_GROUPS} data={rm.attention} />
+        <AttentionGroups groups={RM_GROUPS} data={rm.attention} showExplanations={showExplanations} />
       </Details>
       <Comment label="Nhận xét của quản lý kho – Phần B" value={comments.materials} editable={editable} onChange={change('materials')}
         placeholder="Thiếu hụt, hàng lỗi, đề xuất với nhà cung cấp…" />
     </Section>
 
-    <Section tag="Phần C" title="Hoạt động chung của hai kho" description="Vị trí kho, kiểm kê và nhập – xuất trong kỳ">
+    <Section tag="Phần C" title="Hoạt động chung của hai kho" description={showExplanations && 'Vị trí kho, kiểm kê và nhập – xuất trong kỳ'}>
       <div className="fg-metrics wr-metrics">
-        <Metric label="Lấp đầy kho" value={`${common.locations.fillPercent}%`} hint="Đang chứa ÷ sức chứa các ô có giới hạn" />
+        <Metric label="Lấp đầy kho" value={`${common.locations.fillPercent}%`} hint={showExplanations && 'Đang chứa ÷ sức chứa các ô có giới hạn'} />
         <Metric label="Ô còn trống" value={`${nf(freeBins)} / ${nf(common.locations.total)}`} hint={`${nf(common.locations.unplacedFinishedUnits)} chiếc thành phẩm chưa xếp kệ`} />
         <Metric label="Kiểm kê khớp" value={counted > 0 ? `${stock.matchedPercent}%` : '—'}
           hint={stock.sessions.length ? `${nf(stock.sessions.length)} đợt · khớp ÷ dòng đã đếm` : 'Không có đợt kiểm kê trong kỳ'} tone="available" />
-        <Metric label="Giao dịch kho" value={nf(movementCount)} hint="Số giao dịch nhập – xuất trong kỳ" />
+        <Metric label="Giao dịch kho" value={nf(movementCount)} hint={showExplanations && 'Số giao dịch nhập – xuất trong kỳ'} />
       </div>
       {stock.sessions.length > 0 && <Highlights items={[
         { label: 'Chênh lệch kiểm kê', value: `Thừa ${nf(stock.over)} dòng (${vnd(stock.overValue)}) · Thiếu ${nf(stock.short)} dòng (${vnd(stock.shortValue)})`,
@@ -297,7 +298,7 @@ export default function WarehouseReportView({ content, comments = content?.comme
         <h3>Kết quả kiểm kê trong kỳ</h3>
         <Table rows={stock.sessions} empty="Không có đợt kiểm kê nào trong kỳ." columns={[['Mã đợt', (row) => row.sessionCode], ['Tên', (row) => row.name || '—'],
           ['Kho', (row) => WAREHOUSE[row.warehouseType] || row.warehouseType], ['Ngày', (row) => date(row.scheduledAt)],
-          ['Người kiểm', (row) => row.inspector || '—'], ['Trạng thái', (row) => STOCKTAKE[row.status] || row.status],
+          ['Người kiểm', (row) => row.inspector || '—'], ['Trạng thái', (row) => STOCKTAKE[row.status] || 'Chưa cập nhật'],
           ['Khớp / Thừa / Thiếu', (row) => `${nf(row.matched)} / ${nf(row.over)} / ${nf(row.short)}`]]} />
         <h3>Tổng hợp nhập – xuất trong kỳ</h3>
         <Table rows={common.movements} empty="Không có giao dịch kho nào trong kỳ." columns={[['Kho', (row) => WAREHOUSE[row.warehouseType] || row.warehouseType],
@@ -307,10 +308,10 @@ export default function WarehouseReportView({ content, comments = content?.comme
         placeholder="Tổng kết vận hành kho trong kỳ…" />
     </Section>
 
-    <p className="fg-stock-note wr-seal">
-      {content.seal ? <>Số liệu đã khóa khi gửi Owner lúc {new Date(content.seal.sealedAt).toLocaleString('vi-VN')}{content.seal.sealedBy ? ` bởi ${content.seal.sealedBy}` : ''}.
+    {(content.seal || showExplanations) && <p className="fg-stock-note wr-seal">
+      {content.seal ? <>Số liệu đã khóa khi gửi Chủ cửa hàng lúc {new Date(content.seal.sealedAt).toLocaleString('vi-VN')}{content.seal.sealedBy ? ` bởi ${content.seal.sealedBy}` : ''}.
         Dấu kiểm tra: <code>{content.seal.hash.slice(0, 16)}…</code></>
-        : <>Số liệu do hệ thống tự tổng hợp, không sửa tay. Khi gửi Owner, số liệu được đóng băng và đóng dấu kiểm tra, lưu vĩnh viễn.</>}
-    </p>
+        : <>Số liệu do hệ thống tự tổng hợp, không sửa tay. Khi gửi Chủ cửa hàng, số liệu được đóng băng và đóng dấu kiểm tra, lưu vĩnh viễn.</>}
+    </p>}
   </div>;
 }

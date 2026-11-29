@@ -46,13 +46,13 @@ export const listEmployees = async (query) => {
 /** Kiểm tra thông tin, băm mật khẩu tạm và lưu nhân viên cùng nhật ký. Trả hồ sơ quản trị để giao diện cập nhật. */
 export const createEmployee = async (req) => {
   const input = validateEmployee(req.body);
-  // UC-06: Băm mật khẩu trước khi lưu; không giữ mật khẩu gốc trong tài khoản.
+  // UC-010: Băm mật khẩu trước khi lưu; không giữ mật khẩu gốc trong tài khoản.
   const passwordHash = await bcrypt.hash(input.password, 12);
   return ownerTransaction(async (session) => {
-    // UC-06: Vai trò phải tồn tại và còn hoạt động tại thời điểm tạo nhân viên.
+    // UC-010: Vai trò phải tồn tại và còn hoạt động tại thời điểm tạo nhân viên.
     const role = await Role.findOne({ roleCode: input.roleCode, isActive: true, isDeleted: { $ne: true } }).session(session);
     if (!role) throw httpError(400, 'Vai trò chưa được thiết lập hoặc đã vô hiệu hóa.');
-    // UC-06: Unique index còn chặn trùng khi có hai yêu cầu tạo đồng thời.
+    // UC-010: Unique index còn chặn trùng khi có hai yêu cầu tạo đồng thời.
     if (await User.exists({ $or: [{ email: input.email }, { employeeCode: input.employeeCode }] }).session(session)) throw httpError(409, 'Email hoặc mã nhân viên đã tồn tại.');
     // Số điện thoại không được trùng với tài khoản khác (không dùng unique index vì DB cũ đã có số trùng).
     if (input.phone && await User.exists({ phone: input.phone, isDeleted: { $ne: true } }).session(session)) throw httpError(409, 'Số điện thoại đã được sử dụng bởi tài khoản khác.');
@@ -60,7 +60,7 @@ export const createEmployee = async (req) => {
     const { password, ...fields } = input;
     const [user] = await User.create([{ ...fields, passwordHash, roleId: role._id, status: 'ACTIVE' }], { session });
     const profile = employeeProfile(user);
-    // UC-10/11: Ghi người tạo và tài khoản mới trong cùng giao dịch; thiếu nhật ký thì không tạo tài khoản.
+    // UC-010/UC-017: Ghi người tạo và tài khoản mới trong cùng giao dịch; thiếu nhật ký thì không tạo tài khoản.
     await ownerAudit(req, session, 'User Management', 'Employee Management', 'CREATE_EMPLOYEE',
       { collection: 'users', id: user._id, code: user.employeeCode }, null, profile);
     return profile;

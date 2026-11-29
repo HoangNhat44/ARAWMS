@@ -12,7 +12,7 @@ const monthKey = (date) => {
   const parts = localMonth.formatToParts(new Date(date));
   return `${parts.find((p) => p.type === 'year').value}-${parts.find((p) => p.type === 'month').value}`;
 };
-// UC-13: Tháng không có giao dịch vẫn có dòng bằng 0, giữ đúng vị trí trên trục 12 tháng.
+// UC-104: Tháng không có giao dịch vẫn có dòng bằng 0, giữ đúng vị trí trên trục 12 tháng.
 /** Dựng đủ 12 nhóm tháng theo lịch. Lấy ngày đóng gói hoặc ngày tạo đơn và ngày duyệt hoặc ngày tạo hồ sơ hoàn để xếp giao dịch vào tháng. */
 export function monthlyRows(orders, returns, year) {
   return Array.from({ length: 12 }, (_, i) => {

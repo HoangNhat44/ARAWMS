@@ -1,8 +1,9 @@
 /*
  * File: OwnerCashFlowReportPage.jsx
- * Role: OWNER (Chủ cửa hàng)
+ * Report 3 — UC-111, UC-112. Chủ cửa hàng xem dòng tiền và lịch sử phiếu thu chi.
  * UC: Báo cáo Dòng tiền Thu Chi (Hybrid: Tab 1 Real-time + Tab 2 Báo cáo định kỳ Kế toán gửi)
  */
+import { ownerStatusLabel } from './OwnerUI';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -60,7 +61,7 @@ const METHOD_OPTIONS = [
   { value: 'ALL', label: 'Tất cả phương thức' },
   { value: 'BANK_TRANSFER', label: 'Chuyển khoản ngân hàng' },
   { value: 'CASH', label: 'Tiền mặt tại quỹ' },
-  { value: 'COD_BALANCE_OFFSET', label: 'Bù trừ COD tự động' },
+  { value: 'COD_BALANCE_OFFSET', label: 'Bù trừ tiền thu hộ tự động' },
 ];
 
 const REPORT_STATUS_OPTIONS = [
@@ -271,7 +272,7 @@ export default function OwnerCashFlowReportPage() {
         delta: `${realtimeData.kpis?.cashOut?.changePct ?? 0}%`,
       });
       summarySheet.addRow({
-        metric: 'Dòng tiền Thuần (Net Cash Flow)',
+        metric: 'Dòng tiền thuần',
         value: realtimeData.kpis?.netCashFlow?.current || 0,
         delta: `${realtimeData.kpis?.netCashFlow?.changePct ?? 0}%`,
       });
@@ -306,7 +307,7 @@ export default function OwnerCashFlowReportPage() {
           categoryLabel: v.categoryLabel,
           recipientName: v.recipientName,
           methodLabel: v.methodLabel,
-          status: VOUCHER_STATUS_META[v.status]?.label || v.status,
+          status: VOUCHER_STATUS_META[v.status]?.label || ownerStatusLabel(v.status),
           amount: v.flowType === 'CASH_IN' ? v.amount : -v.amount,
           paymentReason: v.paymentReason || '',
         });
@@ -322,7 +323,7 @@ export default function OwnerCashFlowReportPage() {
       link.download = `Bao_Cao_Dong_Tien_${new Date().toISOString().slice(0, 10)}.xlsx`;
       link.click();
       URL.revokeObjectURL(url);
-      message.success('Đã xuất file Excel báo cáo dòng tiền.');
+      message.success('Đã xuất tệp Excel báo cáo dòng tiền.');
     } catch (err) {
       message.error(err?.message || 'Xuất Excel thất bại.');
     } finally {
@@ -410,7 +411,7 @@ export default function OwnerCashFlowReportPage() {
       render: (name, r) => (
         <div>
           <span>{name}</span>
-          {r.transactionReference && <small>Ref: {r.transactionReference}</small>}
+          {r.transactionReference && <small>Mã tham chiếu: {r.transactionReference}</small>}
         </div>
       ),
     },
@@ -424,7 +425,7 @@ export default function OwnerCashFlowReportPage() {
       dataIndex: 'status',
       key: 'status',
       render: (st) => {
-        const meta = VOUCHER_STATUS_META[st] || { label: st, color: 'default' };
+        const meta = VOUCHER_STATUS_META[st] || { label: ownerStatusLabel(st), color: 'default' };
         return (
           <Tag color={meta.color} style={{ margin: 0 }}>
             {meta.label}
@@ -568,9 +569,6 @@ export default function OwnerCashFlowReportPage() {
       <div className="owner-page-heading">
         <div>
           <h1>Báo cáo Dòng tiền Thu Chi</h1>
-          <p>
-            Theo dõi dòng tiền thực thu, thực chi theo thời gian thực và duyệt các báo cáo dòng tiền định kỳ từ Kế toán.
-          </p>
         </div>
       </div>
 
@@ -719,7 +717,7 @@ export default function OwnerCashFlowReportPage() {
 
                         <Card className="owner-metric">
                           <Statistic
-                            title="Dòng tiền Thuần (Net Cash Flow)"
+                            title="Dòng tiền thuần"
                             value={`${netVal >= 0 ? '+' : ''}${formatVND(netVal)}`}
                             valueStyle={{ color: netVal >= 0 ? '#15803D' : '#B91C1C' }}
                           />

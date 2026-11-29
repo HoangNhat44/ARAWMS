@@ -1,5 +1,5 @@
 /* Người thực hiện: Nguyễn Ngọc Huy-HE171157 | Ngày: 2-11-2026
- * UC-12/13/17/19: Biểu đồ có trục, đơn vị, chú giải và số liệu đối chiếu. Cột/đường cho thời gian;
+ * UC-009, UC-103, UC-104, UC-111, UC-114: Biểu đồ có trục, đơn vị, chú giải và số liệu đối chiếu. Cột/đường cho thời gian;
  * thanh ngang cho tên dài; hình tròn chỉ cho tỷ trọng không âm. Không thêm thư viện hoặc chuyển động.
  */
 import { useEffect, useRef, useState } from 'react';
@@ -25,7 +25,7 @@ function lineSegments(rows, key, x, y) {
   if (segment.length) segments.push(segment.join(' '));
   return segments;
 }
-// UC-13: Cùng thang đo, cột bắt đầu từ 0; hỗ trợ số âm, không dùng hai trục gây nhầm đơn vị.
+// UC-104: Cùng thang đo, cột bắt đầu từ 0; hỗ trợ số âm, không dùng hai trục gây nhầm đơn vị.
 /** Vẽ nhiều chuỗi trên một thang đo, tính lại độ rộng theo thẻ và dùng định dạng phù hợp cho số lượng, tỷ lệ hoặc tiền. */
 export function SeriesPlot({ rows, series, kind = 'column', currency = false, title, categoryLabel = 'Nhóm so sánh', unitLabel = 'số lượng', compactAxis = false, valueSuffix = '', reference }) {
   const plot = useRef(null);

@@ -8,7 +8,7 @@ import { httpError } from '../../../common/utils/httpError.js';
 import { objectFields, textField, versionField } from '../../../common/utils/ownerValidation.js';
 import { normalizeFullName, validFullName, normalizePhone } from '../../system-administration/account-governance/accountInput.js';
 
-// UC-06: Danh sách này loại OWNER; giao diện không thể tự gửi thêm vai trò quản trị.
+// UC-010: Danh sách này loại OWNER; giao diện không thể tự gửi thêm vai trò quản trị.
 export const employeeRoles = ROLES.filter((role) => role !== 'OWNER');
 /** Chuẩn hóa thông tin định danh và kiểm tra vai trò, liên hệ và mật khẩu tạm trước khi tạo tài khoản. */
 export const validateEmployee = (body) => {
@@ -32,7 +32,7 @@ export const validateEmployee = (body) => {
   // Chỉ chuyển dữ liệu đã kiểm tra sang service; không chuyển nguyên request body.
   return { employeeCode, fullName, email, phone: body.phone || undefined, roleCode: body.roleCode, password: body.password };
 };
-// UC-07, UC-08: Bắt buộc lý do; phiên bản ngăn ghi đè thao tác quản trị khác.
+// UC-012: Bắt buộc lý do; phiên bản ngăn ghi đè thao tác quản trị khác.
 /** Kiểm tra lý do và phiên bản. Cho phép bên gọi khai báo thêm trường nếu thao tác cần dữ liệu riêng. */
 export const validateEmployeeAction = (body, additional = []) => {
   objectFields(body, ['expectedVersion', 'reason', ...additional]);

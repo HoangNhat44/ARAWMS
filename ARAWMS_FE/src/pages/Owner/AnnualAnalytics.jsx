@@ -34,7 +34,7 @@ export default function AnnualAnalytics({ from, to, salesChannel, paymentStatus,
     <details><summary>Xem bảng số liệu</summary><Table headings={[daily ? 'Ngày' : 'Tháng', metrics[metric]]} empty={!rows.length}>{rows.map((row) => <tr key={row.label}><td>{row.label}</td><td>{format(row.current)}</td></tr>)}</Table></details></>}</ResourceState>
   </section>;
 }
-// UC-13: Tỷ trọng chỉ dùng số không âm; tên đầy đủ trên thanh ngang, các số tiền vẫn có đơn vị đồng.
+// UC-104: Tỷ trọng chỉ dùng số không âm; tên đầy đủ trên thanh ngang, các số tiền vẫn có đơn vị đồng.
 // Bộ chọn chỉ số nằm trong thẻ biểu đồ; tiêu đề cố định giúp hai thẻ cạnh nhau thẳng hàng.
 /** Hiển thị chỉ số bán hàng được chọn theo từng nguồn. Chuyển cách hiển thị theo dữ liệu của chỉ số. */
 export function SalesSourceChart({ channels, labels, periodLabel }) {
@@ -44,7 +44,7 @@ export function SalesSourceChart({ channels, labels, periodLabel }) {
     controls={<WmsField>Chỉ số theo nguồn bán<WmsSelect value={metric} onChange={(e) => setMetric(e.target.value)}>{Object.entries(options).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</WmsSelect></WmsField>} allowDonut defaultKind="donut" currency={['revenue', 'orderValue', 'refunded', 'shipping'].includes(metric)} categoryLabel="Nguồn bán" unitLabel="đơn hàng" rows={channels.map((r) => ({ label: labels[r.channel], value: r[metric] }))} />;
 }
 
-// Nguyễn Ngọc Huy-HE171157, 2-11-2026: UC-12/13 - Chủ cửa hàng chọn chỉ số để đối chiếu hai kỳ trên cùng đơn vị.
+// Nguyễn Ngọc Huy-HE171157, 2-11-2026: UC-104 - Chủ cửa hàng chọn chỉ số để đối chiếu hai kỳ trên cùng đơn vị.
 /** Cho chọn một chỉ số để xem kết quả của hai kỳ trên cùng đơn vị và chuyển sang biểu đồ xu hướng. */
 export function PeriodComparison({ data, dates }) {
   const [metric, setMetric] = useState('orderValue');

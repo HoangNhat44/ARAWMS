@@ -13,7 +13,7 @@ import { employeeRoles } from '../employee-management/employeeManagement.validat
 import { employeeProfile } from '../employee-management/employeeManagement.service.js';
 import { validatePermissions } from './employeePermissions.validation.js';
 
-// UC-09: Gom quyền của các vai trò nhân viên thành một danh mục để Owner lựa chọn.
+// UC-011: Gom quyền của các vai trò nhân viên thành một danh mục để Owner lựa chọn.
 /** Gom vai trò hoạt động và khử trùng các mã quyền được cấp cho nhân viên. Trả kèm quyền mặc định của từng vai trò. */
 export const permissionCatalog = async (session = null) => {
   const roles = await Role.find({ roleCode: { $in: employeeRoles }, isActive: true, isDeleted: { $ne: true } }).select('roleCode roleName permissions').session(session);
@@ -23,7 +23,7 @@ export const permissionCatalog = async (session = null) => {
     const [majorFeature, subFeature, action] = code.split('|'); catalog.set(code, { code, majorFeature, subFeature, action });
   }
   for (const role of roles) for (const permission of role.permissions) for (const action of permission.allowedActions) {
-    // UC-09: Không cấp các chức năng Owner thông qua vai trò nhân viên cấu hình sai.
+    // UC-011: Không cấp các chức năng Owner thông qua vai trò nhân viên cấu hình sai.
     if (['User Management', 'System Administration', 'Managerial Financial Analytics'].includes(permission.majorFeature)) continue;
     const code = permissionCode(permission, action);
     catalog.set(code, { code, majorFeature: permission.majorFeature, subFeature: permission.subFeature, action });
@@ -32,7 +32,7 @@ export const permissionCatalog = async (session = null) => {
     permissions: basePermissionCodes(role.roleCode, role.permissions) })),
     permissions: [...catalog.values()].sort((a, b) => a.code.localeCompare(b.code)) };
 };
-// UC-09: Đọc cả quyền theo vai trò và quyền cấp/thu hồi riêng của nhân viên.
+// UC-011: Đọc cả quyền theo vai trò và quyền cấp/thu hồi riêng của nhân viên.
 /** Tìm hồ sơ theo mã nhân viên rồi trả quyền được tính sau khi áp dụng quyền cấp hoặc thu hồi riêng. */
 export const getPermissions = async (id) => {
   objectId(id);
@@ -40,7 +40,7 @@ export const getPermissions = async (id) => {
   if (!user) throw httpError(404, 'Không tìm thấy nhân viên.');
   return { employee: employeeProfile(user), effectivePermissions: effectivePermissions(user) };
 };
-// UC-09: Kiểm tra ID, phiên bản và toàn bộ danh sách quyền trước khi ghi thay đổi.
+// UC-011: Kiểm tra ID, phiên bản và toàn bộ danh sách quyền trước khi ghi thay đổi.
 /** Đối chiếu phiên bản và danh mục quyền, thay danh sách ngoại lệ, thu hồi phiên cũ và ghi nhật ký thay đổi. */
 export const assignPermissions = async (req) => {
   objectId(req.params.id); const input = validatePermissions(req.body);
@@ -59,7 +59,7 @@ export const assignPermissions = async (req) => {
     user.sessions = []; user.isOnlineForChat = false; user.managementVersion = input.expectedVersion + 1;
     await user.save({ session });
     const after = employeeProfile(user);
-    // UC-10/11: Lưu danh sách quyền trước/sau và lý do trong cùng giao dịch cập nhật.
+    // UC-011 và UC-017: Lưu danh sách quyền trước/sau và lý do trong cùng giao dịch cập nhật.
     await ownerAudit(req, session, 'User Management', 'Employee Permissions', 'ASSIGN_EMPLOYEE_PERMISSIONS',
       { collection: 'users', id: user._id, code: user.employeeCode }, before, { ...after, reason: input.reason });
     return { employee: after, effectivePermissions: effectivePermissions(user) };

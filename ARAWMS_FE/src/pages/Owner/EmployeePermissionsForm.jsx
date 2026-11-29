@@ -35,7 +35,7 @@ function PermissionEditor({ data, catalog, onDone, setBusy }) {
       const response = await ownerService.assignPermissions(employee.id, { expectedVersion: employee.managementVersion, reason, permissionOverrides }); onDone(response.message);
     } catch (err) { setError(err.message); } finally { setSaving(false); setBusy(false); }
   };
-  return <form onSubmit={submit} className="owner-form"><p>Nhân viên <strong>{employee.fullName}</strong> · Vai trò {labels[employee.roleCode] || 'Chưa cập nhật'}. Quyền có hiệu lực sau lần đăng nhập mới.</p>
+  return <form onSubmit={submit} className="owner-form"><p>Nhân viên <strong>{employee.fullName}</strong> · Vai trò {labels[employee.roleCode] || 'Chưa cập nhật'}.</p>
     <Notice error={error} />
     {!catalog.permissions.length && <p className="owner-notice">Chưa có danh mục quyền của các vai trò nhân viên. Cần thiết lập quyền theo vai trò trước khi cấp quyền riêng.</p>}
     {employee.permissionOverrides.some((entry) => !catalog.permissions.some((p) => p.code === entry.code)) && <p className="owner-notice">Có quyền ngoại lệ đã ngừng hoạt động. Các quyền đó sẽ được loại khi lưu.</p>}
@@ -45,6 +45,6 @@ function PermissionEditor({ data, catalog, onDone, setBusy }) {
         <option value="inherit">Theo vai trò</option><option value="grant">Cấp riêng</option><option value="deny">Thu hồi riêng</option></WmsSelect></WmsField>)}</div>
     <details><summary>Quyền hiệu lực hiện tại ({data.effectivePermissions.length})</summary><ul>{data.effectivePermissions.map((code) => <li key={code}>{permissionLabel(code)}</li>)}</ul></details>
     <WmsField>Lý do thay đổi<WmsTextArea required minLength={5} maxLength={500} value={reason} disabled={saving} onChange={(event) => setReason(event.target.value)} /></WmsField>
-    <p>Các phiên đăng nhập cũ của nhân viên sẽ kết thúc. Trạng thái khóa tài khoản được giữ nguyên.</p>
+    <p>Nhân viên cần đăng nhập lại để nhận quyền mới.</p>
     <WmsButton type="submit" className="btn-ara-primary" disabled={saving}>{saving ? 'Đang lưu…' : 'Xác nhận lưu quyền'}</WmsButton></form>;
 }

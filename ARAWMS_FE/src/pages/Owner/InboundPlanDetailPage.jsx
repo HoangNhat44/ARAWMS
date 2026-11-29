@@ -94,13 +94,10 @@ export default function InboundPlanDetailPage() {
                 <dt>Kế toán trình báo</dt>
                 <dd>Đã gửi trình Ban Quản trị lúc {datetime(plan.reportedToOwner.reportedAt)}</dd>
                 <dt>Ghi chú của Kế toán</dt>
-                <dd>{plan.reportedToOwner.reportNotes || 'Đề nghị xem xét điều chỉnh phiên bản hoặc chấm dứt hợp đồng'}</dd>
+                <dd>{plan.reportedToOwner.reportNotes || 'Chưa có ghi chú'}</dd>
               </>
             )}
           </dl>
-          <div style={{ marginTop: '12px', fontSize: '12.5px', color: '#9F1239' }}>
-            💡 Hợp đồng liên quan: <strong>{contract.code}</strong> ({contract.supplier?.name || 'NCC'}) hiện đang được phân loại <strong>{contract.status === 'DEVIATION_FLAGGED' ? 'Cảnh báo sai lệch (DEVIATION_FLAGGED)' : contract.status}</strong> để Kế toán và Ban Quản lý xử lý theo 2 phương án: <strong>Chấm dứt Hợp đồng</strong> hoặc <strong>Tạo Phiên bản mới (v2)</strong>.
-          </div>
         </section>
       )}
       <section className="owner-content-panel"><h2>Nguyên liệu dự kiến nhập</h2><PlanItems items={plan.items} /></section>

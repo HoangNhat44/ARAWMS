@@ -26,7 +26,7 @@ import {
 import { Skeleton, Result, Button, Tag } from 'antd';
 import accountantProcurementApi from '../../services/accountantProcurementApi';
 import OwnerDetailHeading from './OwnerDetailHeading';
-import { Status, labels, money, quantity, datetime } from './OwnerUI';
+import { Status, labels, ownerStatusLabel, money, quantity, datetime } from './OwnerUI';
 import ContractLegalDocumentModal from '../../components/common/ContractLegalDocumentModal';
 
 /** Tải kế hoạch theo mã trên route hoặc query string, hiển thị kết quả kiểm định và các lựa chọn được mô tả trên trang. */
@@ -160,10 +160,10 @@ export default function OwnerDeviationDetailPage() {
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <Tag color="red" style={{ fontSize: '12.5px', padding: '4px 10px', fontWeight: 700 }}>
             <AlertTriangle size={13} style={{ marginRight: '4px', verticalAlign: 'middle' }} />
-            {plan.status === 'DEVIATION_REPORTED' ? 'Sai lệch KCS (DEVIATION_REPORTED)' : plan.status}
+            {plan.status === 'DEVIATION_REPORTED' ? 'Sai lệch KCS' : ownerStatusLabel(plan.status)}
           </Tag>
           <Tag color="orange" style={{ fontSize: '12.5px', padding: '4px 10px', fontWeight: 700 }}>
-            {contract.status === 'DEVIATION_FLAGGED' ? 'HĐ Cảnh báo sai lệch (DEVIATION_FLAGGED)' : `HĐ: ${contract.status || '—'}`}
+            Hợp đồng: {ownerStatusLabel(contract.status)}
           </Tag>
         </div>
       </div>
@@ -198,9 +198,6 @@ export default function OwnerDeviationDetailPage() {
             <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#9F1239' }}>
               1. Báo cáo Sai lệch Kiểm định Chất lượng (KCS) & Trình báo Ban Giám đốc
             </h2>
-            <p style={{ margin: 0, fontSize: '12.5px', color: '#BE123C' }}>
-              Tiếp nhận phản ánh từ Kỹ thuật may KCS và đề xuất xử lý của Kế toán mua sắm
-            </p>
           </div>
         </div>
 
@@ -241,7 +238,7 @@ export default function OwnerDeviationDetailPage() {
               <FileText size={14} /> Ý kiến & Ghi chú Trình báo của Kế toán
             </div>
             <div style={{ fontSize: '13px', color: '#881337', lineHeight: 1.6 }}>
-              <div>• Trạng thái trình báo: <strong>{report.isReported ? 'Đã gửi trình Owner' : 'Chưa gửi trình'}</strong></div>
+              <div>• Trạng thái trình báo: <strong>{report.isReported ? 'Đã trình Chủ cửa hàng' : 'Chưa gửi trình'}</strong></div>
               <div>• Thời gian trình báo: <strong>{datetime(report.reportedAt) || 'Vừa xong'}</strong></div>
               <div>• Người gửi trình: <strong>{report.reportedByUserId?.fullName || 'Kế toán Kho & Mua sắm'}</strong></div>
               <div style={{ marginTop: '4px', fontStyle: 'italic', color: '#9F1239' }}>
@@ -380,9 +377,6 @@ export default function OwnerDeviationDetailPage() {
               <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#0F172A' }}>
                 2. Thông tin Bản Hợp đồng Cung ứng Ban đầu
               </h2>
-              <p style={{ margin: 0, fontSize: '12.5px', color: '#64748B' }}>
-                Căn cứ pháp lý và các cam kết số lượng, đơn giá, lịch giao hàng ban đầu giữa AraStore và Nhà cung ứng
-              </p>
             </div>
           </div>
 
@@ -547,7 +541,7 @@ export default function OwnerDeviationDetailPage() {
                     Đợt {batch.batchNumber || bIdx + 1}: {batch.batchTitle || 'Tiếp nhận nguyên liệu'}
                   </span>
                   <Tag color={batch.status === 'DEVIATION_REPORTED' ? 'red' : 'blue'}>
-                    {batch.status || 'SCHEDULED'}
+                    {ownerStatusLabel(batch.status || 'SCHEDULED')}
                   </Tag>
                 </div>
                 <div style={{ fontSize: '12px', color: '#64748B' }}>
@@ -576,31 +570,22 @@ export default function OwnerDeviationDetailPage() {
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', color: '#0F172A' }}>
           <ShieldAlert size={18} color="#0284c7" />
           <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700 }}>
-            3. Hướng Xử lý Nghiệp vụ dành cho Kế toán & Ban Quản trị
+            3. Phương án xử lý sai lệch
           </h3>
         </div>
 
-        <p style={{ fontSize: '13px', color: '#475569', lineHeight: 1.6, margin: '0 0 16px' }}>
-          Hợp đồng này hiện đã được hệ thống phân loại <strong>Cảnh báo Sai lệch (DEVIATION_FLAGGED)</strong>. Kế toán chịu trách nhiệm phối hợp với Nhà cung ứng và thực hiện 1 trong 2 giải pháp:
-        </p>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '18px' }}>
           <div style={{ padding: '14px', backgroundColor: '#FFFFFF', borderRadius: '8px', border: '1px solid #BAE6FD' }}>
             <div style={{ fontWeight: 700, fontSize: '13px', color: '#0369A1', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <GitBranch size={16} /> Phương án A: Lập Phụ lục & Tạo HĐ Phiên bản mới (v2)
+              <GitBranch size={16} /> Lập phụ lục và tạo phiên bản hợp đồng mới
             </div>
-            <p style={{ fontSize: '12px', color: '#475569', margin: 0, lineHeight: 1.5 }}>
-              Nếu Nhà cung ứng cam kết khắc phục hoặc hai bên thống nhất dời ngày giao / bù số lượng: Kế toán sẽ lập Phiên bản mới (v2) cho hợp đồng. Kế hoạch tiếp nhận v2 sẽ tự động sinh ra tương ứng; phiên bản hiện tại chuyển sang Đã thay thế (SUPERSEDED).
-            </p>
           </div>
 
           <div style={{ padding: '14px', backgroundColor: '#FFFFFF', borderRadius: '8px', border: '1px solid #FECDD3' }}>
             <div style={{ fontWeight: 700, fontSize: '13px', color: '#DC2626', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Ban size={16} /> Phương án B: Chấm dứt Hợp đồng (TERMINATED)
+              <Ban size={16} /> Chấm dứt hợp đồng
             </div>
-            <p style={{ fontSize: '12px', color: '#475569', margin: 0, lineHeight: 1.5 }}>
-              Nếu Nhà cung ứng vi phạm nghiêm trọng và không thể bàn giao đúng hẹn: Kế toán sẽ xác nhận Chấm dứt Hợp đồng. Hợp đồng chuyển sang ĐÃ CHẤM DỨT, kế hoạch chuyển sang ĐÃ HỦY LỊCH và tự động tất toán lại công nợ.
-            </p>
           </div>
         </div>
 

@@ -1,7 +1,7 @@
 /*
  * Nguyễn Ngọc Huy - HE171157
  * Ngày: 14-11-2026
- * Giao diện theo dõi đơn hàng, hàng hoàn và khách hàng mới của chủ cửa hàng.
+ * UC-104. Theo dõi đơn hàng, hàng hoàn và khách hàng mới của Chủ cửa hàng.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { WmsField, WmsSelect } from '../../components/ui/WmsControls';
 import { Columns, SeriesPlot } from './OwnerCharts';
-import { datetime, Metric, money, quantity, ResourceState, Table, PeriodBadge } from './OwnerUI';
+import { datetime, Metric, money, quantity, ResourceState, Table, PeriodBadge, ownerStatusLabel } from './OwnerUI';
 
 export const channelLabels = {
   FACEBOOK: 'Facebook', SHOPEE: 'Shopee', TIKTOK: 'TikTok', UNKNOWN: 'Chưa rõ nguồn bán',
@@ -137,9 +137,6 @@ function BomOrderAnalytics({ bom = {}, threshold, periodLabel }) {
               </h2>
               <PeriodBadge periodLabel={periodLabel} />
             </div>
-            <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#6B7280' }}>
-              Đơn đã xuất kho nhưng giao thất bại hoặc khách từ chối nhận trước khi giao thành công
-            </p>
           </div>
         </div>
 
@@ -210,11 +207,11 @@ function BomOrderAnalytics({ bom = {}, threshold, periodLabel }) {
             {visible.map(row => (
               <tr key={row.code}>
                 <td><strong>{row.code}</strong></td>
-                <td>{channelLabels[row.channel] || row.channel}</td>
+                <td>{channelLabels[row.channel] || channelLabels.UNKNOWN}</td>
                 <td>{datetime(row.shippedAt)}</td>
                 <td>
                   <span style={{ fontSize: '12px', padding: '2px 8px', borderRadius: '4px', background: '#FEE2E2', color: '#991B1B' }}>
-                    {getGhnStatusLabel(row.ghnStatus) || 'Đang hoàn'}
+                    {row.ghnStatus ? getGhnStatusLabel(row.ghnStatus, 'Chưa cập nhật') : 'Đang hoàn'}
                   </span>
                 </td>
                 <td>
@@ -238,7 +235,7 @@ function BomOrderAnalytics({ bom = {}, threshold, periodLabel }) {
  * | STT | Mục trên UI (KPI / Bộ lọc / Bảng)   | Hàm FE & Trường hiển thị                | API, Hàm BE & Nguồn DB (Collection.field)                                | Nghiệp vụ / Công thức / Điều kiện                 |
  * |-----|-------------------------------------|-----------------------------------------|--------------------------------------------------------------------------|---------------------------------------------------|
  * | 1   | KPI: Tỷ lệ đổi / trả (%)            | returns.rate                            | GET /api/owner/operations-report/business-activity -> summarizeActivity  | (returns.count / shipped) * 100                   |
- * | 2   | KPI: Đổi sản phẩm / Trả hoàn tiền   | returns.{exchangeCount, refundCount}    | return_requests (status !== 'REJECTED', requestType: EXCHANGE | RETURN)  | returns.count = exchangeCount + refundCount       |
+ * | 2   | KPI: Đổi sản phẩm / Trả hoàn tiền   | returns.{exchangeCount, refundCount}    | return_requests (status !== 'REJECTED', returnType: EXCHANGE_PRODUCT | RETURN_FOR_REFUND)  | returns.count = exchangeCount + refundCount       |
  * | 3   | KPI: Tổng trị giá đổi trả           | money(returns.amount)                   | return_requests.financialAccounting.returnedMerchandiseValue             | Σ returnedMerchandiseValue (fallback orderAmount) |
  * | 4   | Bộ lọc Kênh / Loại yêu cầu / Lý do  | channel, returnType, reasonKey->visible | Lọc client trên returns.details[]                                        | Khớp row.channel, row.returnType, row.reasonKey   |
  * ====================================================================================================================================
@@ -286,9 +283,6 @@ function CustomerReturnAnalytics({ returns = {}, periodLabel }) {
               </h2>
               <PeriodBadge periodLabel={periodLabel} />
             </div>
-            <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#6B7280' }}>
-              Khách hàng phát sinh yêu cầu đổi sản phẩm mới hoặc trả hàng hoàn tiền sau khi mua
-            </p>
           </div>
         </div>
 
@@ -383,14 +377,14 @@ function CustomerReturnAnalytics({ returns = {}, periodLabel }) {
                     {row.returnTypeLabel}
                   </span>
                 </td>
-                <td>{channelLabels[row.channel] || row.channel}</td>
+                <td>{channelLabels[row.channel] || channelLabels.UNKNOWN}</td>
                 <td>{datetime(row.createdAt)}</td>
                 <td>
                   <span style={{ color: '#111827', fontWeight: 500 }}>{row.reasonLabel}</span>
                   {row.reasonDescription && <small style={{ display: 'block', color: '#6B7280' }}>{row.reasonDescription}</small>}
                 </td>
                 <td>
-                  <span style={{ fontSize: '12px', color: '#4B5563' }}>{row.status}</span>
+                  <span style={{ fontSize: '12px', color: '#4B5563' }}>{ownerStatusLabel(row.status)}</span>
                 </td>
                 <td><strong style={{ color: '#D97706' }}>{money(row.amount)}</strong></td>
               </tr>
@@ -440,7 +434,6 @@ const PIPELINE_STAGES = [
     badgeBg: '#FEF3C7',
     badgeColor: '#92400E',
     dotColor: '#F59E0B',
-    description: 'Chờ xác nhận, giữ tồn, nhặt & đóng hàng',
     statuses: ['PENDING', 'CONFIRMED_RESERVED', 'PICKING', 'PACKED'],
   },
   {
@@ -454,7 +447,6 @@ const PIPELINE_STAGES = [
     badgeBg: '#DBEAFE',
     badgeColor: '#1E40AF',
     dotColor: '#3B82F6',
-    description: 'Bàn giao vận chuyển & trung chuyển giao hàng',
     statuses: ['HANDED_OVER_CARRIER', 'CARRIER_PICKED_UP'],
   },
   {
@@ -468,7 +460,6 @@ const PIPELINE_STAGES = [
     badgeBg: '#D1FAE5',
     badgeColor: '#065F46',
     dotColor: '#10B981',
-    description: 'Khách nhận thành công / hoàn tất tại quầy',
     statuses: ['DELIVERED', 'COMPLETED'],
   },
   {
@@ -482,7 +473,6 @@ const PIPELINE_STAGES = [
     badgeBg: '#FEE2E2',
     badgeColor: '#991B1B',
     dotColor: '#EF4444',
-    description: 'Khách hủy, yêu cầu đổi/trả & hoàn về kho',
     statuses: [
       'CANCELLED',
       'RETURN_REQUESTED',
@@ -578,7 +568,7 @@ function OrderStatusPipeline({ orderStatuses = [], periodLabel }) {
   const chartRows = useMemo(() => {
     const sourceRows = onlyWithOrders ? orderStatuses.filter(r => r.count > 0) : orderStatuses;
     return sourceRows.map(r => ({
-      label: orderLabels[r.status] || r.status,
+      label: orderLabels[r.status] || ownerStatusLabel(r.status),
       value: chartMetric === 'amount' ? (r.totalAmount || 0) : (r.count || 0),
     }));
   }, [orderStatuses, onlyWithOrders, chartMetric]);
@@ -594,9 +584,6 @@ function OrderStatusPipeline({ orderStatuses = [], periodLabel }) {
             </h2>
             <PeriodBadge periodLabel={periodLabel} />
           </div>
-          <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#6B7280' }}>
-            Theo dõi luồng xử lý đơn hàng theo 4 khâu vận hành thực tế kèm số lượng và dòng tiền (VNĐ)
-          </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', background: '#F3F4F6', padding: '6px 14px', borderRadius: '8px' }}>
           <span style={{ fontSize: '13px', color: '#4B5563' }}>Tổng đơn trong kỳ:</span>
@@ -670,9 +657,6 @@ function OrderStatusPipeline({ orderStatuses = [], periodLabel }) {
                     {stage.percentage.toFixed(1)}%
                   </span>
                 </div>
-                <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#6B7280', lineHeight: 1.4 }}>
-                  {stage.description}
-                </p>
               </div>
 
               <div>
@@ -701,7 +685,7 @@ function OrderStatusPipeline({ orderStatuses = [], periodLabel }) {
                             color: '#374151',
                           }}
                         >
-                          {orderLabels[item.status] || item.status}: <strong>{quantity(item.count)}</strong>
+                          {orderLabels[item.status] || ownerStatusLabel(item.status)}: <strong>{quantity(item.count)}</strong>
                         </span>
                       ))}
                     </div>
@@ -915,7 +899,7 @@ function OrderStatusPipeline({ orderStatuses = [], periodLabel }) {
                     </td>
                     <td>
                       <span style={{ fontWeight: row.count > 0 ? 600 : 400, color: row.count > 0 ? '#111827' : '#6B7280' }}>
-                        {orderLabels[row.status] || row.status}
+                        {orderLabels[row.status] || ownerStatusLabel(row.status)}
                       </span>
                     </td>
                     <td>
@@ -959,11 +943,7 @@ function OrderStatusPipeline({ orderStatuses = [], periodLabel }) {
                 <td>
                   <strong>Tổng cộng</strong>
                 </td>
-                <td>
-                  <em style={{ fontSize: '12px', color: '#6B7280', fontWeight: 400 }}>
-                    ({filteredRows.length} trạng thái đang hiển thị)
-                  </em>
-                </td>
+                <td />
                 <td>
                   <strong style={{ color: '#111827' }}>{quantity(filteredOrdersTotal)}</strong>
                 </td>
@@ -1013,8 +993,8 @@ export default function BusinessActivity({ resource, salesChannel, periodLabel }
       </div>
       <div className="owner-metrics">
         <Metric label="Đơn bàn giao vận chuyển" value={quantity(activity.shipped)} />
-        <Metric label={`Đơn bom hàng (${quantity(activity.bom?.count ?? activity.refused)} đơn)`} value={percentage(activity.bom?.rate ?? activity.refusalRate)} note={activity.bom?.amount ? `Thiệt hại: ${money(activity.bom.amount)}` : undefined} />
-        <Metric label={`Đơn đổi / trả (${quantity(activity.returns?.count ?? Math.max(0, activity.turnedBack - activity.refused))} đơn)`} value={percentage(activity.returns?.rate ?? (activity.shipped ? (Math.max(0, activity.turnedBack - activity.refused) / activity.shipped) * 100 : null))} note={activity.returns?.amount ? `Trị giá: ${money(activity.returns.amount)}` : undefined} />
+        <Metric label={`Đơn bom hàng (${quantity(activity.bom?.count ?? activity.refused)} đơn)`} value={percentage(activity.bom?.rate ?? activity.refusalRate)} />
+        <Metric label={`Đơn đổi / trả (${quantity(activity.returns?.count ?? Math.max(0, activity.turnedBack - activity.refused))} đơn)`} value={percentage(activity.returns?.rate ?? (activity.shipped ? (Math.max(0, activity.turnedBack - activity.refused) / activity.shipped) * 100 : null))} />
         <Metric label="Khách hàng mới" value={quantity(activity.newCustomers)} />
       </div>
       {data.previous && <p>Kỳ đối chiếu có {quantity(data.previous.newCustomers)} khách mới và tỷ lệ bom hàng {percentage(data.previous.bom?.rate ?? data.previous.refusalRate)}.</p>}

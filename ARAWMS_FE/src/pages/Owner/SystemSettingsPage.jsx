@@ -18,7 +18,7 @@ export default function SystemSettingsPage({ section = 'api' }) {
   const resource = useOwnerResource('system-settings'); const [success, setSuccess] = useState(''); const navigate = useNavigate();
   const screens = Grid.useBreakpoint();
   const paths = { api: 'integrations', fabric: 'fabric', inventory: 'inventory', returns: 'returns' };
-  return <><header className="owner-page-heading"><div><p className="owner-eyebrow">Quản trị hệ thống</p><h1>{sections[section]}</h1><p>Cấu hình được chia thành từng trang để tránh lưu nhầm nhóm thông tin.</p></div><WmsButton onClick={resource.reload}>Tải lại cấu hình</WmsButton></header>
+  return <><header className="owner-page-heading"><div><h1>{sections[section]}</h1></div><WmsButton onClick={resource.reload}>Tải lại cấu hình</WmsButton></header>
     {screens.md ? <Tabs activeKey={section} items={Object.entries(sections).map(([key, label]) => ({ key, label }))} onChange={(key) => navigate(`/owner/settings/${paths[key]}`)} aria-label="Nhóm cấu hình vận hành" />
       : <div className="owner-filters"><WmsField>Nhóm cấu hình<WmsSelect value={section} onChange={(event) => navigate(`/owner/settings/${paths[event.target.value]}`)}>{Object.entries(sections).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</WmsSelect></WmsField></div>}
     <Notice success={success} /><ResourceState resource={resource}>{resource.data && <SettingsForm key={`${section}-${resource.data.revision}`} section={section} data={resource.data} onDone={(message) => { setSuccess(message); resource.reload(); }} />}</ResourceState>
@@ -60,13 +60,13 @@ function SettingsForm({ section, data, onDone }) {
         <WmsField className="owner-checkbox"><WmsInput type="checkbox" checked={Boolean(resetKeys[key])} disabled={saving} onChange={(e) => setResetKeys({ ...resetKeys, [key]: e.target.checked })} />Bỏ khóa đã lưu trong cơ sở dữ liệu, dùng khóa môi trường nếu có</WmsField></div>)}
     </>}
     {section === 'fabric' && <>{numeric('defaultFabricLeftoverThresholdMeters', 'Chiều dài tối thiểu thu hồi (mét)', 0.01, 10000, '0.01')}<p>Vải dư từ ngưỡng này trở lên phải thu hồi với mã cuộn mới; dưới ngưỡng được phân loại phế liệu. Mặc định 2 mét.</p></>}
-    {section === 'inventory' && <><div className="owner-form-grid">{numeric('defaultFifoAgingAlertDays', 'Ngày cảnh báo tồn lâu mặc định', 1, 3650)}{numeric('minorStocktakeVarianceLimitQty', 'Giới hạn chênh lệch nhỏ theo số lượng', 0, 1e9, 'any')}{numeric('minorStocktakeVarianceLimitValue', 'Giới hạn chênh lệch nhỏ theo giá trị (đồng)', 0, 1e12, 'any')}</div><p>Vượt một trong hai ngưỡng hoặc có kế hoạch xử lý hàng tồn lâu thì phải chuyển chủ cửa hàng duyệt. Ngưỡng an toàn của từng mặt hàng được sửa ở bảng bên dưới.</p></>}
+    {section === 'inventory' && <><div className="owner-form-grid">{numeric('defaultFifoAgingAlertDays', 'Ngày cảnh báo tồn lâu mặc định', 1, 3650)}{numeric('minorStocktakeVarianceLimitQty', 'Giới hạn chênh lệch nhỏ theo số lượng', 0, 1e9, 'any')}{numeric('minorStocktakeVarianceLimitValue', 'Giới hạn chênh lệch nhỏ theo giá trị (đồng)', 0, 1e12, 'any')}</div><p>Chủ cửa hàng duyệt khi vượt một trong hai ngưỡng hoặc có kế hoạch xử lý hàng tồn lâu.</p></>}
     {section === 'returns' && <><p>Lỗi khách chịu phụ phí 10% giá trị hàng và phí vận chuyển nếu có. Lỗi sản xuất/giao sai hoàn 100% giá trị hàng, không khấu trừ phụ phí hoặc phí vận chuyển.</p>
       <WmsField>Phụ phí lỗi khách (%)<WmsInput readOnly type="number" value={10} /></WmsField><WmsField>Nội dung bổ sung chính sách<WmsTextArea maxLength={2000} disabled={saving} value={form.returnPolicyNotes} onChange={(e) => setForm({ ...form, returnPolicyNotes: e.target.value })} /></WmsField></>}
     <WmsButton className="btn-ara-primary" disabled={saving}>{saving ? 'Đang lưu…' : 'Lưu nhóm cấu hình'}</WmsButton></form>;
 }
 
-// OWNER-EXT-04: Bảng ngưỡng riêng của từng mặt hàng, tách khỏi cấu hình mặc định của hệ thống.
+// UC-015: Bảng ngưỡng riêng của từng mặt hàng, tách khỏi cấu hình mặc định của hệ thống.
 /** Tải các mã nguyên liệu hoặc SKU theo loại và bộ lọc. Mở form ngưỡng bằng dữ liệu của mặt hàng đang chọn. */
 function InventoryThresholds() {
   const [options, setOptions] = useOwnerQuery({ type: 'materials', page: 1, search: '' }); const { type, ...query } = options;
@@ -89,5 +89,5 @@ function ThresholdForm({ type, item, setBusy, onDone }) {
     try { const response = await ownerService.saveThreshold(type, item.id, { expectedVersion: item.version, safetyStockThreshold, fifoAgingThresholdDays }); onDone(response.message); }
     catch (err) { setError(err.message); } finally { setSaving(false); setBusy(false); }
   };
-  return <form className="owner-form" onSubmit={submit}><Notice error={error} /><WmsField>Tồn an toàn ({item.unit})<WmsInput type="number" required min="0" max="1000000000" step="any" disabled={saving} value={threshold} onChange={(e) => setThreshold(e.target.value)} /></WmsField><WmsField>Ngày cảnh báo tồn lâu<WmsInput type="number" required min="1" max="3650" step="1" disabled={saving} value={days} onChange={(e) => setDays(e.target.value)} /></WmsField><p>Cảnh báo khi tồn khả dụng nhỏ hơn ngưỡng. Cảnh báo sẽ được đánh giá lại sau khi lưu.</p><WmsButton className="btn-ara-primary" disabled={saving}>{saving ? 'Đang lưu…' : 'Xác nhận lưu ngưỡng'}</WmsButton></form>;
+  return <form className="owner-form" onSubmit={submit}><Notice error={error} /><WmsField>Tồn an toàn ({labels[item.unit] || item.unit})<WmsInput type="number" required min="0" max="1000000000" step="any" disabled={saving} value={threshold} onChange={(e) => setThreshold(e.target.value)} /></WmsField><WmsField>Ngày cảnh báo tồn lâu<WmsInput type="number" required min="1" max="3650" step="1" disabled={saving} value={days} onChange={(e) => setDays(e.target.value)} /></WmsField><WmsButton className="btn-ara-primary" disabled={saving}>{saving ? 'Đang lưu…' : 'Xác nhận lưu ngưỡng'}</WmsButton></form>;
 }
