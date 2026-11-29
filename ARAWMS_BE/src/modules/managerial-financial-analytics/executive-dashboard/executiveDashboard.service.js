@@ -1,5 +1,5 @@
 /*
- * Người thực hiện: Nguyễn Ngọc Huy-HE171157 | Ngày: 30-10-2026 | UC-12; [BR: GBR-08/16/19/20]
+ * Người thực hiện: Nguyễn Ngọc Huy-HE171157 | Ngày: 30-10-2026 | UC-009; [BR: GBR-08/16/19/20]
  * ====================================================================================================================================
  * [BẢNG TRA CỨU NGUỒN GỐC SỐ LIỆU & CÔNG THỨC - BE: EXECUTIVE DASHBOARD OWNER (getDashboard)]
  * ====================================================================================================================================
@@ -23,9 +23,9 @@ import { financialReport } from '../financial-reports/financialReports.service.j
 import { dashboardRange } from './executiveDashboard.validation.js';
 const active = { isDeleted: { $ne: true } };
 export const getDashboard = async (query) => {
-  // UC-12: Từ chối khoảng ngày sai trước khi khởi chạy bất kỳ truy vấn DB nào.
+  // UC-009: Từ chối khoảng ngày sai trước khi khởi chạy bất kỳ truy vấn DB nào.
   dashboardRange(query);
-  // UC-12: Đọc độc lập số tài chính theo kỳ và số vận hành tại thời điểm hiện tại.
+  // UC-009: Đọc độc lập số tài chính theo kỳ và số vận hành tại thời điểm hiện tại.
   const [financial, materials, skus, employees, unreadReports, codRedFlags] = await Promise.all([
     financialReport(query),
     // [BR: GBR-08]: Nguyên liệu thiếu khi tồn khả dụng (onHandQty - reservedQty) nhỏ hơn ngưỡng safetyStockThreshold; hàng giữ chỗ không còn khả dụng.

@@ -40,7 +40,7 @@ function preset(kind, anchor) {
   const start = kind === 'year' ? 0 : kind === 'quarter' ? Math.floor(m / 3) * 3 : m;
   return { from: iso(new Date(Date.UTC(y, start, 1))), to: iso(new Date(Date.UTC(y, start + (kind === 'year' ? 12 : kind === 'quarter' ? 3 : 1), 0))) };
 }
-// Nguyễn Ngọc Huy-HE171157, 2-11-2026: UC-12/13 - Gộp toàn bộ lựa chọn so sánh vào một bộ lọc.
+// Nguyễn Ngọc Huy-HE171157, 2-11-2026: UC-009/UC-104 - Gộp toàn bộ lựa chọn so sánh vào một bộ lọc.
 /**
  * Form lọc dùng bản nháp (draft) để thay đổi ô nhập mà chưa tải lại báo cáo.
  * Bấm Áp dụng mới ghi ngày/nguồn bán/thanh toán vào URL của trang cha.
@@ -263,7 +263,7 @@ function Inventory({ rows, movements }) {
     <Table headings={['Mã hàng', 'Tên hàng', 'Đơn vị', 'Tồn thực tế', 'Giữ chỗ', 'Khả dụng', 'Cách ly', 'Đơn giá']} empty={!rows.length}>{rows.map((r) => <tr key={r.id}><td>{r.code}</td><td>{r.name}</td><td>{labels[r.unit]}</td><td>{quantity(r.onHand)}</td><td>{quantity(r.reserved)}</td><td>{quantity(r.available)}</td><td>{quantity(r.quarantine)}</td><td>{money(r.price)}</td></tr>)}</Table>
     <h2>Lịch sử nhập và xuất trong kỳ</h2><Table headings={['Mã giao dịch', 'Ngày', 'Nghiệp vụ', 'Thay đổi', 'Tồn trước', 'Tồn sau']} empty={!movements.length}>{movements.map((r) => <tr key={r._id}><td>{r.transactionCode}</td><td>{datetime(r.createdAt)}</td><td>{labels[r.transactionType] || 'Chưa cập nhật'}</td><td>{quantity(r.quantityChange)}</td><td>{quantity(r.onHandBefore)}</td><td>{quantity(r.onHandAfter)}</td></tr>)}</Table></>;
 }
-// Nguyễn Ngọc Huy-HE171157, 2-11-2026: UC-12/13 - Tròn thể hiện hai phần thanh toán không trùng nhau trong tổng giá trị hợp đồng.
+// Nguyễn Ngọc Huy-HE171157, 2-11-2026: UC-103/UC-114 - Biểu đồ tròn thể hiện hai phần thanh toán không trùng nhau trong tổng giá trị hợp đồng.
 /** Dựng biểu đồ tỷ trọng đã trả và còn nợ từ số liệu hợp đồng. */
 function DebtShare({ rows }) {
  return <Columns title="Tỷ trọng thanh toán nhà cung cấp" currency allowDonut defaultKind="donut" rows={[{ label: 'Đã thanh toán', value: rows.reduce((s, r) => s + r.paid, 0) }, { label: 'Còn nợ', value: rows.reduce((s, r) => s + r.debt, 0) }]} />;

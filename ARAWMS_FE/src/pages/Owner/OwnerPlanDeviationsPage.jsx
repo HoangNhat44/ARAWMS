@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { Skeleton, Tag, Empty, Button } from 'antd';
 import accountantProcurementApi from '../../services/accountantProcurementApi';
-import { Status, labels, money, quantity, datetime } from './OwnerUI';
+import { Status, ownerStatusLabel, money, quantity, datetime } from './OwnerUI';
 
 /** Tải, phân nhóm và tìm kiếm các kế hoạch có dấu hiệu sai lệch. Mỗi dòng liên kết tới biên bản KCS và thông tin hợp đồng. */
 export default function OwnerPlanDeviationsPage() {
@@ -112,12 +112,9 @@ export default function OwnerPlanDeviationsPage() {
               <AlertTriangle size={20} />
             </span>
             <h1 style={{ fontSize: '22px', fontWeight: 800, margin: 0, color: '#0F172A' }}>
-              Quản lý Sai lệch Kế hoạch Tiếp nhận (Plan Deviations)
+              Sai lệch kế hoạch tiếp nhận
             </h1>
           </div>
-          <p style={{ margin: '6px 0 0 0', fontSize: '13px', color: '#64748B' }}>
-            Theo dõi, giám sát toàn bộ các biên bản kiểm định KCS phát hiện thiếu hụt, lỗi vải hoặc sai quy cách giao nhận so với Hợp đồng kinh tế.
-          </p>
         </div>
 
         <button
@@ -148,25 +145,21 @@ export default function OwnerPlanDeviationsPage() {
         <div style={{ backgroundColor: '#FFFFFF', padding: '16px', borderRadius: '8px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
           <div style={{ fontSize: '12px', color: '#64748B', fontWeight: 600, textTransform: 'uppercase' }}>Tổng vụ việc sai lệch</div>
           <div style={{ fontSize: '26px', fontWeight: 800, color: '#0F172A', marginTop: '6px' }}>{totalDeviations}</div>
-          <div style={{ fontSize: '12px', color: '#94A3B8', marginTop: '4px' }}>Tất cả các đợt tiếp nhận có sai số</div>
         </div>
 
         <div style={{ backgroundColor: '#FFF1F2', padding: '16px', borderRadius: '8px', border: '1px solid #FECDD3', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
           <div style={{ fontSize: '12px', color: '#BE123C', fontWeight: 600, textTransform: 'uppercase' }}>Chờ giải quyết / Cảnh báo</div>
           <div style={{ fontSize: '26px', fontWeight: 800, color: '#E11D48', marginTop: '6px' }}>{pendingCount}</div>
-          <div style={{ fontSize: '12px', color: '#BE123C', marginTop: '4px' }}>Cần theo dõi xử lý hoặc lập phụ lục v2</div>
         </div>
 
         <div style={{ backgroundColor: '#F0F9FF', padding: '16px', borderRadius: '8px', border: '1px solid #BAE6FD', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-          <div style={{ fontSize: '12px', color: '#0369A1', fontWeight: 600, textTransform: 'uppercase' }}>Đã tạo Version mới (v2, v3)</div>
+          <div style={{ fontSize: '12px', color: '#0369A1', fontWeight: 600, textTransform: 'uppercase' }}>Đã tạo phiên bản mới (v2, v3)</div>
           <div style={{ fontSize: '26px', fontWeight: 800, color: '#0284c7', marginTop: '6px' }}>{amendedCount}</div>
-          <div style={{ fontSize: '12px', color: '#0369A1', marginTop: '4px' }}>Đã nâng cấp phụ lục & bảo lưu lịch sử</div>
         </div>
 
         <div style={{ backgroundColor: '#F8FAFC', padding: '16px', borderRadius: '8px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
           <div style={{ fontSize: '12px', color: '#475569', fontWeight: 600, textTransform: 'uppercase' }}>Đã chấm dứt HĐ</div>
           <div style={{ fontSize: '26px', fontWeight: 800, color: '#64748B', marginTop: '6px' }}>{terminatedCount}</div>
-          <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>Chấm dứt do vi phạm nghiêm trọng</div>
         </div>
       </div>
 
@@ -208,7 +201,7 @@ export default function OwnerPlanDeviationsPage() {
           >
             <option value="ALL">Tất cả trạng thái ({plans.length})</option>
             <option value="UNRESOLVED">Chờ xử lý / Đang cảnh báo ({pendingCount})</option>
-            <option value="RESOLVED_SUPERSEDED">Đã tạo Version mới ({amendedCount})</option>
+            <option value="RESOLVED_SUPERSEDED">Đã tạo phiên bản mới ({amendedCount})</option>
             <option value="TERMINATED">Đã chấm dứt hợp đồng ({terminatedCount})</option>
           </select>
         </div>
@@ -330,7 +323,7 @@ export default function OwnerPlanDeviationsPage() {
                         </div>
                         {p.reportedToOwner?.isReported && (
                           <div style={{ fontSize: '11px', color: '#E11D48', fontWeight: 700, marginTop: '4px', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                            <ShieldAlert size={12} /> Đã trình báo lên Owner
+                            <ShieldAlert size={12} /> Đã trình báo lên Chủ cửa hàng
                           </div>
                         )}
                       </td>
@@ -343,7 +336,7 @@ export default function OwnerPlanDeviationsPage() {
                           </span>
                         ) : isSuperseded ? (
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 8px', borderRadius: '6px', fontSize: '11.5px', fontWeight: 700, backgroundColor: '#F0F9FF', color: '#0284c7' }}>
-                            <GitBranch size={12} /> Đã tạo Version mới
+                            <GitBranch size={12} /> Đã tạo phiên bản mới
                           </span>
                         ) : isTerminated ? (
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 8px', borderRadius: '6px', fontSize: '11.5px', fontWeight: 700, backgroundColor: '#FEF2F2', color: '#DC2626' }}>
@@ -351,7 +344,7 @@ export default function OwnerPlanDeviationsPage() {
                           </span>
                         ) : (
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 8px', borderRadius: '6px', fontSize: '11.5px', fontWeight: 700, backgroundColor: '#F1F5F9', color: '#475569' }}>
-                            {labels[p.status] || p.status}
+                            {ownerStatusLabel(p.status)}
                           </span>
                         )}
                       </td>

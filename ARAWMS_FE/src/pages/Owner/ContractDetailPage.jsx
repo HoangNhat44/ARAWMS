@@ -6,7 +6,7 @@ import { useParams, useLocation } from 'react-router-dom';
 import { useOwnerResource } from '../../hooks/useOwnerResource';
 import OwnerDetailHeading from './OwnerDetailHeading';
 import { WmsLinkButton } from '../../components/ui/WmsControls';
-import { ResourceState, Table, Metric, Notice, Status, labels, money, quantity, datetime } from './OwnerUI';
+import { ResourceState, Table, Metric, Notice, Status, labels, ownerStatusLabel, money, quantity, datetime } from './OwnerUI';
 const fieldLabels = {
   companyName: 'Tên doanh nghiệp', taxCode: 'Mã số thuế', representativeName: 'Người đại diện', representativeRole: 'Chức vụ', receivingWarehouseAddress: 'Địa chỉ kho nhận hàng',
   currency: 'Loại tiền', subtotalAmount: 'Tiền hàng trước thuế', vatRatePct: 'Thuế VAT (%)', vatAmount: 'Tiền thuế VAT', depositPercent: 'Tỷ lệ đặt cọc (%)', depositAmount: 'Tiền đặt cọc', paymentInstallmentsCount: 'Số đợt thanh toán', paymentSchedule: 'Lịch thanh toán', paymentMethod: 'Phương thức thanh toán', paymentCreditDays: 'Thời hạn công nợ (ngày)', deliveryTerm: 'Điều kiện giao hàng', partialDeliveryAllowed: 'Cho phép giao từng phần',
@@ -24,6 +24,7 @@ function FieldValue({ name, value }) {
   if (typeof value === 'object') return <DataFields data={value} />;
   if (/At$|Date$/.test(name || '')) return datetime(value);
   if (/amount|subtotal/i.test(name || '')) return money(value);
+  if (name === 'status') return values[value] || ownerStatusLabel(value);
   return typeof value === 'number' ? quantity(value) : values[value] || labels[value] || String(value);
 }
 /** Dựng danh sách trường quy cách động từ dữ liệu API, hỗ trợ bố cục theo hàng hoặc xếp dọc. */
@@ -128,6 +129,6 @@ export default function ContractDetailPage() {
     <section className="owner-content-panel"><h2>Điều khoản thanh toán và giao hàng</h2><DataFields data={data.commercialTerms} /><h3>Tiêu chuẩn chất lượng</h3><DataFields data={data.qualityStandards} />{data.breachPenaltyClause && <p>Điều khoản phạt: {data.breachPenaltyClause}</p>}{data.disputeResolutionClause && <p>Giải quyết tranh chấp: {data.disputeResolutionClause}</p>}{data.notes && <p>Ghi chú: {data.notes}</p>}<div className="owner-actions">{data.signedContractDocumentUrl && <a href={data.signedContractDocumentUrl} target="_blank" rel="noopener noreferrer">Bản hợp đồng đã ký</a>}</div></section>
     {/* Mỗi kế hoạch mở bằng URL riêng; giữ trạng thái quay lại để không mất bộ lọc danh sách hợp đồng. */}
     <section className="owner-content-panel"><h2>Kế hoạch nhập liên quan ({data.plans.length})</h2><Table headings={['Kế hoạch', 'Dự kiến giao', 'Trạng thái', 'Chi tiết kế hoạch']} empty={!data.plans.length}>{data.plans.map(p => <tr key={p.id}><td>{p.code}<small>{p.notes}</small></td><td>{datetime(p.scheduledDeliveryDate)}</td><td><Status value={p.status} /></td><td><WmsLinkButton to={`/owner/contracts/${data.id}/plans/${p.id}`} state={{ from: location.pathname + location.search, returnState: location.state }}>Xem kế hoạch nhập</WmsLinkButton></td></tr>)}</Table></section>
-    <section className="owner-content-panel"><h2>Lịch sử phiếu chi hợp đồng</h2><Table headings={['Phiếu chi', 'Ngày lập', 'Nội dung', 'Số tiền', 'Hình thức', 'Trạng thái', 'Ngày trả']} empty={!data.payments.length}>{data.payments.map(v => <tr key={v.id}><td>{v.code}</td><td>{datetime(v.date)}</td><td>{values[v.category] || labels[v.category] || v.category}<small>{v.note}</small></td><td>{money(v.amount)}</td><td>{values[v.method] || 'Chưa ghi nhận'}</td><td>{v.status ? <FieldValue value={v.status} /> : 'Chưa ghi nhận'}</td><td>{datetime(v.paidAt)}</td></tr>)}</Table></section>
+    <section className="owner-content-panel"><h2>Lịch sử phiếu chi hợp đồng</h2><Table headings={['Phiếu chi', 'Ngày lập', 'Nội dung', 'Số tiền', 'Hình thức', 'Trạng thái', 'Ngày trả']} empty={!data.payments.length}>{data.payments.map(v => <tr key={v.id}><td>{v.code}</td><td>{datetime(v.date)}</td><td>{values[v.category] || labels[v.category] || 'Khoản chi khác'}<small>{v.note}</small></td><td>{money(v.amount)}</td><td>{values[v.method] || 'Chưa ghi nhận'}</td><td>{v.status ? <FieldValue name="status" value={v.status} /> : 'Chưa ghi nhận'}</td><td>{datetime(v.paidAt)}</td></tr>)}</Table></section>
   </>}</ResourceState></>;
 }

@@ -16,7 +16,7 @@ export default function InventoryValuationPage({ assets = false }) {
   // Bảng chi tiết chịu bộ lọc/tìm kiếm; tổng tài sản toàn kho được tải bằng API riêng.
   const resource = useOwnerResource(assets ? 'asset-valuation' : 'material-valuation', { ...query, type });
   const summary = useOwnerResource('asset-valuation/summary');
-  return <><header className="owner-page-heading"><div><p className="owner-eyebrow">{assets ? 'Kho thành phẩm' : 'Tồn kho nguyên vật liệu'}</p><h1>{assets ? 'Định giá tài sản kho' : 'Giá trị tồn kho nguyên liệu'}</h1><p>Số lượng tồn và đơn giá đã ghi nhận tại thời điểm xem.</p></div></header>
+  return <><header className="owner-page-heading"><div><h1>{assets ? 'Định giá tài sản kho' : 'Giá trị tồn kho nguyên liệu'}</h1></div></header>
     {/* Chỉ số toàn kho giữ phạm vi tổng hợp khi lọc bảng chi tiết. */}
     {assets && <ResourceState resource={summary}>{summary.data && <div className="owner-metrics"><Metric label="Tổng tài sản kho" value={money(summary.data.totalValue)} /><Metric label="Nguyên vật liệu" value={money(summary.data.materialValue)} /><Metric label="Thành phẩm bán được" value={money(summary.data.finishedGoodsValue)} /><Metric label="Hàng cách ly" value={money(summary.data.quarantineValue)} /></div>}</ResourceState>}
     <form className="owner-filters" onSubmit={(e) => { e.preventDefault(); setQuery({ page: 1, search: search.trim() }); }}>

@@ -723,7 +723,7 @@ export const recordTechnicianVerification = async (planId, payload, currentUserI
 };
 
 /**
- * UC 06: Báo cáo / Trình báo sai lệch KCS lên Chủ sở hữu (Owner)
+ * UC-041: Kế toán trình báo sai lệch KCS lên Chủ cửa hàng
  * Ghi người trình báo, thời điểm và ghi chú lên kế hoạch, sau đó thử gửi thông báo điều hướng Owner trực tiếp đến hồ sơ theo UC-041 và UC-042.
  */
 export const reportDeviationToOwner = async (planId, currentUserId, notes = '') => {

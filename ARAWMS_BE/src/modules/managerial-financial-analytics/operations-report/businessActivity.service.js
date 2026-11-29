@@ -99,7 +99,7 @@ export const BOM_REASONS = {
 };
 
 export const RETURN_REASONS = {
-  SIZE_UNFIT: 'Không vừa kích thước / size',
+  SIZE_UNFIT: 'Không vừa kích cỡ',
   PRODUCT_DEFECT: 'Sản phẩm lỗi may mặc / lỗi vải',
   WRONG_ITEM: 'Giao nhầm mã / nhầm màu sản phẩm',
   DISLIKED_STYLE: 'Khách không ưng phom dáng',

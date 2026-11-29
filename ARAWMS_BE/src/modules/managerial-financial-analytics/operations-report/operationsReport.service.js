@@ -16,7 +16,7 @@ const active = { isDeleted: { $ne: true } };
 // projection giới hạn trường cần đọc ở những truy vấn chỉ dùng ID hoặc thông tin tóm tắt.
 /** Đọc dữ liệu collection, mặc định bỏ bản ghi xóa mềm và cho bên gọi chọn trường cần lấy. */
 export const read = (name, filter = {}, projection) => mongoose.connection.collection(name).find({ ...active, ...filter }, { projection }).toArray();
-// UC-13: Ngày Việt Nam, khoảng kết thúc mở; kiểm tra ngày thực, tối đa một năm mỗi kỳ.
+// UC-009/UC-104: Ngày Việt Nam, khoảng kết thúc mở; kiểm tra ngày thực, tối đa một năm mỗi kỳ.
 /** Kiểm tra khoảng ngày rồi tạo mốc truy vấn UTC+7. Dùng mốc đầu ngày hôm sau làm cận trên để lấy trọn ngày kết thúc. */
 export function period(from, to) {
   const valid = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
@@ -69,7 +69,7 @@ export async function readSalesPeriod(range, scope) {
   ]);
   return { orders, returns };
 }
-// UC-13: Doanh thu ghi nhận khi đóng gói, trừ giá trị hàng trả được duyệt trong kỳ; thanh toán đếm theo trường riêng.
+// UC-104: Doanh thu ghi nhận khi đóng gói, trừ giá trị hàng trả được duyệt trong kỳ; thanh toán đếm theo trường riêng.
 /** Tổng hợp doanh thu, giá trị đơn và tình trạng thanh toán theo kênh. Chỉ trừ giá trị hàng hoàn đã được duyệt hoặc hoàn tất. */
 export function salesSummary(orders, returns) {
   const refundsByChannel = new Map();

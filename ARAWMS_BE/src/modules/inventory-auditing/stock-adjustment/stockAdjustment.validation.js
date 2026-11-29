@@ -51,5 +51,5 @@ export const assertApprovalAllowed = (stocktake, rows, summary, input, hash) => 
   // [BR: GBR-22] Phiên nhỏ thuộc quản lý kho, trừ khi báo cáo đã được xác định cần cấp Owner.
   if (!summary.requiresOwner && stocktake.approvalInfo?.approvalLevelRequired !== 'MAJOR_OWNER') throw httpError(409, 'Chênh lệch nhỏ không có kế hoạch tồn lâu thuộc thẩm quyền quản lý kho.');
   // [BR: GBR-22] Phải có nội dung kế hoạch xử lý cụ thể khi phiên có hàng tồn lâu.
-  if (summary.hasAging && !input.agingStockActionPlan) throw httpError(400, 'Cần nhập kế hoạch xử lý hàng tồn lâu theo GBR-19.');
+  if (summary.hasAging && !input.agingStockActionPlan) throw httpError(400, 'Cần nhập kế hoạch xử lý hàng tồn lâu theo GBR-22.');
 };

@@ -11,7 +11,7 @@ export default function ProductCatalogPage() {
   const [query, setQuery] = useOwnerQuery({ page: 1, search: '', status: '' });
   const [search, setSearch] = useState(query.search);
   const resource = useOwnerResource('products', query);
-  return <><header className="owner-page-heading"><div><h1>Danh mục sản phẩm</h1><p>Sản phẩm và các biến thể màu, kích cỡ đang có trong hệ thống.</p></div><WmsButton onClick={resource.reload}>Tải lại</WmsButton></header>
+  return <><header className="owner-page-heading"><div><h1>Danh mục sản phẩm</h1></div><WmsButton onClick={resource.reload}>Tải lại</WmsButton></header>
     <form className="owner-filters" onSubmit={(e) => { e.preventDefault(); setQuery({ ...query, search: search.trim(), page: 1 }); }}>
       <WmsField>Mã, tên hoặc danh mục<WmsInput maxLength={100} value={search} onChange={(e) => setSearch(e.target.value)} /></WmsField>
       <WmsField>Trạng thái<WmsSelect value={query.status} onChange={(e) => setQuery({ ...query, status: e.target.value, page: 1 })}><option value="">Tất cả</option><option value="ACTIVE">Đang hoạt động</option><option value="INACTIVE">Ngừng hoạt động</option></WmsSelect></WmsField>

@@ -40,7 +40,7 @@ export const validateSettings = (section, body) => {
       data[key] = value === '' ? '' : textField(value, 'Nội dung chính sách', 2000);
     } else if (key === 'returnSurchargePercent') {
       // [BR: GBR-14] Phụ phí khi khách có lỗi được cố định ở mức 10% giá trị hàng trả.
-      if (value !== 10) throw httpError(400, 'GBR-11 quy định phụ phí lỗi khách là 10%.');
+      if (value !== 10) throw httpError(400, 'GBR-14 quy định phụ phí lỗi khách là 10%.');
       data[key] = value;
     } else {
       const limits = { ghnShopId: [1, 2147483647, true], defaultFabricLeftoverThresholdMeters: [0.01, 10000, false],

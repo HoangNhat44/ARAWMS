@@ -5,7 +5,7 @@
  */
 import { httpError } from './httpError.js';
 import { objectFields, pagination, textField, escapedSearch } from './ownerValidation.js';
-// UC-15 đến UC-20: Tạo bộ lọc từ đầu sau khi kiểm tra đầu vào; luôn loại bản ghi đã xóa mềm.
+// Tạo bộ lọc từ đầu sau khi kiểm tra đầu vào; luôn loại bản ghi đã xóa mềm.
 /** Tạo điều kiện MongoDB từ các trường được cho phép. Áp dụng phân trang, trạng thái, từ khóa và điều kiện loại bản ghi xóa mềm. */
 export const readQuery = (query, { fields = ['code', 'name'], statuses = [], extra = [] } = {}) => {
   objectFields(query, ['page', 'limit', 'search', 'status', ...extra]);
