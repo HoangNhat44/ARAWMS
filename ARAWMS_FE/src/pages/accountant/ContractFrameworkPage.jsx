@@ -452,9 +452,9 @@ export const generateMaterialCodeFromName = (name) => {
 export const MATERIAL_UNIT_OPTIONS = [
   { value: 'METER', label: 'Mét' },
   { value: 'KG', label: 'Kilogram (kg)' },
-  { value: 'PIECE', label: 'Cái / Chiếc (pc)' },
-  { value: 'SPOOL', label: 'Cuộn / Ống chỉ (spool)' },
-  { value: 'BOX', label: 'Hộp / Thùng (box)' },
+  { value: 'PIECE', label: 'Cái / Chiếc' },
+  { value: 'SPOOL', label: 'Cuộn / Ống chỉ' },
+  { value: 'BOX', label: 'Hộp / Thùng' },
 ];
 
 export const MATERIAL_CATEGORY_OPTIONS = [
@@ -494,12 +494,12 @@ const createEmptyMaterialLine = (rawMat = null) => {
     composition:
       rawMat?.materialType === 'AUXILIARY'
         ? 'Hợp kim không gỉ / Polyester cao cấp'
-        : '100% Combed Cotton Compact',
+        : '100% Cotton chải kỹ',
     colorSpec: rawMat?.color || 'Trắng Sữa (Pantone 11-0602 TCX)',
     widthCm: rawMat?.widthCm || 160,
     gsm: rawMat?.gsm || 210,
     shrinkageTolerancePct: 2.5,
-    colorFastnessGrade: 'Grade 4.0 (ISO 105-C06)',
+    colorFastnessGrade: 'Cấp 4.0 (ISO 105-C06)',
     qtyTolerancePct: 3,
     moq: 100,
     leadTimeDays: 7,
@@ -509,7 +509,7 @@ const createEmptyMaterialLine = (rawMat = null) => {
     unitPrice: rawMat?.unitCost || 85000,
     vatRatePct: 8,
     packagingSpec:
-      'Cuộn bọc nilon 2 lớp chống ẩm, lõi ống giấy cứng, dán tem Barcode đầu cây vải',
+      'Cuộn bọc nilon 2 lớp chống ẩm, lõi ống giấy cứng, dán tem mã vạch đầu cây vải',
     technicalNote: 'Không nối đầu cây quá 1 lần, không loang màu biên vải',
   };
 };
@@ -611,7 +611,7 @@ const ContractFrameworkPage = () => {
     },
     qualityStandards: {
       inspectionStandard:
-        'Hệ thống 4 điểm (ASTM D5430 4-Point System) đối với vải cuộn; AQL 2.5 đối với phụ liệu may',
+        'Hệ thống 4 điểm (ASTM D5430) đối với vải cuộn; AQL 2.5 đối với phụ liệu may',
       maxDefectPointsPer100SqYards: 20,
       maxRollJoints: 1,
       requirePreShipmentSample: true,
@@ -1226,7 +1226,7 @@ const ContractFrameworkPage = () => {
           currentLine.composition =
             foundMat.materialType === 'AUXILIARY'
               ? 'Phụ liệu tiêu chuẩn xuất khẩu'
-              : '100% Combed Cotton Compact';
+              : '100% Cotton chải kỹ';
 
           // Nếu là vải cuộn và chưa có danh sách cuộn thì khởi tạo 1 cuộn mặc định; nếu là phụ liệu thì xóa cuộn cũ
           const isFabricType = isRollFabricLine(foundMat) || isRollFabricLine(currentLine);
@@ -2133,7 +2133,7 @@ const ContractFrameworkPage = () => {
       qualityStandards: {
         inspectionStandard:
           contract.qualityStandards?.inspectionStandard ||
-          'Hệ thống 4 điểm (ASTM D5430 4-Point System) đối với vải cuộn; AQL 2.5 đối với phụ liệu may',
+          'Hệ thống 4 điểm (ASTM D5430) đối với vải cuộn; AQL 2.5 đối với phụ liệu may',
         maxDefectPointsPer100SqYards:
           contract.qualityStandards?.maxDefectPointsPer100SqYards ?? 20,
         maxRollJoints: contract.qualityStandards?.maxRollJoints ?? 1,
@@ -2199,12 +2199,12 @@ const ContractFrameworkPage = () => {
           category,
           materialType,
           unitSnapshot: m.unitSnapshot || m.rawMaterialId?.unit || foundCatalogMat?.unit || (isFabric ? 'METER' : 'CAI'),
-          composition: m.composition || m.rawMaterialId?.composition || foundCatalogMat?.composition || '100% Combed Cotton Compact',
+          composition: m.composition || m.rawMaterialId?.composition || foundCatalogMat?.composition || '100% Cotton chải kỹ',
           colorSpec: m.colorSpec || m.rawMaterialId?.color || foundCatalogMat?.color || 'Trắng Sữa',
           widthCm: m.widthCm ?? m.rawMaterialId?.widthCm ?? foundCatalogMat?.widthCm ?? 160,
           gsm: m.gsm ?? m.rawMaterialId?.gsm ?? foundCatalogMat?.gsm ?? 210,
           shrinkageTolerancePct: m.shrinkageTolerancePct ?? 2.5,
-          colorFastnessGrade: m.colorFastnessGrade || 'Grade 4.0 (ISO 105)',
+          colorFastnessGrade: m.colorFastnessGrade || 'Cấp 4.0 (ISO 105)',
           qtyTolerancePct: m.qtyTolerancePct ?? 3,
           moq: m.moq ?? 100,
           leadTimeDays: m.leadTimeDays ?? 7,
@@ -2213,7 +2213,7 @@ const ContractFrameworkPage = () => {
           vatRatePct: m.vatRatePct ?? contract.commercialTerms?.vatRatePct ?? 8,
           packagingSpec:
             m.packagingSpec ||
-            'Cuộn bọc nilon 2 lớp chống ẩm, lõi ống giấy cứng, dán tem Barcode từng cây vải',
+            'Cuộn bọc nilon 2 lớp chống ẩm, lõi ống giấy cứng, dán tem mã vạch từng cây vải',
           technicalNote: m.technicalNote || '',
           rollCount: rawRolls.reduce((sum, r) => sum + (Number(r.rollQty ?? 1) || 0), 0),
           rollDetails: rawRolls.map((r, rIdx) => ({
@@ -2392,7 +2392,7 @@ const ContractFrameworkPage = () => {
       <section className="wms-page-header">
         <div>
           <h1 className="wms-page-title">
-            Soạn thảo Khung Hợp đồng Nhà cung cấp (Draft Supplier Contract Framework)
+            Soạn thảo Khung Hợp đồng Nhà cung cấp
           </h1>
         </div>
         <div className="wms-row-actions">
@@ -2409,7 +2409,7 @@ const ContractFrameworkPage = () => {
             type="button"
             className="wms-btn wms-btn-default"
             onClick={() => setShowBlankTemplateModal(true)}
-            title="In khung hợp đồng mẫu (bản trống để Owner mang đi ký kết và tự điền tay)"
+            title="In khung hợp đồng mẫu (bản trống để Chủ cửa hàng mang đi ký kết và tự điền tay)"
           >
             <Printer size={16} />
             <span>In khung hợp đồng mẫu</span>
@@ -2487,7 +2487,7 @@ const ContractFrameworkPage = () => {
             </div>
 
             <div className="wms-kpi-card">
-              <span className="wms-kpi-label">Đang có Hiệu lực (ACTIVE)</span>
+              <span className="wms-kpi-label">Đang có Hiệu lực</span>
               <span className="wms-kpi-value" style={{ color: '#16A34A' }}>
                 {contractKpis.active} hợp đồng
               </span>
@@ -2538,13 +2538,13 @@ const ContractFrameworkPage = () => {
                   onChange={(e) => setStatusFilter(e.target.value)}
                 >
                   <option value="ALL">Tất cả trạng thái</option>
-                  <option value="ACTIVE">Đang hiệu lực (Active)</option>
-                  <option value="DEVIATION_FLAGGED">Cảnh báo sai lệch (Deviation Flagged)</option>
-                  <option value="DRAFT_FRAMEWORK">Bản thảo khung (Draft)</option>
-                  <option value="TERMINATED">Đã chấm dứt (Terminated)</option>
-                  <option value="SUPERSEDED">Đã thay thế (Superseded)</option>
-                  <option value="COMPLETED">Đã hoàn tất (Completed)</option>
-                  <option value="CANCELLED">Đã hủy (Cancelled)</option>
+                  <option value="ACTIVE">Đang hiệu lực</option>
+                  <option value="DEVIATION_FLAGGED">Cảnh báo sai lệch</option>
+                  <option value="DRAFT_FRAMEWORK">Bản thảo khung</option>
+                  <option value="TERMINATED">Đã chấm dứt</option>
+                  <option value="SUPERSEDED">Đã thay thế</option>
+                  <option value="COMPLETED">Đã hoàn tất</option>
+                  <option value="CANCELLED">Đã hủy</option>
                 </select>
               </div>
 
@@ -2750,7 +2750,7 @@ const ContractFrameworkPage = () => {
                                     type="button"
                                     className="wms-btn wms-btn-primary wms-btn-sm"
                                     onClick={() => handleEditExistingContract(c)}
-                                    title={`Tạo Version mới (v${(c.versionNumber || 1) + 1})`}
+                                    title={`Tạo Phiên bản mới (v${(c.versionNumber || 1) + 1})`}
                                     style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                                   >
                                     <GitBranch size={13} />
@@ -2822,7 +2822,7 @@ const ContractFrameworkPage = () => {
                                           }}
                                           style={{ color: 'var(--wms-accent)', fontWeight: 600 }}
                                         >
-                                          <GitBranch size={14} /> Tạo Version mới (v{(c.versionNumber || 1) + 1})
+                                          <GitBranch size={14} /> Tạo Phiên bản mới (v{(c.versionNumber || 1) + 1})
                                         </button>
                                       ) : (
                                         <button
@@ -3022,7 +3022,7 @@ const ContractFrameworkPage = () => {
                   KHỞI TẠO PHỤ LỤC / PHIÊN BẢN SỬA ĐỔI MỚI (v{contractForm.versionNumber})
                 </div>
                 <p className="wms-amendment-banner-desc">
-                  Hợp đồng gốc <strong>{sourceActiveContract?.contractCode || contractForm.contractCode.replace(/-V\d+$/i, '')}</strong> hiện đang có hiệu lực (ACTIVE) nên không thể ghi đè trực tiếp. Mọi sửa đổi sẽ được lưu thành <strong>Phiên bản v{contractForm.versionNumber}</strong> ({contractForm.contractCode}). Toàn bộ bản gốc và lịch sử hợp đồng được bảo lưu toàn vẹn.
+                  Hợp đồng gốc <strong>{sourceActiveContract?.contractCode || contractForm.contractCode.replace(/-V\d+$/i, '')}</strong> hiện đang có hiệu lực nên không thể ghi đè trực tiếp. Mọi sửa đổi sẽ được lưu thành <strong>Phiên bản v{contractForm.versionNumber}</strong> ({contractForm.contractCode}). Toàn bộ bản gốc và lịch sử hợp đồng được bảo lưu toàn vẹn.
                 </p>
               </div>
             </div>
@@ -3109,10 +3109,10 @@ const ContractFrameworkPage = () => {
                   onChange={(e) => handleContractFieldChange('status', e.target.value)}
                 >
                   <option value="DRAFT_FRAMEWORK">
-                    Bản thảo khung (DRAFT_FRAMEWORK)
+                    Bản thảo khung
                   </option>
                   <option value="ACTIVE">
-                    Đã ký & có hiệu lực ngay (ACTIVE)
+                    Đã ký & có hiệu lực ngay
                   </option>
                 </select>
               </div>
@@ -3308,7 +3308,7 @@ const ContractFrameworkPage = () => {
                     {suppliers.map((sup) => (
                       <option key={sup._id || sup.id} value={sup._id || sup.id}>
                         [{sup.supplierCode}] {sup.supplierName} (MST:{' '}
-                        {sup.taxCode || 'N/A'})
+                        {sup.taxCode || 'Chưa có'})
                       </option>
                     ))}
                   </select>
@@ -3537,12 +3537,12 @@ const ContractFrameworkPage = () => {
 
                     <div className="wms-field">
                       <label className="wms-label">
-                        Thành phần sợi / Chất liệu (Composition)
+                        Thành phần sợi / Chất liệu
                       </label>
                       <input
                         type="text"
                         className="wms-input"
-                        placeholder="VD: 100% Combed Cotton"
+                        placeholder="VD: 100% Cotton chải kỹ"
                         value={line.composition}
                         onChange={(e) =>
                           handleMaterialLineChange(
@@ -3556,7 +3556,7 @@ const ContractFrameworkPage = () => {
 
                     <div className="wms-field">
                       <label className="wms-label">
-                        Mã màu / Bảng màu (Pantone / Swatch)
+                        Mã màu / Bảng màu mẫu
                       </label>
                       <input
                         type="text"
@@ -3638,7 +3638,7 @@ const ContractFrameworkPage = () => {
 
                     <div className="wms-field">
                       <label className="wms-label">
-                        Tiêu chuẩn độ bền màu (Color Fastness)
+                        Tiêu chuẩn độ bền màu
                       </label>
                       <input
                         type="text"
@@ -3909,7 +3909,7 @@ const ContractFrameworkPage = () => {
 
                     <div className="wms-field wms-field-span-full">
                       <label className="wms-label">
-                        Quy cách đóng gói, bảo quản & dán tem Barcode cuộn vải
+                        Quy cách đóng gói, bảo quản & dán tem mã vạch cuộn vải
                       </label>
                       <input
                         type="text"
@@ -3933,7 +3933,7 @@ const ContractFrameworkPage = () => {
             <div className="wms-summary-box">
               <div className="wms-summary-item">
                 <span className="wms-summary-label">
-                  Tổng tiền hàng trước thuế (Subtotal)
+                  Tổng tiền hàng trước thuế
                 </span>
                 <span className="wms-summary-val">
                   {formatVnd(liveTotals.subtotal)}
@@ -4830,7 +4830,7 @@ const ContractFrameworkPage = () => {
 
               <div className="wms-field wms-field-span-full">
                 <label className="wms-label">
-                  Đường dẫn File PDF Khung Hợp đồng
+                  Đường dẫn tệp PDF Khung Hợp đồng
                 </label>
                 <input
                   type="text"
@@ -5142,7 +5142,7 @@ const ContractFrameworkPage = () => {
             <div className="wms-form-section-header">
               <h2 className="wms-form-section-title">
                 <ShieldCheck size={18} />
-                Phần VI – Tiêu chuẩn Kiểm định Chất lượng KCS (4-Point System) & Điều khoản Phạt Vi phạm
+                Phần VI – Tiêu chuẩn Kiểm định Chất lượng KCS (Hệ thống 4 điểm) & Điều khoản Phạt Vi phạm
               </h2>
             </div>
 
@@ -5163,7 +5163,7 @@ const ContractFrameworkPage = () => {
 
               <div className="wms-field">
                 <label className="wms-label">
-                  Điểm lỗi tối đa / 100 yard vuông (4-Point System)
+                  Điểm lỗi tối đa / 100 yard vuông (Hệ thống 4 điểm)
                 </label>
                 <input
                   type="number"
@@ -5261,7 +5261,7 @@ const ContractFrameworkPage = () => {
 
               <div className="wms-field">
                 <label className="wms-label">
-                  Yêu cầu duyệt Mẫu đầu cây (Swatch Card) trước giao hàng
+                  Yêu cầu duyệt Mẫu đầu cây trước giao hàng
                 </label>
                 <select
                   className="wms-select"
@@ -5278,7 +5278,7 @@ const ContractFrameworkPage = () => {
                   }
                 >
                   <option value="true">
-                    Bắt buộc có Mẫu đối (Swatch Card) được KCS ký duyệt
+                    Bắt buộc có Mẫu đối được KCS ký duyệt
                   </option>
                   <option value="false">Không bắt buộc duyệt mẫu trước</option>
                 </select>
@@ -5546,7 +5546,7 @@ const ContractFrameworkPage = () => {
                       <br />
                       2. Các nội dung trong bản hợp đồng nguyên tắc này chỉ được sửa đổi khi có sự thỏa thuận của hai bên và được thống nhất bằng văn bản. Văn bản thay đổi nội dung hợp đồng nguyên tắc này được xem là Phụ lục và là một phần không thể tách rời của Hợp đồng.
                       <br />
-                      3. Các nội dung hợp tác, mua bán hàng hóa cụ thể theo từng thời điểm sẽ được cụ thể hóa trong các bản Hợp đồng mua bán cụ thể hoặc Kế hoạch lịch trình tiếp nhận nguyên liệu (Inbound Plan) được hai bên xác nhận.
+                      3. Các nội dung hợp tác, mua bán hàng hóa cụ thể theo từng thời điểm sẽ được cụ thể hóa trong các bản Hợp đồng mua bán cụ thể hoặc Kế hoạch lịch trình tiếp nhận nguyên liệu được hai bên xác nhận.
                       <br />
                       4. Điều khoản nào trong Hợp đồng mua bán mâu thuẫn với các điều khoản trong Hợp đồng này thì sẽ thực hiện theo các điều khoản được quy định trong Hợp đồng này.
                       <br />
@@ -5570,9 +5570,9 @@ const ContractFrameworkPage = () => {
                       <br />
                       1. Hợp đồng nguyên tắc là hợp đồng thể hiện những nguyên tắc chung làm cơ sở cho sự hợp tác giữa hai bên trong quan hệ cung ứng hàng hóa <strong>{previewContract.contractTitle || 'nguyên phụ liệu may mặc'}</strong> và là cơ sở cho các Hợp đồng mua bán cụ thể sau này.
                       <br />
-                      2. Tiêu chuẩn kiểm định KCS (4-Point System): Hệ thống kiểm tra chất lượng dệt may theo chuẩn quốc tế ASTM D5430 nhằm chấm điểm khuyết tật ngoại quan trên bề mặt vải (tối đa không quá {previewContract.qualityStandards?.inspectionStandard || '20 điểm lỗi/100 sq.yds'}).
+                      2. Tiêu chuẩn kiểm định KCS (Hệ thống 4 điểm): Hệ thống kiểm tra chất lượng dệt may theo chuẩn quốc tế ASTM D5430 nhằm chấm điểm khuyết tật ngoại quan trên bề mặt vải (tối đa không quá {previewContract.qualityStandards?.inspectionStandard || '20 điểm lỗi/100 yard vuông'}).
                       <br />
-                      3. Dung sai số lượng (Tolerance): Tỷ lệ chênh lệch phần trăm cho phép giữa khối lượng giao nhận thực tế so với khối lượng hợp đồng cam kết (dao động trong khoảng ±{previewContract.contractedMaterials?.[0]?.qtyTolerancePct ?? 3}%).
+                      3. Dung sai số lượng: Tỷ lệ chênh lệch phần trăm cho phép giữa khối lượng giao nhận thực tế so với khối lượng hợp đồng cam kết (dao động trong khoảng ±{previewContract.contractedMaterials?.[0]?.qtyTolerancePct ?? 3}%).
                     </div>
                   </div>
 
@@ -5633,7 +5633,7 @@ const ContractFrameworkPage = () => {
                                 <td>
                                   <div>Co rút: ±{item.shrinkageTolerancePct ?? 2.5}%</div>
                                   <div style={{ fontSize: '12px', color: '#4b5563' }}>
-                                    Bền màu: {item.colorFastnessGrade || 'Grade 4.0'}
+                                    Bền màu: {item.colorFastnessGrade || 'Cấp 4.0'}
                                   </div>
                                 </td>
                                 <td style={{ textAlign: 'right' }}>
@@ -5665,14 +5665,14 @@ const ContractFrameworkPage = () => {
                     <div style={{ lineHeight: '1.75', marginTop: '6px' }}>
                       - Đơn giá: theo bảng báo giá của bên B có sự xác nhận của Bên A (đơn giá chưa bao gồm thuế GTGT và được áp dụng cố định trong suốt thời gian thực hiện hợp đồng).
                       <br />
-                      - Khối lượng cụ thể được thể hiện bằng các bản hợp đồng mua bán cụ thể hoặc Kế hoạch tiếp nhận nguyên liệu (Inbound Plan) được ký kết giữa hai bên.
+                      - Khối lượng cụ thể được thể hiện bằng các bản hợp đồng mua bán cụ thể hoặc Kế hoạch tiếp nhận nguyên liệu được ký kết giữa hai bên.
                     </div>
                   </div>
 
                   {/* ĐIỀU 4: KẾ HOẠCH LỊCH TRÌNH TIẾP NHẬN NGUYÊN VẬT LIỆU */}
                   <div className="wms-legal-section">
                     <div className="wms-legal-section-title" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span>Điều 4. Kế hoạch Lịch trình Tiếp nhận Nguyên vật liệu (Inbound Delivery Schedule)</span>
+                      <span>Điều 4. Kế hoạch Lịch trình Tiếp nhận Nguyên vật liệu</span>
                       {previewContract.latestInboundPlan && (
                         <span style={{ fontSize: '11.5px', background: '#0284C7', color: '#FFFFFF', padding: '3px 9px', borderRadius: '12px', fontWeight: 600 }}>
                           Mã KH: {previewContract.latestInboundPlan.planCode} (v{previewContract.latestInboundPlan.versionNumber || 1})
@@ -5877,7 +5877,7 @@ const ContractFrameworkPage = () => {
                           {expandedHistoricalInboundPlans && (
                             <div style={{ marginTop: '8px', padding: '10px', background: '#F8FAFC', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
                               <div style={{ fontSize: '12px', color: '#64748B', marginBottom: '8px', fontWeight: 600 }}>
-                                📑 Lịch sử điều chỉnh phiên bản Kế hoạch tiếp nhận (Audit Trail):
+                                📑 Lịch sử điều chỉnh phiên bản Kế hoạch tiếp nhận:
                               </div>
                               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                                 {previewContract.inboundPlans.slice(1).map((oldPlan, opIdx) => (
@@ -5898,7 +5898,7 @@ const ContractFrameworkPage = () => {
                                           Phiên bản v{oldPlan.versionNumber || 1} ({oldPlan.planCode})
                                         </span>
                                         <span style={{ background: '#E2E8F0', color: '#475569', padding: '1px 6px', borderRadius: '6px', fontSize: '10.5px' }}>
-                                          Đã thay thế (Superseded)
+                                          Đã thay thế
                                         </span>
                                       </div>
                                       <span style={{ color: '#64748B', fontSize: '11px' }}>
@@ -6021,7 +6021,7 @@ const ContractFrameworkPage = () => {
                       <br />
                       - Cung cấp và giao hàng đúng chủng loại, quy cách, phẩm chất kỹ thuật dệt may (khổ vải, gsm, thành phần, màu sắc, độ co rút);
                       <br />
-                      - Đảm bảo quy cách đóng gói: cuộn bọc màng nilon 2 lớp chống ẩm, lõi ống giấy cứng chịu lực, dán tem mã vạch Barcode định danh đầu cây vải; số mối nối tối đa không quá <strong>{previewContract.qualityStandards?.maxRollJoints ?? 1} mối/cuộn</strong>;
+                      - Đảm bảo quy cách đóng gói: cuộn bọc màng nilon 2 lớp chống ẩm, lõi ống giấy cứng chịu lực, dán tem mã vạch định danh đầu cây vải; số mối nối tối đa không quá <strong>{previewContract.qualityStandards?.maxRollJoints ?? 1} mối/cuộn</strong>;
                       <br />
                       - Cung cấp đầy đủ hóa đơn GTGT hợp pháp, phiếu xuất kho và chứng nhận kiểm định chất lượng (CO/CQ) đi kèm lô hàng;
                       <br />
@@ -6242,7 +6242,7 @@ const ContractFrameworkPage = () => {
                   Khung Hợp đồng Cung ứng Nguyên phụ liệu (Bản mẫu in điền tay)
                 </h2>
                 <div className="wms-helper-text" style={{ fontSize: '12px', marginTop: '2px' }}>
-                  Bản mẫu chuẩn hóa pháp lý 12 Điều khoản bỏ trống các trường thông tin để Owner in ra mang đi ký kết và tự điền tay.
+                  Bản mẫu chuẩn hóa pháp lý 12 Điều khoản bỏ trống các trường thông tin để Chủ cửa hàng in ra mang đi ký kết và tự điền tay.
                 </div>
               </div>
               <button
@@ -6649,7 +6649,7 @@ const ContractFrameworkPage = () => {
                   <span>Chấm dứt Hợp đồng: {selectedForTerminate.contractCode}</span>
                 </h2>
                 <div className="wms-helper-text" style={{ fontSize: '12px' }}>
-                  NCC: <strong>{selectedForTerminate.supplierId?.supplierName || '—'}</strong> • Trạng thái hiện tại: {selectedForTerminate.status}
+                  NCC: <strong>{selectedForTerminate.supplierId?.supplierName || '—'}</strong> • Trạng thái hiện tại: {CONTRACT_STATUS_BADGE[selectedForTerminate.status]?.label || 'Đang hiệu lực'}
                 </div>
               </div>
               <button
@@ -6674,7 +6674,7 @@ const ContractFrameworkPage = () => {
                     lineHeight: 1.5,
                   }}
                 >
-                  <strong>Cảnh báo quan trọng:</strong> Khi xác nhận chấm dứt, hợp đồng này sẽ chuyển sang trạng thái <strong>ĐÃ CHẤM DỨT (TERMINATED)</strong>. Mọi kế hoạch tiếp nhận mới và hoạt động mua bán liên quan sẽ bị ngừng hiệu lực.
+                  <strong>Cảnh báo quan trọng:</strong> Khi xác nhận chấm dứt, hợp đồng này sẽ chuyển sang trạng thái <strong>ĐÃ CHẤM DỨT</strong>. Mọi kế hoạch tiếp nhận mới và hoạt động mua bán liên quan sẽ bị ngừng hiệu lực.
                 </div>
 
                 <div className={`wms-field ${terminateErrors.reason ? 'has-error' : ''}`}>
@@ -6784,7 +6784,7 @@ const ContractFrameworkPage = () => {
                   <table className="wms-table">
                     <thead>
                       <tr>
-                        <th style={{ width: '80px' }}>Version</th>
+                        <th style={{ width: '90px' }}>Phiên bản</th>
                         <th>Số Hợp đồng & Tiêu đề</th>
                         <th>Trạng thái</th>
                         <th>Thời hạn Hiệu lực</th>

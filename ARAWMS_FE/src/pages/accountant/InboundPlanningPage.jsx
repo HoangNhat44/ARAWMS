@@ -393,7 +393,7 @@ const InboundPlanningPage = () => {
     if (!planId) return;
     if (
       !window.confirm(
-        `Bạn có chắc chắn muốn trình báo biên bản sai lệch KCS của kế hoạch [${plan.planCode}] lên Chủ sở hữu (Owner)?`
+        `Bạn có chắc chắn muốn trình báo biên bản sai lệch KCS của kế hoạch [${plan.planCode}] lên Chủ cửa hàng?`
       )
     ) {
       return;
@@ -401,11 +401,11 @@ const InboundPlanningPage = () => {
     try {
       setReportingOwner(true);
       await accountantProcurementApi.reportDeviationToOwner(planId, {
-        notes: 'Kế toán trình báo biên bản sai lệch kiểm định KCS cần Owner xem xét và phê duyệt phương án giải quyết.',
+        notes: 'Kế toán trình báo biên bản sai lệch kiểm định KCS cần Chủ cửa hàng xem xét và phê duyệt phương án giải quyết.',
       });
       setFeedback({
         type: 'success',
-        text: `Đã gửi báo cáo sai lệch của kế hoạch [${plan.planCode}] lên Chủ sở hữu (Owner) thành công!`,
+        text: `Đã gửi báo cáo sai lệch của kế hoạch [${plan.planCode}] lên Chủ cửa hàng thành công!`,
       });
       if (
         selectedPlanForDetail &&
@@ -420,7 +420,7 @@ const InboundPlanningPage = () => {
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: err.response?.data?.message || 'Không thể gửi báo cáo lên Owner',
+        text: err.response?.data?.message || 'Không thể gửi báo cáo lên Chủ cửa hàng',
       });
     } finally {
       setReportingOwner(false);
@@ -554,9 +554,18 @@ const InboundPlanningPage = () => {
     });
 
     if (found && found.status !== 'ACTIVE') {
+      const CONTRACT_STATUS_VI = {
+        DRAFT_FRAMEWORK: 'Bản thảo khung',
+        PENDING_OWNER_APPROVAL: 'Chờ Chủ cửa hàng duyệt',
+        DEVIATION_FLAGGED: 'Cảnh báo sai lệch',
+        TERMINATED: 'Đã chấm dứt',
+        SUPERSEDED: 'Đã thay thế',
+        COMPLETED: 'Đã hoàn tất',
+        CANCELLED: 'Đã hủy',
+      };
       setPlanErrors((prev) => ({
         ...prev,
-        contractId: `Hợp đồng [${found.contractCode}] đang ở trạng thái "${found.status}". Chỉ cho phép chọn Hợp đồng đang có hiệu lực (ACTIVE).`,
+        contractId: `Hợp đồng [${found.contractCode}] đang ở trạng thái "${CONTRACT_STATUS_VI[found.status] || 'Không còn hiệu lực'}". Chỉ cho phép chọn Hợp đồng đang có hiệu lực.`,
       }));
       setPlanForm((prev) => ({
         ...prev,
@@ -991,11 +1000,11 @@ const InboundPlanningPage = () => {
 
     files.forEach((file) => {
       if (!file.type.startsWith('image/')) {
-        errorMsgs.push(`File "${file.name}" không phải là định dạng hình ảnh hợp lệ.`);
+        errorMsgs.push(`Tệp "${file.name}" không phải là định dạng hình ảnh hợp lệ.`);
         return;
       }
       if (file.size > 10 * 1024 * 1024) {
-        errorMsgs.push(`File "${file.name}" vượt quá dung lượng tối đa 10MB.`);
+        errorMsgs.push(`Tệp "${file.name}" vượt quá dung lượng tối đa 10MB.`);
         return;
       }
       validFiles.push(file);
@@ -1208,11 +1217,11 @@ const InboundPlanningPage = () => {
     if (!selectedContract) {
       setPlanErrors((prev) => ({
         ...prev,
-        contractId: 'Vui lòng chọn một Hợp đồng đang có hiệu lực (ACTIVE).',
+        contractId: 'Vui lòng chọn một Hợp đồng đang có hiệu lực.',
       }));
       setFeedback({
         type: 'error',
-        text: 'Chỉ được phép lập kế hoạch tiếp nhận cho hợp đồng đang ở trạng thái ACTIVE.',
+        text: 'Chỉ được phép lập kế hoạch tiếp nhận cho hợp đồng đang có hiệu lực.',
       });
       return;
     }
@@ -1891,9 +1900,9 @@ const InboundPlanningPage = () => {
                                 <span
                                   className="wms-status-badge wms-status-completed"
                                   style={{ fontSize: '11px', padding: '2px 6px', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
-                                  title={`Đã trình báo Owner lúc ${formatDate(plan.reportedToOwner.reportedAt)}`}
+                                  title={`Đã trình báo Chủ cửa hàng lúc ${formatDate(plan.reportedToOwner.reportedAt)}`}
                                 >
-                                  <CheckCircle2 size={11} /> Đã báo Owner
+                                  <CheckCircle2 size={11} /> Đã báo Chủ cửa hàng
                                 </span>
                               ) : (
                                 <button
@@ -1901,11 +1910,11 @@ const InboundPlanningPage = () => {
                                   className="wms-btn wms-btn-danger wms-btn-xs"
                                   onClick={() => handleReportToOwner(plan)}
                                   disabled={reportingOwner}
-                                  title="Trình báo biên bản sai lệch KCS này lên Chủ sở hữu (Owner)"
+                                  title="Trình báo biên bản sai lệch KCS này lên Chủ cửa hàng"
                                   style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}
                                 >
                                   <Send size={11} />
-                                  <span>Trình báo Owner</span>
+                                  <span>Trình báo Chủ cửa hàng</span>
                                 </button>
                               )
                             )}
@@ -2069,7 +2078,7 @@ const InboundPlanningPage = () => {
                 >
                   <GitBranch size={18} color="var(--wms-primary)" style={{ flexShrink: 0, marginTop: '2px' }} />
                   <div style={{ fontSize: '13px', lineHeight: 1.5 }}>
-                    <strong>Cơ chế Quản lý Phiên bản Kế hoạch (Plan Versioning):</strong> Bạn đang điều chỉnh kế hoạch gốc <strong>[{planForm.originalPlanCode}]</strong> để lưu thành <strong>Phiên bản v{planForm.versionNumber}</strong> ({planForm.planCode}). Phiên bản cũ sẽ được bảo lưu trong lịch sử kiểm toán và chuyển sang trạng thái <em>Đã thay thế (SUPERSEDED)</em>.
+                    <strong>Cơ chế Quản lý Phiên bản Kế hoạch:</strong> Bạn đang điều chỉnh kế hoạch gốc <strong>[{planForm.originalPlanCode}]</strong> để lưu thành <strong>Phiên bản v{planForm.versionNumber}</strong> ({planForm.planCode}). Phiên bản cũ sẽ được bảo lưu trong lịch sử kiểm toán và chuyển sang trạng thái <em>Đã thay thế</em>.
                   </div>
                 </div>
               )}
@@ -2164,7 +2173,7 @@ const InboundPlanningPage = () => {
 
                     <div className={`wms-field wms-field-span-2 ${planErrors.contractId ? 'has-error' : ''}`} style={{ position: 'relative' }}>
                       <label htmlFor="pf-contract" className="wms-label">
-                        Hợp đồng Nguyên phụ liệu (ACTIVE) <span className="wms-required">*</span>
+                        Hợp đồng Nguyên phụ liệu (Đang hiệu lực) <span className="wms-required">*</span>
                       </label>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <select
@@ -2274,7 +2283,7 @@ const InboundPlanningPage = () => {
                           >
                             {filteredActiveContracts.length === 0 ? (
                               <div className="wms-helper-text" style={{ padding: '6px 8px', textAlign: 'center' }}>
-                                Không tìm thấy hợp đồng ACTIVE phù hợp.
+                                Không tìm thấy hợp đồng đang hiệu lực phù hợp.
                               </div>
                             ) : (
                               filteredActiveContracts.map((c) => {
@@ -3805,7 +3814,13 @@ const InboundPlanningPage = () => {
                         {selectedPlanForDetail.deviationResolution.actionTaken && (
                           <div style={{ fontSize: '12.5px', marginTop: '2px' }}>
                             <strong>Phương án: </strong>
-                            {selectedPlanForDetail.deviationResolution.actionTaken}
+                            {({
+                              AMEND_NEW_VERSION: 'Lập phụ lục & Tạo phiên bản mới',
+                              TERMINATE_CONTRACT: 'Chấm dứt hợp đồng mua bán',
+                              REQUEST_REPLACEMENT: 'Yêu cầu NCC giao bù / đổi hàng',
+                              ACCEPT_WITH_DEDUCTION: 'Chấp nhận và khấu trừ công nợ',
+                              RETURN_TO_SUPPLIER: 'Hoàn trả lô hàng cho nhà cung cấp',
+                            }[selectedPlanForDetail.deviationResolution.actionTaken] || 'Đã giải quyết sai lệch')}
                           </div>
                         )}
                         {selectedPlanForDetail.deviationResolution.resolutionNotes && (
@@ -3824,7 +3839,7 @@ const InboundPlanningPage = () => {
                   </div>
                 ) : (
                   <div className="wms-helper-text" style={{ fontStyle: 'italic', padding: '6px 0' }}>
-                    * Lô hàng đang trong trạng thái chờ cập kho. Kỹ thuật viên may sẽ thực hiện kiểm tra ngoại quan, khổ vải, GSM, độ co rút và kiểm định 4-Point System ngay khi xe giao hàng cập cảng dỡ hàng.
+                    * Lô hàng đang trong trạng thái chờ cập kho. Kỹ thuật viên may sẽ thực hiện kiểm tra ngoại quan, khổ vải, GSM, độ co rút và kiểm định hệ thống 4 điểm ngay khi xe giao hàng cập cảng dỡ hàng.
                   </div>
                 )}
               </div>
@@ -3900,7 +3915,7 @@ const InboundPlanningPage = () => {
                       className="wms-status-badge wms-status-completed"
                       style={{ fontSize: '12px', padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                     >
-                      <CheckCircle2 size={13} /> Đã trình báo Owner ({formatDate(selectedPlanForDetail.reportedToOwner.reportedAt)})
+                      <CheckCircle2 size={13} /> Đã trình báo Chủ cửa hàng ({formatDate(selectedPlanForDetail.reportedToOwner.reportedAt)})
                     </span>
                   ) : (
                     <button
@@ -3911,7 +3926,7 @@ const InboundPlanningPage = () => {
                       style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                     >
                       <Send size={13} />
-                      <span>{reportingOwner ? 'Đang gửi trình báo...' : 'Trình báo lên Owner'}</span>
+                      <span>{reportingOwner ? 'Đang gửi trình báo...' : 'Trình báo lên Chủ cửa hàng'}</span>
                     </button>
                   )
                 )}

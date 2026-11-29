@@ -125,7 +125,7 @@ export default function GarmentLayout({ children }) {
             title="AraStore WMS – Kỹ thuật may"
             onClick={() => setMobileOpen(false)}
           >
-            <img src="/logo.png" alt="AraStore Logo" className="wms-brand-logo" />
+            <img src="/logo.png" alt="Biểu tượng AraStore" className="wms-brand-logo" />
             {(!collapsed || mobileOpen) && (
               <div className="wms-brand-meta">
                 <span className="wms-brand-title">AraStore WMS</span>
@@ -140,8 +140,8 @@ export default function GarmentLayout({ children }) {
               className="wms-icon-button"
               style={{ display: typeof window !== 'undefined' && window.innerWidth < 768 ? 'none' : 'inline-flex' }}
               onClick={() => setCollapsed((p) => !p)}
-              aria-label={collapsed ? 'Mở rộng sidebar' : 'Thu gọn sidebar'}
-              title={collapsed ? 'Mở rộng sidebar' : 'Thu gọn sidebar'}
+              aria-label={collapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+              title={collapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
             >
               {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
             </button>

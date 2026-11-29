@@ -1357,7 +1357,7 @@ const PaymentVoucherPage = () => {
         >
           <RotateCcw size={16} color="#8A6A46" />
           <span>
-            Yêu cầu hoàn tiền Seller
+            Yêu cầu hoàn tiền bán hàng
             {pendingRefundCount > 0 ? ` (${pendingRefundCount})` : ''}
           </span>
         </button>
@@ -1389,7 +1389,7 @@ const PaymentVoucherPage = () => {
                 <ArrowDownLeft size={22} />
               </div>
               <div className="ara-pv-kpi-body">
-                <div className="ara-pv-kpi-label">Tổng tiền đã thu (CASH-IN)</div>
+                <div className="ara-pv-kpi-label">Tổng tiền đã thu</div>
                 <div className="ara-pv-kpi-value" style={{ color: '#15803d' }}>
                   +{formatVnd(kpiStats.totalCashIn)}
                 </div>
@@ -1405,7 +1405,7 @@ const PaymentVoucherPage = () => {
                 <ArrowUpRight size={22} />
               </div>
               <div className="ara-pv-kpi-body">
-                <div className="ara-pv-kpi-label">Tổng tiền đã chi (CASH-OUT)</div>
+                <div className="ara-pv-kpi-label">Tổng tiền đã chi</div>
                 <div className="ara-pv-kpi-value" style={{ color: '#b91c1c' }}>
                   -{formatVnd(kpiStats.totalCashOut)}
                 </div>
@@ -1427,7 +1427,7 @@ const PaymentVoucherPage = () => {
                 {kpiStats.netCashFlow >= 0 ? <TrendingUp size={22} /> : <TrendingDown size={22} />}
               </div>
               <div className="ara-pv-kpi-body">
-                <div className="ara-pv-kpi-label">Dòng tiền thuần (Net Cash Flow)</div>
+                <div className="ara-pv-kpi-label">Dòng tiền thuần</div>
                 <div
                   className="ara-pv-kpi-value"
                   style={{ color: kpiStats.netCashFlow >= 0 ? '#15803d' : '#b91c1c' }}
@@ -1903,7 +1903,7 @@ const PaymentVoucherPage = () => {
                 onClick={() => switchFormFlowType('CASH_OUT')}
               >
                 <ArrowUpRight size={15} color={voucherForm.flowType === 'CASH_OUT' ? '#FFFFFF' : '#DC2626'} />
-                <span>Phiếu Chi Tiền (CASH_OUT)</span>
+                <span>Phiếu Chi Tiền</span>
               </button>
               <button
                 type="button"
@@ -1920,7 +1920,7 @@ const PaymentVoucherPage = () => {
                 onClick={() => switchFormFlowType('CASH_IN')}
               >
                 <ArrowDownRight size={15} color={voucherForm.flowType === 'CASH_IN' ? '#FFFFFF' : '#16A34A'} />
-                <span>Phiếu Thu Tiền (CASH_IN)</span>
+                <span>Phiếu Thu Tiền</span>
               </button>
             </div>
 
@@ -1953,7 +1953,7 @@ const PaymentVoucherPage = () => {
             <div className="wms-form-grid-3">
               <div className="wms-form-group">
                 <label htmlFor="pv-cat-select" className="wms-label required">
-                  {voucherForm.flowType === 'CASH_IN' ? 'Hạng mục thu tiền (Revenue Category)' : 'Hạng mục chi phí (Expense Category)'}
+                  {voucherForm.flowType === 'CASH_IN' ? 'Hạng mục thu tiền' : 'Hạng mục chi phí'}
                 </label>
                 <select
                   id="pv-cat-select"
@@ -2118,7 +2118,7 @@ const PaymentVoucherPage = () => {
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Truck size={18} color="#15803D" />
                 <span style={{ fontSize: '13px', color: '#166534', fontWeight: 600 }}>
-                  Thu tiền COD từ Giao Hàng Nhanh (GHN) — Tiền chuyển khoản về tài khoản nhận của Shop
+                  Thu tiền COD từ Giao Hàng Nhanh (GHN) — Tiền chuyển khoản về tài khoản nhận của Cửa hàng
                 </span>
               </div>
               <button
@@ -2143,7 +2143,7 @@ const PaymentVoucherPage = () => {
                 }}
                 style={{ backgroundColor: '#FFFFFF', borderColor: '#86EFAC', color: '#15803D', fontWeight: 600 }}
               >
-                ⚡ Tự động nạp thông tin GHN & Tài khoản Shop
+                ⚡ Tự động nạp thông tin GHN & Tài khoản Cửa hàng
               </button>
             </div>
           )}
@@ -2304,7 +2304,7 @@ const PaymentVoucherPage = () => {
                       id="pv-bank-holder"
                       type="text"
                       className={`wms-input ${formErrors.accountHolder ? 'wms-input-error' : ''}`}
-                      placeholder="ARA STORE CO., LTD..."
+                      placeholder="CÔNG TY TNHH ARA STORE..."
                       value={voucherForm.bankInfo.accountHolder}
                       onChange={(e) => {
                         setFormErrors((prev) => {
@@ -2774,7 +2774,7 @@ const PaymentVoucherPage = () => {
                     <strong>Nhấn để chọn ảnh chứng từ</strong> hoặc kéo thả vào đây
                   </div>
                   <div className="wms-helper-text">
-                    Hỗ trợ file PNG, JPG, JPEG, WEBP. Ảnh tự động nén tối ưu dung lượng.
+                    Hỗ trợ tệp PNG, JPG, JPEG, WEBP. Ảnh tự động nén tối ưu dung lượng.
                   </div>
                 </label>
               </div>

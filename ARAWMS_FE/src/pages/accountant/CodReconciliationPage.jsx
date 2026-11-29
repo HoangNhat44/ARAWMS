@@ -271,7 +271,7 @@ const CodReconciliationPage = () => {
             title="Tạo nhanh 6 đơn mẫu (3 đơn giao thành công, 1 đơn hoàn hàng, 1 đơn chuyển khoản, 1 đơn đang giao) để kiểm chứng tự động hóa"
           >
             <Sparkles size={16} />
-            {seeding ? 'Đang tạo mẫu...' : 'Tạo 6 đơn test mẫu'}
+            {seeding ? 'Đang tạo mẫu...' : 'Tạo 6 đơn mẫu'}
           </button>
 
           <button
@@ -320,7 +320,7 @@ const CodReconciliationPage = () => {
         </div>
 
         <div className="wms-kpi-card">
-          <span className="wms-kpi-label">Cờ đỏ Sai lệch (Red Flags)</span>
+          <span className="wms-kpi-label">Cờ đỏ Sai lệch</span>
           <span className="wms-kpi-value" style={{ color: 'var(--wms-danger)' }}>
             {summary.redFlagCount} đơn
           </span>
@@ -541,7 +541,19 @@ const CodReconciliationPage = () => {
                           ) : (
                             <div>
                               <span className="wms-status-badge wms-status-processing">
-                                {o.status === 'HANDED_OVER_CARRIER' ? 'Đang giao hàng' : o.status}
+                                {({
+                                  HANDED_OVER_CARRIER: 'Đang giao hàng',
+                                  CARRIER_PICKED_UP: 'Đã lấy hàng',
+                                  PACKED: 'Đã đóng gói',
+                                  PICKING: 'Đang soạn hàng',
+                                  CONFIRMED_RESERVED: 'Đã xác nhận',
+                                  PENDING: 'Chờ xác nhận',
+                                  COMPLETED: 'Hoàn tất',
+                                  RETURN_REQUESTED: 'Yêu cầu trả hàng',
+                                  EXCHANGE_REQUESTED: 'Đang đổi hàng',
+                                  PARTIALLY_RETURNED: 'Hoàn một phần',
+                                  RETURN_FAILED: 'Hoàn thất bại',
+                                }[o.status] || 'Đang xử lý')}
                               </span>
                               <div className="wms-helper-text" style={{ fontSize: '11px', marginTop: '2px', color: 'var(--wms-secondary)' }}>
                                 Chờ giao hoàn tất
@@ -769,7 +781,7 @@ const CodReconciliationPage = () => {
                         </strong>
                       </div>
                       <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '6px', lineHeight: '1.4' }}>
-                        👉 Tiền công nợ COD sẽ <strong>tính theo bên Vận chuyển (GHN)</strong> ({formatVnd(resolveModalItem.carrierReportedCod)}). Shop tự chịu khoản lệch.
+                        👉 Tiền công nợ COD sẽ <strong>tính theo bên Vận chuyển (GHN)</strong> ({formatVnd(resolveModalItem.carrierReportedCod)}). Cửa hàng tự chịu khoản lệch.
                       </div>
                     </label>
 
@@ -799,7 +811,7 @@ const CodReconciliationPage = () => {
                         </strong>
                       </div>
                       <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '6px', lineHeight: '1.4' }}>
-                        👉 Tiền công nợ COD sẽ <strong>tính theo bên ARA</strong> ({formatVnd(resolveModalItem.systemExpectedCod)}). GHN/shipper phải bồi hoàn đủ.
+                        👉 Tiền công nợ COD sẽ <strong>tính theo bên ARA</strong> ({formatVnd(resolveModalItem.systemExpectedCod)}). GHN/bưu tá phải bồi hoàn đủ.
                       </div>
                     </label>
                   </div>
@@ -840,8 +852,8 @@ const CodReconciliationPage = () => {
                     required
                     placeholder={
                       resolvedFaultParty === 'ARA_STORE'
-                        ? 'VD: Shop báo giá nhầm / Đồng ý chiết khấu cho khách / Gửi thiếu quà tặng nên bớt tiền...'
-                        : 'VD: Shipper thu thiếu tiền tại nhà khách / Làm rách bọc hàng / GHN xác nhận bồi hoàn đủ...'
+                        ? 'VD: Cửa hàng báo giá nhầm / Đồng ý chiết khấu cho khách / Gửi thiếu quà tặng nên bớt tiền...'
+                        : 'VD: Bưu tá thu thiếu tiền tại nhà khách / Làm rách bọc hàng / GHN xác nhận bồi hoàn đủ...'
                     }
                   />
                   <span className="wms-helper-text" style={{ marginTop: '4px' }}>

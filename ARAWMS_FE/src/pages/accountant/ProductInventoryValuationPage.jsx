@@ -209,11 +209,11 @@ export default function ProductInventoryValuationPage() {
       const headers = [
         'STT',
         'Mã SKU',
-        'Mã Vạch Barcode',
+        'Mã Vạch',
         'Tên Sản Phẩm',
         'Danh Mục',
         'Màu Sắc',
-        'Size',
+        'Kích Cỡ',
         'Tồn Kho Vật Lý',
         'Đã Giữ Chỗ Đơn',
         'Cách Ly / Lỗi KCS',
@@ -386,7 +386,7 @@ export default function ProductInventoryValuationPage() {
       window.URL.revokeObjectURL(url);
     } catch (err) {
       console.error('Lỗi khi xuất file Excel:', err);
-      alert('Có lỗi xảy ra khi tạo file Excel: ' + err.message);
+      alert('Có lỗi xảy ra khi tạo tệp Excel: ' + err.message);
     } finally {
       setExportingExcel(false);
     }
@@ -426,7 +426,7 @@ export default function ProductInventoryValuationPage() {
             className="ara-piv-btn ara-piv-btn-success"
             onClick={handleExportExcel}
             disabled={exportingExcel || products.length === 0}
-            title="Xuất bảng định giá ra file Excel (.xlsx)"
+            title="Xuất bảng định giá ra tệp Excel (.xlsx)"
           >
             <FileSpreadsheet size={15} />
             <span>{exportingExcel ? 'Đang tạo Excel...' : 'Xuất Excel'}</span>
@@ -554,7 +554,7 @@ export default function ProductInventoryValuationPage() {
             <input
               type="search"
               className="ara-piv-search-input"
-              placeholder="Tìm kiếm mã SKU, barcode, tên sản phẩm, màu sắc..."
+              placeholder="Tìm kiếm mã SKU, mã vạch, tên sản phẩm, màu sắc..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
@@ -580,10 +580,10 @@ export default function ProductInventoryValuationPage() {
             value={selectedSize}
             onChange={(e) => setSelectedSize(e.target.value)}
           >
-            <option value="ALL">Tất cả size</option>
+            <option value="ALL">Tất cả kích cỡ</option>
             {['XS', 'S', 'M', 'L', 'XL', 'XXL', 'FREESIZE'].map((s) => (
               <option key={s} value={s}>
-                Size {s}
+                Cỡ {s === 'FREESIZE' ? 'Freesize' : s}
               </option>
             ))}
           </select>
@@ -660,9 +660,9 @@ export default function ProductInventoryValuationPage() {
             <thead>
               <tr>
                 <th style={{ textAlign: 'center' }}>STT</th>
-                <th>Mã SKU / Barcode</th>
+                <th>Mã SKU / Mã vạch</th>
                 <th>Tên sản phẩm</th>
-                <th style={{ textAlign: 'center' }}>Size</th>
+                <th style={{ textAlign: 'center' }}>Kích cỡ</th>
                 <th className="ara-piv-table-num">Tồn vật lý</th>
                 <th className="ara-piv-table-num">Khả dụng</th>
                 <th className="ara-piv-table-num">Giá bán lẻ</th>
@@ -694,7 +694,7 @@ export default function ProductInventoryValuationPage() {
                       </td>
 
                       {/* Mã SKU & Barcode */}
-                      <td data-label="Mã SKU / Barcode">
+                      <td data-label="Mã SKU / Mã vạch">
                         <span className="ara-piv-sku-code">{item.skuCode}</span>
                         {item.skuBarcode && item.skuBarcode !== item.skuCode && (
                           <div className="ara-piv-sku-barcode">BC: {item.skuBarcode}</div>
@@ -717,7 +717,7 @@ export default function ProductInventoryValuationPage() {
                       </td>
 
                       {/* Size */}
-                      <td data-label="Size" style={{ textAlign: 'center' }}>
+                      <td data-label="Kích cỡ" style={{ textAlign: 'center' }}>
                         <span className="ara-piv-badge ara-piv-badge-size">{item.size}</span>
                       </td>
 
@@ -828,13 +828,13 @@ export default function ProductInventoryValuationPage() {
                     SKU: {selectedSku.skuCode}
                   </span>
                   <span style={{ fontSize: 12, color: '#64748b' }}>
-                    Barcode: <strong>{selectedSku.skuBarcode || '—'}</strong>
+                    Mã vạch: <strong>{selectedSku.skuBarcode || '—'}</strong>
                   </span>
                   <span style={{ fontSize: 12, color: '#64748b' }}>
                     Màu: <strong>{selectedSku.color}</strong>
                   </span>
                   <span style={{ fontSize: 12, color: '#64748b' }}>
-                    Size: <strong>{selectedSku.size}</strong>
+                    Kích cỡ: <strong>{selectedSku.size}</strong>
                   </span>
                   {selectedSku.product?.category && (
                     <span className="ara-piv-badge ara-piv-badge-category">

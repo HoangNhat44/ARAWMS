@@ -40,7 +40,7 @@ export const ACCOUNTANT_NAV_GROUPS = [
         path: '/accountant',
         exact: true,
         icon: LayoutDashboard,
-        ucCode: 'Overview',
+        ucCode: 'Tổng quan',
         description: 'Tổng quan chỉ số tài chính, công nợ, dòng tiền và so sánh kỳ cũ',
       },
     ],
@@ -56,7 +56,7 @@ export const ACCOUNTANT_NAV_GROUPS = [
         path: '/accountant/suppliers',
         icon: Building2,
         ucCode: 'UC 01–03',
-        description: 'Manage Material Suppliers (Xem, Thêm mới, Cập nhật nhà cung ứng)',
+        description: 'Xem, thêm mới và cập nhật danh sách nhà cung ứng nguyên phụ liệu',
       },
       // [UC-027, UC-038, UC-039] Create Material, Create / Update Contract - Soạn & cập nhật khung hợp đồng NCC
       {
@@ -65,7 +65,7 @@ export const ACCOUNTANT_NAV_GROUPS = [
         path: '/accountant/contracts',
         icon: FileSignature,
         ucCode: 'UC 04',
-        description: 'Draft Supplier Contract Framework (Soạn thảo khung hợp đồng NCC)',
+        description: 'Soạn thảo và quản lý khung hợp đồng mua sắm nguyên phụ liệu',
       },
       // [UC-040, UC-044] Schedule / View Material Inbound Plan - Lập và xem kế hoạch lịch trình tiếp nhận nguyên phụ liệu
       {
@@ -74,7 +74,7 @@ export const ACCOUNTANT_NAV_GROUPS = [
         path: '/accountant/inbound-plans',
         icon: CalendarClock,
         ucCode: 'UC 05',
-        description: 'Schedule Material Inbound Plan (Lập kế hoạch tiếp nhận nguyên vật liệu)',
+        description: 'Lập và theo dõi kế hoạch lịch trình tiếp nhận nguyên vật liệu',
       },
       // [UC-041] Report Contract Deviation - Điều tra, xử lý & trình báo sai lệch hợp đồng
       {
@@ -83,7 +83,7 @@ export const ACCOUNTANT_NAV_GROUPS = [
         path: '/accountant/contract-deviations',
         icon: AlertTriangle,
         ucCode: 'UC 06',
-        description: 'Execute Contract Deviation Resolution (Xử lý sai lệch giao nhận so với HĐ)',
+        description: 'Xử lý sai lệch giao nhận nguyên liệu so với hợp đồng đã ký',
       },
     ],
   },
@@ -98,7 +98,7 @@ export const ACCOUNTANT_NAV_GROUPS = [
         path: '/accountant/supplier-debts',
         icon: Wallet,
         ucCode: 'UC 07',
-        description: 'Manage Debts (Theo dõi công nợ phải trả NCC và công nợ phải thu GHN)',
+        description: 'Theo dõi công nợ phải trả nhà cung cấp và công nợ phải thu GHN',
       },
       // [UC-112, UC-113] View Cash Flow History & Create Cash Flow Voucher - Lịch sử dòng tiền & lập phiếu thu/chi
       {
@@ -107,7 +107,7 @@ export const ACCOUNTANT_NAV_GROUPS = [
         path: '/accountant/cash-flow-vouchers',
         icon: FilePlus2,
         ucCode: 'UC 15',
-        description: 'Create Cash Flow Voucher (Lập chứng từ thu/chi tiền mặt & ngân hàng)',
+        description: 'Lập chứng từ thu/chi tiền mặt và chuyển khoản ngân hàng',
       },
     ],
   },
@@ -122,7 +122,7 @@ export const ACCOUNTANT_NAV_GROUPS = [
         path: '/accountant/cod-reconciliation',
         icon: FileSpreadsheet,
         ucCode: 'UC 16–17',
-        description: 'Upload & Reconcile Carrier COD Statement (Tải bảng kê & chạy đối soát tự động)',
+        description: 'Tải bảng kê và thực thi đối soát COD tự động với đơn vị vận chuyển',
       },
 
 
@@ -140,7 +140,7 @@ export const ACCOUNTANT_NAV_GROUPS = [
         path: '/accountant/inventory-valuation',
         icon: Boxes,
         ucCode: 'UC 10',
-        description: 'View Total Inventory Valuation (Xem tổng giá trị định giá tài sản tồn kho)',
+        description: 'Xem tổng giá trị định giá tài sản tồn kho thành phẩm',
       },
       // [UC-110] View Total Raw Material Inventory Value - Xem tổng giá trị định giá tồn kho nguyên vật liệu
       {
@@ -149,7 +149,7 @@ export const ACCOUNTANT_NAV_GROUPS = [
         path: '/accountant/raw-material-valuation',
         icon: Layers,
         ucCode: 'UC 11',
-        description: 'View Total Raw Material Inventory Value (Định giá kho vải cuộn & phụ liệu)',
+        description: 'Định giá kho vải cuộn và nguyên phụ liệu may mặc',
       },
 
     ],

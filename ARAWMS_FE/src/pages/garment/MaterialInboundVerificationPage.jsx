@@ -777,9 +777,6 @@ export default function MaterialInboundVerificationPage() {
           <h1 style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--ara-noir)', margin: 0 }}>
             Kế Hoạch & Nghiệm Thu Nhập Nguyên Phụ Liệu
           </h1>
-          <p style={{ color: 'var(--ara-text-muted)', fontSize: '0.92rem', margin: '0.35rem 0 0', maxWidth: '850px' }}>
-            Tiếp nhận kế hoạch giao hàng từ Kế toán, kiểm định chất lượng thực tế tại cửa kho theo từng đợt nhập, đối chiếu sai lệch và lập phiếu yêu cầu nhập kho gửi Quản lý kho duyệt.
-          </p>
         </div>
 
         <div style={{ display: 'flex', gap: '0.75rem' }}>
@@ -2593,7 +2590,7 @@ export default function MaterialInboundVerificationPage() {
                               </div>
                               <div style={{ fontSize: '0.75rem', color: 'var(--ara-text-muted)', marginTop: '2px' }}>
                                 Mã: {item.material?.materialCode} · Đơn vị tính: {formatUnitVi(item.material?.unit || item.unitSnapshot || 'METER')}
-                                {item.material?.color ? ` · Màu: ${item.material.color}` : ''}
+                                {item.material?.color ? ` · Màu: ${translateColorVi(item.material.color)}` : ''}
                                 {item.material?.widthCm ? ` · Khổ: ${item.material.widthCm} cm` : ''}
                                 {item.material?.gsm ? ` · Định lượng: ${item.material.gsm} g/m²` : ''}
                                 {item.rollNote ? ` · Ghi chú cuộn: ${item.rollNote}` : ''}

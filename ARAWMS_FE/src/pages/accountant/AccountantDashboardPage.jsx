@@ -176,7 +176,7 @@ const AccountantDashboardPage = () => {
       setData(resData);
     } catch (err) {
       setApiError(
-        err?.response?.data?.message || err?.message || 'Không thể tải dữ liệu Dashboard Kế toán.'
+        err?.response?.data?.message || err?.message || 'Không thể tải dữ liệu Bảng điều khiển Kế toán.'
       );
     } finally {
       setLoading(false);
@@ -264,7 +264,7 @@ const AccountantDashboardPage = () => {
             disabled={loading}
           >
             <Send size={14} />
-            Gửi báo cáo dòng tiền cho Owner
+            Gửi báo cáo dòng tiền cho Chủ cửa hàng
           </button>
           <Link to="/accountant/cash-flow-vouchers" className="acc-dash-action-btn">
             <FilePlus2 size={14} />
@@ -591,7 +591,7 @@ const AccountantDashboardPage = () => {
                 <th>Tiêu đề & Kỳ</th>
                 <th>Tóm tắt dòng tiền</th>
                 <th>Trạng thái</th>
-                <th>Phản hồi của Owner</th>
+                <th>Phản hồi của Chủ cửa hàng</th>
                 <th style={{ textAlign: 'right' }}>Thao tác</th>
               </tr>
             </thead>
@@ -631,9 +631,9 @@ const AccountantDashboardPage = () => {
                         }
                       >
                         {rep.status === 'REVIEWED'
-                          ? 'Owner đã xem'
+                          ? 'Chủ cửa hàng đã xem'
                           : rep.status === 'SUBMITTED'
-                          ? 'Đã gửi Owner'
+                          ? 'Đã gửi Chủ cửa hàng'
                           : 'Bản nháp'}
                       </span>
                     </td>
@@ -651,7 +651,7 @@ const AccountantDashboardPage = () => {
                           onClick={() => handleSubmitDraftReport(rep._id)}
                           disabled={submittingReport}
                         >
-                          <Send size={12} /> Gửi Owner
+                          <Send size={12} /> Gửi Chủ cửa hàng
                         </button>
                       ) : (
                         <span style={{ fontSize: 12, color: '#64748B' }}>
@@ -674,7 +674,7 @@ const AccountantDashboardPage = () => {
             <div className="wms-modal-header">
               <h3 className="wms-modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Send size={18} color="var(--wms-accent, #8A6A46)" />
-                <span>Chốt & Gửi Báo cáo Dòng tiền cho Owner</span>
+                <span>Chốt & Gửi Báo cáo Dòng tiền cho Chủ cửa hàng</span>
               </h3>
               <button type="button" className="wms-btn wms-btn-default wms-btn-sm" onClick={() => setReportModalOpen(false)}>
                 <X size={15} />
@@ -744,7 +744,7 @@ const AccountantDashboardPage = () => {
               </div>
 
               <div className="wms-field">
-                <label htmlFor="cfr-note" className="wms-label">Nhận xét & Đề xuất dòng tiền gửi Owner</label>
+                <label htmlFor="cfr-note" className="wms-label">Nhận xét & Đề xuất dòng tiền gửi Chủ cửa hàng</label>
                 <textarea
                   id="cfr-note"
                   className="wms-textarea"
@@ -772,7 +772,7 @@ const AccountantDashboardPage = () => {
                 disabled={submittingReport}
               >
                 <Send size={14} />
-                <span>{submittingReport ? 'Đang gửi...' : 'Chốt & Gửi ngay cho Owner'}</span>
+                <span>{submittingReport ? 'Đang gửi...' : 'Chốt & Gửi ngay cho Chủ cửa hàng'}</span>
               </button>
             </div>
           </div>

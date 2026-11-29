@@ -1594,6 +1594,7 @@ export const getOrderList = async (filters, user) => {
     .populate('customerId', 'customerCode fullName phone facebookPsid')
     .populate('sellerId', 'employeeCode fullName email')
     .populate('items.skuId', 'skuCode styleName color size')
+    .populate('linkedReturnRequestId', 'rmaCode returnType status warehouseInspection.unboxingVideoUrl warehouseInspection.inspectedAt')
     .lean();
 
   // Sắp xếp theo tên nhân viên phải join sang users, nên lấy thứ tự _id bằng aggregate rồi mới populate
@@ -1660,6 +1661,7 @@ export const getOrderById = async (orderId) => {
     .populate('sellerId', 'employeeCode fullName email')
     .populate('statusHistory.by', 'employeeCode fullName roleCode')
     .populate('items.skuId')
+    .populate('linkedReturnRequestId', 'rmaCode returnType status warehouseInspection.unboxingVideoUrl warehouseInspection.inspectedAt')
     .lean();
 
   if (!order) {

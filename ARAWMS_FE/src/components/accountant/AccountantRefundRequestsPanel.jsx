@@ -195,7 +195,7 @@ export default function AccountantRefundRequestsPanel({
   const handleConfirmPaid = async () => {
     if (!selectedRma) return;
     if (paymentMethod === 'BANK_TRANSFER' && supportingDocuments.length === 0) {
-      setModalError('Vui lòng đính kèm ít nhất 1 hình ảnh chứng từ chuyển khoản để gửi về cho Seller.');
+      setModalError('Vui lòng đính kèm ít nhất 1 hình ảnh chứng từ chuyển khoản để gửi về cho Nhân viên bán hàng.');
       return;
     }
     try {
@@ -211,7 +211,7 @@ export default function AccountantRefundRequestsPanel({
         type: 'success',
         text:
           res?.message ||
-          `Đã xác nhận chi hoàn tiền cho ${selectedRma.rmaCode} và gửi chứng từ chuyển khoản về cho Seller.`,
+          `Đã xác nhận chi hoàn tiền cho ${selectedRma.rmaCode} và gửi chứng từ chuyển khoản về cho Nhân viên bán hàng.`,
       });
       setSelectedRma(null);
       await fetchList(statusFilter);
@@ -299,7 +299,7 @@ export default function AccountantRefundRequestsPanel({
             <thead>
               <tr>
                 <th>Mã RMA & Đơn hàng</th>
-                <th>Khách hàng & Seller gửi</th>
+                <th>Khách hàng & Nhân viên bán hàng gửi</th>
                 <th>Thông tin Tài khoản nhận hoàn</th>
                 <th className="wms-td-number">Số tiền chi hoàn (100%)</th>
                 <th style={{ textAlign: 'center' }}>Trạng thái</th>
@@ -333,7 +333,7 @@ export default function AccountantRefundRequestsPanel({
                         <div><strong>{rma.customerId?.fullName || 'Khách hàng'}</strong></div>
                         <div className="wms-helper-text">SĐT: {rma.customerId?.phone || '—'}</div>
                         <div className="wms-helper-text">
-                          Seller: {rma.refundRequest?.requestedByUserId?.fullName || rma.createdBySellerId?.fullName || '—'}
+                          NV bán hàng: {rma.refundRequest?.requestedByUserId?.fullName || rma.createdBySellerId?.fullName || '—'}
                         </div>
                       </td>
                       <td>
@@ -419,7 +419,7 @@ export default function AccountantRefundRequestsPanel({
               >
                 <div>
                   <div style={{ fontSize: 12, fontWeight: 700, color: '#8A6A46', marginBottom: 6 }}>
-                    THÔNG TIN TÀI KHOẢN SELLER ĐÃ NHẬP
+                    THÔNG TIN TÀI KHOẢN NHÂN VIÊN BÁN HÀNG ĐÃ NHẬP
                   </div>
                   <div style={{ fontSize: 13 }}>
                     Ngân hàng: <strong>{selectedRma.refundBanking?.bankName || '—'}</strong>
@@ -460,7 +460,7 @@ export default function AccountantRefundRequestsPanel({
                   </div>
                   {selectedRma.refundRequest?.requestNote && (
                     <div style={{ fontSize: 12, color: '#574F46', marginTop: 6 }}>
-                      Ghi chú Seller: <em>{selectedRma.refundRequest.requestNote}</em>
+                      Ghi chú NV bán hàng: <em>{selectedRma.refundRequest.requestNote}</em>
                     </div>
                   )}
                 </div>
@@ -499,7 +499,7 @@ export default function AccountantRefundRequestsPanel({
                         <input
                           type="text"
                           className="wms-input"
-                          placeholder="VD: Đã chuyển khoản hoàn tiền khách hàng theo yêu cầu Seller..."
+                          placeholder="VD: Đã chuyển khoản hoàn tiền khách hàng theo yêu cầu nhân viên bán hàng..."
                           value={note}
                           onChange={(e) => setNote(e.target.value)}
                         />
@@ -508,7 +508,7 @@ export default function AccountantRefundRequestsPanel({
                       {/* File đính kèm hình ảnh chuyển khoản */}
                       <div className="wms-field">
                         <label className="wms-label">
-                          File đính kèm hình ảnh chuyển khoản (UNC / Biên lai){' '}
+                          Tệp đính kèm hình ảnh chuyển khoản (UNC / Biên lai){' '}
                           {paymentMethod === 'BANK_TRANSFER' && <span className="wms-required">*</span>}
                         </label>
                         <label
@@ -603,7 +603,7 @@ export default function AccountantRefundRequestsPanel({
                         rows={3}
                         className="wms-input"
                         style={{ height: 'auto', padding: 10 }}
-                        placeholder="VD: Số tài khoản không khớp tên chủ tài khoản, đề nghị Seller xác minh lại với khách..."
+                        placeholder="VD: Số tài khoản không khớp tên chủ tài khoản, đề nghị nhân viên bán hàng xác minh lại với khách..."
                         value={rejectReason}
                         onChange={(e) => setRejectReason(e.target.value)}
                       />
@@ -663,7 +663,7 @@ export default function AccountantRefundRequestsPanel({
                       disabled={submitting || uploadingPhotos}
                     >
                       <CheckCircle2 size={15} />
-                      {submitting ? 'Đang xác nhận...' : 'Xác nhận đã chi & Gửi Seller'}
+                      {submitting ? 'Đang xác nhận...' : 'Xác nhận đã chi & Gửi NV bán hàng'}
                     </button>
                   </>
                 ) : (

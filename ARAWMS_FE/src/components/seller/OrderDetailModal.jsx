@@ -198,6 +198,10 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
    */
   const financial = order.financialSummary || {};
   const isExchangeOrder = order.orderType === 'EXCHANGE_ORDER';
+  const returnUnboxingVideoUrl =
+    order.warehouseFulfillment?.returnUnboxingVideoUrl ||
+    order.linkedReturnRequestId?.warehouseInspection?.unboxingVideoUrl ||
+    '';
   const currentSubtotal = items.reduce((sum, it) => sum + (it.orderedQty || 1) * (it.unitSalePrice || 0), 0);
   const shippingFee = Number(financial.shippingFee) || 0;
   const discountAmount = Number(financial.discountAmount) || 0;
@@ -796,6 +800,37 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
               </Card.Footer>
             )}
           </Card>
+
+          {/* Video mở hộp kiểm hàng hoàn (KCS Garment) */}
+          {returnUnboxingVideoUrl && (
+            <Card className="shadow-sm">
+              <SectionTitle icon="camera-video">
+                Video Mở Hàng Kiểm Định (KCS)
+              </SectionTitle>
+              <Card.Body className="d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+                <div className="text-truncate" style={{ maxWidth: '72%' }}>
+                  <span className="text-secondary me-1">Link video mở hàng:</span>
+                  <a
+                    href={returnUnboxingVideoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary fw-semibold text-break"
+                  >
+                    {returnUnboxingVideoUrl}
+                  </a>
+                </div>
+                <a
+                  href={returnUnboxingVideoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1"
+                >
+                  <Icon name="play-circle" />
+                  Xem video mở hàng
+                </a>
+              </Card.Body>
+            </Card>
+          )}
 
           {/* Khối 3: Vận đơn & Trạng thái Realtime Giao Hàng Nhanh */}
           {order.orderType !== 'POS_DIRECT' && (

@@ -250,7 +250,7 @@ export default function RawMaterialInventoryValuationPage() {
         'Tồn Kho Thực Tế',
         'Đã Giữ Chỗ Xuất May',
         'Tồn Khả Dụng',
-        'Đơn Giá Mua Vốn (unitCost)',
+        'Đơn Giá Mua Vốn',
         'Tổng Giá Trị Tồn Kho (₫)',
         'Nhà Cung Cấp Mặc Định',
         'Trạng Thái Tồn',
@@ -381,7 +381,7 @@ export default function RawMaterialInventoryValuationPage() {
         catSheet.getRow(1).font = { bold: true };
         summaryData.typeBreakdown.forEach((t) => {
           catSheet.addRow([
-            t.materialType === 'FABRIC' ? 'Vải cuộn chính/lót (FABRIC)' : 'Phụ liệu may (AUXILIARY)',
+            t.materialType === 'FABRIC' ? 'Vải cuộn chính/lót' : 'Phụ liệu may',
             t.count,
             t.totalQty,
             t.totalValue,
@@ -409,7 +409,7 @@ export default function RawMaterialInventoryValuationPage() {
       window.URL.revokeObjectURL(url);
     } catch (err) {
       console.error('Lỗi khi xuất file Excel:', err);
-      alert('Có lỗi xảy ra khi tạo file Excel: ' + err.message);
+      alert('Có lỗi xảy ra khi tạo tệp Excel: ' + err.message);
     } finally {
       setExportingExcel(false);
     }
@@ -424,7 +424,7 @@ export default function RawMaterialInventoryValuationPage() {
         <div className="ara-rmv-title-box">
           <h2 className="ara-rmv-title">
             <Layers size={22} color="var(--wms-accent, #8A6A46)" />
-            Định Giá Tồn Kho Nguyên Phụ Liệu (Raw Materials)
+            Định Giá Tồn Kho Nguyên Phụ Liệu
           </h2>
 
         </div>
@@ -449,7 +449,7 @@ export default function RawMaterialInventoryValuationPage() {
             className="ara-rmv-btn ara-rmv-btn-success"
             onClick={handleExportExcel}
             disabled={exportingExcel || materials.length === 0}
-            title="Xuất bảng định giá ra file Excel (.xlsx)"
+            title="Xuất bảng định giá ra tệp Excel (.xlsx)"
           >
             <FileSpreadsheet size={15} />
             <span>{exportingExcel ? 'Đang tạo Excel...' : 'Xuất Excel'}</span>

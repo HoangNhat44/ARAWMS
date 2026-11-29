@@ -454,7 +454,7 @@ const SupplierDebtPage = () => {
       {/* KPI Financial Overview Strip (4 thẻ chỉ số tài chính) */}
       <section className="wms-kpi-strip">
         <div className="wms-kpi-card">
-          <div className="wms-kpi-label">Tổng nợ phải trả NCC (AP)</div>
+          <div className="wms-kpi-label">Tổng nợ phải trả NCC</div>
           <div className="wms-kpi-value" style={{ color: '#D97706' }}>
             {formatVnd(supplierDebtData.kpis?.totalSupplierDebt)}
           </div>
@@ -491,7 +491,7 @@ const SupplierDebtPage = () => {
           return (
             <div className="wms-kpi-card">
               <div className="wms-kpi-label">
-                {isShopOwing ? 'Shop nợ cước GHN (Net)' : 'Thực nhận sau bù trừ cước (Net)'}
+                {isShopOwing ? 'Cửa hàng nợ cước GHN (ròng)' : 'Thực nhận sau bù trừ cước'}
               </div>
               <div
                 className="wms-kpi-value"
@@ -522,7 +522,7 @@ const SupplierDebtPage = () => {
           style={{ height: '38px', fontWeight: 600 }}
         >
           <Building2 size={16} />
-          1. Công nợ Nhà Cung Cấp (Phải trả - AP) ({supplierDebtData.suppliers?.length || 0})
+          1. Công nợ Nhà Cung Cấp (Phải trả) ({supplierDebtData.suppliers?.length || 0})
         </button>
         <button
           type="button"
@@ -770,7 +770,7 @@ const SupplierDebtPage = () => {
                   </span>
                 </div>
                 <p className="wms-helper-text" style={{ marginTop: '4px' }}>
-                  Cơ chế đối soát bù trừ hai chiều (Netting): Tiền thu hộ COD GHN giữ sẽ được khấu trừ cước vận chuyển trước khi thanh toán về tài khoản công ty.
+                  Cơ chế đối soát bù trừ hai chiều: Tiền thu hộ COD GHN giữ sẽ được khấu trừ cước vận chuyển trước khi thanh toán về tài khoản công ty.
                 </p>
               </div>
 
@@ -782,7 +782,7 @@ const SupplierDebtPage = () => {
                     setConfiguredShippingFee(carrierDebtData.carrier?.baseShippingFee || 19000);
                     setShowCarrierConfigModal(true);
                   }}
-                  title="Cài đặt mức cước vận chuyển thỏa thuận giữa Shop và GHN"
+                  title="Cài đặt mức cước vận chuyển thỏa thuận giữa Cửa hàng và GHN"
                 >
                   <Settings size={14} /> Cấu hình cước phí
                 </button>
@@ -833,7 +833,7 @@ const SupplierDebtPage = () => {
                       fontWeight: 600,
                     }}
                     onClick={handleOpenSettleShippingModal}
-                    title="Xác nhận Shop đã chuyển khoản thanh toán cước phí vận chuyển cho GHN và ghi nhận Phiếu Chi"
+                    title="Xác nhận Cửa hàng đã chuyển khoản thanh toán cước phí vận chuyển cho GHN và ghi nhận Phiếu Chi"
                   >
                     <CreditCard size={14} /> Xác nhận thanh toán cước GHN
                   </button>
@@ -935,7 +935,7 @@ const SupplierDebtPage = () => {
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <div className="wms-detail-label" style={{ color: '#991B1B', fontWeight: 700 }}>
-                          3. Shop nợ cước GHN (Net phải trả)
+                          3. Cửa hàng nợ cước GHN (phải trả ròng)
                         </div>
                         <button
                           type="button"
@@ -949,7 +949,7 @@ const SupplierDebtPage = () => {
                             fontSize: '11px',
                           }}
                           onClick={handleOpenSettleShippingModal}
-                          title="Xác nhận Shop thanh toán cước phí còn nợ cho GHN"
+                          title="Xác nhận Cửa hàng thanh toán cước phí còn nợ cho GHN"
                         >
                           <CreditCard size={11} /> Trả cước GHN
                         </button>
@@ -958,7 +958,7 @@ const SupplierDebtPage = () => {
                         - {formatVnd(shopDebt)}
                       </div>
                       <div className="wms-helper-text" style={{ fontSize: '11px', color: '#B91C1C' }}>
-                        Shop nợ cước vận chuyển (chưa có COD bù trừ)
+                        Cửa hàng nợ cước vận chuyển (chưa có COD bù trừ)
                       </div>
                     </div>
                   );
@@ -976,7 +976,7 @@ const SupplierDebtPage = () => {
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <div className="wms-detail-label" style={{ color: '#166534', fontWeight: 700 }}>
-                          3. Thực nhận sau bù trừ cước (Net)
+                          3. Thực nhận sau bù trừ cước
                         </div>
                         <button
                           type="button"
@@ -999,7 +999,7 @@ const SupplierDebtPage = () => {
                         + {formatVnd(carrierDebt)}
                       </div>
                       <div className="wms-helper-text" style={{ fontSize: '11px', color: '#166534' }}>
-                        Số tiền GHN chuyển khoản về Shop
+                        Số tiền GHN chuyển khoản về Cửa hàng
                       </div>
                     </div>
                   );
@@ -1015,7 +1015,7 @@ const SupplierDebtPage = () => {
                     }}
                   >
                     <div className="wms-detail-label" style={{ color: '#475569', fontWeight: 700 }}>
-                      3. Thực nhận sau bù trừ cước (Net)
+                      3. Thực nhận sau bù trừ cước
                     </div>
                     <div style={{ fontSize: '18px', fontWeight: 800, color: '#475569', marginTop: '2px' }}>
                       0 ₫
@@ -1227,7 +1227,7 @@ const SupplierDebtPage = () => {
                 </h3>
               </div>
               <p className="wms-helper-text" style={{ margin: '3px 0 0 0', fontSize: '12.5px' }}>
-                Danh sách các đợt đối tác GHN thanh toán COD và các phiếu chi cước phí Shop đã hoàn tất ({carrierDebtData.settlementHistory?.length || 0} chứng từ).
+                Danh sách các đợt đối tác GHN thanh toán COD và các phiếu chi cước phí Cửa hàng đã hoàn tất ({carrierDebtData.settlementHistory?.length || 0} chứng từ).
               </p>
             </div>
 
@@ -1249,7 +1249,7 @@ const SupplierDebtPage = () => {
                   className="wms-btn wms-btn-primary"
                   style={{ backgroundColor: '#DC2626', color: '#FFFFFF', borderColor: '#B91C1C', fontWeight: 700, padding: '7px 14px' }}
                   onClick={handleOpenSettleShippingModal}
-                  title="Xác nhận Shop thanh toán cước phí còn nợ cho GHN"
+                  title="Xác nhận Cửa hàng thanh toán cước phí còn nợ cho GHN"
                 >
                   <CreditCard size={15} />
                   <span>Xác nhận thanh toán cước ({formatVnd(carrierDebtData.metrics?.shopDebtToCarrier)})</span>
@@ -2075,7 +2075,7 @@ const SupplierDebtPage = () => {
                   }}
                 >
                   <div>
-                    <span style={{ fontSize: '12px', color: '#991B1B', fontWeight: 600 }}>Cước phí Shop nợ GHN cần thanh toán:</span>
+                    <span style={{ fontSize: '12px', color: '#991B1B', fontWeight: 600 }}>Cước phí Cửa hàng nợ GHN cần thanh toán:</span>
                     <div style={{ fontSize: '20px', fontWeight: 800, color: '#DC2626', marginTop: '2px' }}>
                       - {formatVnd(settleShippingAmount)}
                     </div>
@@ -2267,7 +2267,7 @@ const SupplierDebtPage = () => {
                   </h3>
                 </div>
                 <div className="wms-helper-text" style={{ fontSize: '12.5px', marginTop: '3px' }}>
-                  Danh sách các đợt đối tác GHN thanh toán COD và các phiếu chi cước phí Shop đã hoàn tất ({carrierDebtData.settlementHistory?.length || 0} chứng từ)
+                  Danh sách các đợt đối tác GHN thanh toán COD và các phiếu chi cước phí Cửa hàng đã hoàn tất ({carrierDebtData.settlementHistory?.length || 0} chứng từ)
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -2334,7 +2334,7 @@ const SupplierDebtPage = () => {
                     {(!carrierDebtData.settlementHistory || carrierDebtData.settlementHistory.length === 0) ? (
                       <tr>
                         <td colSpan={8} style={{ textAlign: 'center', padding: '30px', color: 'var(--wms-text-secondary)', fontSize: '13px' }}>
-                          Chưa có lịch sử thanh toán nào giữa Shop và GHN được ghi nhận.
+                          Chưa có lịch sử thanh toán nào giữa Cửa hàng và GHN được ghi nhận.
                         </td>
                       </tr>
                     ) : (
@@ -2505,7 +2505,7 @@ const SupplierDebtPage = () => {
                   </div>
                   <div>
                     <span style={{ color: '#64748B', fontSize: '12px' }}>
-                      {selectedSettlementDetail.flowType === 'CASH_OUT' ? 'Tài khoản thụ hưởng (GHN):' : 'Tài khoản nhận (Shop):'}
+                      {selectedSettlementDetail.flowType === 'CASH_OUT' ? 'Tài khoản thụ hưởng (GHN):' : 'Tài khoản nhận (Cửa hàng):'}
                     </span>
                     <div style={{ fontWeight: 600, marginTop: '2px' }}>
                       {selectedSettlementDetail.bankInfo?.bankName} — {selectedSettlementDetail.bankInfo?.accountNo}

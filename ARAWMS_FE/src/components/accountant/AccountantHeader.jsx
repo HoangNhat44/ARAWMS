@@ -74,7 +74,16 @@ const AccountantHeader = ({
     ) || FLATTENED_ACCOUNTANT_NAV[0];
 
   const displayName = user?.fullName || user?.username || 'Kế toán kho';
-  const displayRole = user?.roleCode || user?.roles?.[0] || 'Kế toán kho';
+  const rawRole = user?.roleCode || user?.roles?.[0] || '';
+  const ROLE_DISPLAY_VI = {
+    ACCOUNTANT: 'Kế toán kho',
+    OWNER: 'Chủ cửa hàng',
+    WAREHOUSE_MANAGER: 'Quản lý kho',
+    WAREHOUSE_STAFF: 'Nhân viên kho',
+    GARMENT_TECHNICIAN: 'Kỹ thuật viên may',
+    SELLER: 'Nhân viên bán hàng',
+  };
+  const displayRole = ROLE_DISPLAY_VI[rawRole] || 'Kế toán kho';
   const initials = displayName
     .split(' ')
     .slice(-2)

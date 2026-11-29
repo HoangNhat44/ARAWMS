@@ -473,9 +473,6 @@ export default function GarmentRawMaterialsPage() {
           <h1 style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--ara-noir)', margin: 0 }}>
             Kho & Danh Mục Nguyên Phụ Liệu
           </h1>
-          <p style={{ color: 'var(--ara-text-muted)', fontSize: '0.92rem', margin: '0.35rem 0 0', maxWidth: '880px' }}>
-            Quản lý danh mục phân loại và hồ sơ nguyên vật liệu, cấu hình khổ vải, định lượng (g/m²), màu sắc, đơn giá vốn tham chiếu và dọn dẹp đồng bộ cấu hình kho khi xóa nguyên phụ liệu.
-          </p>
         </div>
 
         <div className="grm-header-actions">
@@ -1264,7 +1261,7 @@ export default function GarmentRawMaterialsPage() {
                       <input
                         type="text"
                         className="grm-input"
-                        placeholder="Ví dụ: Vải Cotton Single Jersey 100%, Chỉ may 40/2..."
+                        placeholder="Ví dụ: Vải cotton dệt trơn 100%, Chỉ may 40/2..."
                         value={form.materialName}
                         onChange={(e) => setForm({ ...form, materialName: e.target.value })}
                       />
@@ -1927,7 +1924,7 @@ export default function GarmentRawMaterialsPage() {
                     </label>
                     <input
                       type="text"
-                      placeholder="Ví dụ: ELASTIC, RIBBON, LINING..."
+                      placeholder="Ví dụ: DAY_THUN, RUY_BANG, VAI_LOT..."
                       value={categoryForm.categoryCode}
                       onChange={(e) => setCategoryForm({ ...categoryForm, categoryCode: e.target.value.toUpperCase() })}
                       style={{ width: '100%', padding: '0.55rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)', fontSize: '0.9rem', fontFamily: 'monospace' }}

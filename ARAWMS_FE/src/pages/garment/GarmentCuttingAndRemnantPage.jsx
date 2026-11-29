@@ -201,9 +201,6 @@ export default function GarmentCuttingAndRemnantPage() {
           <h1 style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--ara-noir)', margin: '0.25rem 0' }}>
             Ghi nhận cắt may & Thu hồi vải thừa hoàn kho
           </h1>
-          <p style={{ color: 'var(--ara-text-muted)', fontSize: '0.9rem', margin: 0 }}>
-            Kỹ thuật viên trực tiếp thực hiện cắt vải, đo phần thừa còn lại và đối chiếu tự động với ngưỡng quy định từ hệ thống.
-          </p>
         </div>
 
         <button

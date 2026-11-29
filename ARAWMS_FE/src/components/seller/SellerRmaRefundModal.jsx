@@ -114,6 +114,39 @@ const SellerRmaRefundModal = ({ isOpen, rmaId, onClose }) => {
                   <div className="text-muted mt-1">Lý do hoàn trả: {rma.reasonDescription}</div>
                 )}
               </div>
+
+              {rma.warehouseInspection?.unboxingVideoUrl && (
+                <div className="p-2 mt-2 rounded bg-light border d-flex flex-wrap justify-content-between align-items-center gap-2">
+                  <div className="text-truncate" style={{ maxWidth: '72%' }}>
+                    <div className="fw-semibold text-dark d-flex align-items-center gap-1">
+                      <Icon name="camera-video" className="text-primary" />
+                      Video mở hàng kiểm định (KCS):
+                    </div>
+                    <a
+                      href={rma.warehouseInspection.unboxingVideoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary text-break"
+                    >
+                      {rma.warehouseInspection.unboxingVideoUrl}
+                    </a>
+                    {rma.warehouseInspection.inspectedAt && (
+                      <div className="text-muted" style={{ fontSize: '0.75rem' }}>
+                        Kiểm định lúc: {formatDateTime(rma.warehouseInspection.inspectedAt)}
+                      </div>
+                    )}
+                  </div>
+                  <a
+                    href={rma.warehouseInspection.unboxingVideoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1"
+                  >
+                    <Icon name="play-circle" />
+                    Xem video
+                  </a>
+                </div>
+              )}
             </Card>
 
             {refundStatus === 'PENDING_ACCOUNTANT' && (

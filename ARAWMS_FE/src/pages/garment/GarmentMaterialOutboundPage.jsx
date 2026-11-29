@@ -218,9 +218,6 @@ export default function GarmentMaterialOutboundPage() {
           <h1 style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--ara-noir)', margin: '0.25rem 0' }}>
             Yêu cầu xuất nguyên phụ liệu cắt may
           </h1>
-          <p style={{ color: 'var(--ara-text-muted)', fontSize: '0.9rem', margin: 0 }}>
-            Lập phiếu yêu cầu xuất vải & phụ liệu phục vụ sản xuất gửi tới Quản lý kho phê duyệt và chuẩn bị hàng.
-          </p>
         </div>
 
         <div style={{ display: 'flex', gap: '0.75rem' }}>

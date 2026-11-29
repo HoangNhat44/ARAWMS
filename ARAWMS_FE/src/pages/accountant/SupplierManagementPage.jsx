@@ -34,8 +34,8 @@ const INITIAL_SUPPLIER_FORM = {
 };
 
 const SUPPLY_CATEGORY_LABELS = {
-  FABRIC: 'Vải cuộn (Fabric)',
-  AUXILIARY: 'Phụ liệu may (Auxiliary)',
+  FABRIC: 'Vải cuộn',
+  AUXILIARY: 'Phụ liệu may',
   BOTH: 'Vải & Phụ liệu may',
 };
 
@@ -299,7 +299,7 @@ const SupplierManagementPage = () => {
         <div className="wms-kpi-card">
           <span className="wms-kpi-label">Tổng dư nợ phải trả NCC</span>
           <span className="wms-kpi-value">{formatVnd(kpis.totalDebt)}</span>
-          <span className="wms-kpi-meta">Công nợ phát sinh từ các hợp đồng ACTIVE</span>
+          <span className="wms-kpi-meta">Công nợ phát sinh từ các hợp đồng đang có hiệu lực</span>
         </div>
       </section>
 
@@ -332,8 +332,8 @@ const SupplierManagementPage = () => {
             >
               <option value="ALL">Tất cả nhóm cung ứng</option>
               <option value="BOTH">Vải & Phụ liệu may</option>
-              <option value="FABRIC">Chuyên Vải cuộn (Fabric)</option>
-              <option value="AUXILIARY">Chuyên Phụ liệu (Auxiliary)</option>
+              <option value="FABRIC">Chuyên Vải cuộn</option>
+              <option value="AUXILIARY">Chuyên Phụ liệu may</option>
             </select>
           </div>
 
@@ -348,7 +348,7 @@ const SupplierManagementPage = () => {
               onChange={(e) => setStatusFilter(e.target.value)}
             >
               <option value="ALL">Tất cả trạng thái</option>
-              <option value="ACTIVE">Đang hoạt động (Available)</option>
+              <option value="ACTIVE">Đang hoạt động</option>
               <option value="INACTIVE">Ngừng giao dịch</option>
             </select>
           </div>
@@ -401,7 +401,7 @@ const SupplierManagementPage = () => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={8}>Đang tải danh sách nhà cung ứng từ MongoDB Atlas...</td>
+                  <td colSpan={8}>Đang tải danh sách nhà cung ứng...</td>
                 </tr>
               ) : filteredSuppliers.length === 0 ? (
                 <tr>
@@ -493,7 +493,7 @@ const SupplierManagementPage = () => {
                             onClick={() =>
                               navigate(`/accountant/contracts?supplierId=${sup._id || sup.id}`)
                             }
-                            title="Nhà cung ứng chưa có HĐ active - Bấm để lập và ký kết hợp đồng mới"
+                            title="Nhà cung ứng chưa có hợp đồng hiệu lực - Bấm để lập và ký kết hợp đồng mới"
                           >
                             <FileSignature size={13} />
                             <span>Ký HĐ</span>
@@ -505,7 +505,7 @@ const SupplierManagementPage = () => {
                             onClick={() =>
                               navigate(`/accountant/contracts?supplierId=${sup._id || sup.id}`)
                             }
-                            title={`NCC đang có ${sup.activeContractsCount} hợp đồng active - Xem hoặc lập thêm HĐ`}
+                            title={`NCC đang có ${sup.activeContractsCount} hợp đồng đang hiệu lực - Xem hoặc lập thêm HĐ`}
                           >
                             <FileText size={13} />
                             <span>HĐ ({sup.activeContractsCount})</span>
@@ -809,7 +809,7 @@ const SupplierManagementPage = () => {
                           handleFormChange('isActive', e.target.value === 'true')
                         }
                       >
-                        <option value="true">Đang hợp tác (Available)</option>
+                        <option value="true">Đang hợp tác</option>
                         <option value="false">Tạm ngưng giao dịch</option>
                       </select>
                     </div>

@@ -394,9 +394,6 @@ export default function GarmentLotManagementPage() {
             <Layers size={24} color="#8A6A46" />
             Quản lý Lô Hàng (Thành phẩm &amp; Nguyên phụ liệu)
           </h1>
-          <p style={{ margin: '6px 0 0', fontSize: '0.88rem', color: '#4B5563' }}>
-            Khai báo &amp; quản lý mã lô trước khi nhập kho, gắn chuỗi QR chuẩn (<code>LOT:FG:...</code> / <code>LOT:RM:...</code>) và chọn nhiều lô gửi yêu cầu sang Quản lý kho để duyệt nhập &amp; sinh tem QR cho từng lô.
-          </p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <button
@@ -679,7 +676,7 @@ export default function GarmentLotManagementPage() {
                             )}
                             {lot.failedQty > 0 && lot.defectCategory && lot.defectCategory !== 'NONE' && (
                               <div style={{ fontSize: '0.74rem', color: '#B91C1C' }}>
-                                {DEFECT_CATEGORY_LABELS[lot.defectCategory] || lot.defectCategory}
+                                {DEFECT_CATEGORY_LABELS[lot.defectCategory] || 'Lỗi khác'}
                               </div>
                             )}
                           </div>

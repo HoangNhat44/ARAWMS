@@ -258,7 +258,7 @@ export const validateContractForm = (
         if (hasInvalidRoll) {
           lineErr.rollDetails = 'Số lượng cuộn phải là số nguyên ≥ 1 và chiều dài mỗi cuộn phải lớn hơn 0.';
         } else if (hasDupRollCode) {
-          lineErr.rollDetails = 'Mã cuộn vải (rollCode) bị trùng lặp trong cùng dòng vải.';
+          lineErr.rollDetails = 'Mã cuộn vải bị trùng lặp trong cùng dòng vải.';
         }
       }
       const price = Number(item.unitPrice);
@@ -509,7 +509,7 @@ export const validateInboundPlanForm = (planForm) => {
 
   // 2. Hợp đồng
   if (!planForm.contractId) {
-    errors.contractId = 'Vui lòng chọn Hợp đồng nguyên phụ liệu đang có hiệu lực (ACTIVE).';
+    errors.contractId = 'Vui lòng chọn Hợp đồng nguyên phụ liệu đang có hiệu lực.';
   }
 
   // 2.1 Lý do điều chỉnh (khi tạo phiên bản mới / amend)

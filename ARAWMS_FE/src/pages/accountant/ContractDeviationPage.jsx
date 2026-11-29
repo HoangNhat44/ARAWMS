@@ -319,7 +319,7 @@ const ContractDeviationPage = () => {
         <div className="wms-kpi-card">
           <span className="wms-kpi-label">Tổng đợt giao sai kế hoạch</span>
           <span className="wms-kpi-value">{stats.total} đợt</span>
-          <span className="wms-kpi-meta">Được Garment Technician báo về</span>
+          <span className="wms-kpi-meta">Được Kỹ thuật viên may báo về</span>
         </div>
 
         <div className="wms-kpi-card">
@@ -416,7 +416,7 @@ const ContractDeviationPage = () => {
             <p className="wms-empty-title">Không có sai lệch nào</p>
             <p className="wms-empty-desc">
               {deviations.length === 0
-                ? 'Hiện chưa có đợt giao hàng nào bị Garment Technician ghi nhận sai kế hoạch.'
+                ? 'Hiện chưa có đợt giao hàng nào bị Kỹ thuật viên may ghi nhận sai kế hoạch.'
                 : 'Không tìm thấy đợt giao sai lệch phù hợp với bộ lọc hiện tại.'}
             </p>
           </div>
@@ -521,7 +521,7 @@ const ContractDeviationPage = () => {
                           className="wms-helper-text"
                           style={{ fontSize: '11px', marginTop: '2px' }}
                         >
-                          KTV kiểm tra: {verification?.verifiedByTechId?.fullName || 'Garment Technician'} •{' '}
+                          KTV kiểm tra: {verification?.verifiedByTechId?.fullName || 'Kỹ thuật viên may'} •{' '}
                           {formatDateTime(verification?.verifiedAt)}
                         </div>
                       </td>
@@ -651,7 +651,7 @@ const ContractDeviationPage = () => {
                     }}
                   >
                     <AlertTriangle size={15} />
-                    Nội dung Kỹ thuật viên may (Garment Technician) ghi nhận:
+                    Nội dung Kỹ thuật viên may ghi nhận:
                   </div>
                   <div style={{ fontSize: '13px', color: '#881337', lineHeight: 1.5 }}>
                     {selectedForResolve.technicianVerification?.deviationSummary ||
@@ -700,7 +700,7 @@ const ContractDeviationPage = () => {
                           }}
                         >
                           <GitBranch size={16} color={resolveOption === 'AMEND_NEW_VERSION' ? '#0284c7' : '#64748B'} />
-                          Tạo Version mới (v2)
+                          Tạo Phiên bản mới (v2)
                         </span>
                         <span
                           style={{
@@ -783,8 +783,8 @@ const ContractDeviationPage = () => {
                     <ul style={{ fontSize: '12px', color: '#475569', margin: 0, paddingLeft: '18px', lineHeight: 1.6 }}>
                       <li>Điều hướng sang màn hình Hợp đồng cung ứng với mã: <strong>{selectedForResolve.contractId?.contractCode || '—'}</strong>.</li>
                       <li>Cho phép điều chỉnh số đợt giao, ngày giao dự kiến và số lượng từng loại NVL.</li>
-                      <li>Sau khi lưu Hợp đồng v2 (ACTIVE), hệ thống sẽ <strong>tự động sinh Kế hoạch tiếp nhận v2</strong> (SCHEDULED) tương ứng.</li>
-                      <li>Bản Hợp đồng v1 chuyển sang <code>SUPERSEDED</code> và Kế hoạch v1 chuyển sang <code>RESOLVED_SUPERSEDED</code>.</li>
+                      <li>Sau khi lưu Hợp đồng v2 (Đang hiệu lực), hệ thống sẽ <strong>tự động sinh Kế hoạch tiếp nhận v2</strong> (Đã lên lịch) tương ứng.</li>
+                      <li>Bản Hợp đồng v1 chuyển sang <strong>Đã thay thế</strong> và Kế hoạch v1 chuyển sang <strong>Đã xử lý thay thế</strong>.</li>
                     </ul>
                   </div>
                 ) : (
@@ -916,7 +916,7 @@ const ContractDeviationPage = () => {
                     'Giao nhận không đúng kế hoạch.'}
                 </div>
                 <div style={{ fontSize: '11px', color: '#9F1239', marginTop: '4px' }}>
-                  Kiểm tra lúc: {formatDateTime(selectedForViewDetail.technicianVerification?.verifiedAt)} • KTV: {selectedForViewDetail.technicianVerification?.verifiedByTechId?.fullName || 'Garment Technician'}
+                  Kiểm tra lúc: {formatDateTime(selectedForViewDetail.technicianVerification?.verifiedAt)} • KTV: {selectedForViewDetail.technicianVerification?.verifiedByTechId?.fullName || 'Kỹ thuật viên may'}
                 </div>
               </div>
 
@@ -952,7 +952,7 @@ const ContractDeviationPage = () => {
                         ? 'Lập phụ lục & Tạo phiên bản mới (v2)'
                         : (selectedForViewDetail.contractId?.status === 'TERMINATED'
                             ? 'Chấm dứt hợp đồng mua bán'
-                            : selectedForViewDetail.deviationResolution?.actionTaken || 'Đã giải quyết sai lệch'))}
+                            : 'Đã giải quyết sai lệch'))}
                   </span>
                 </div>
 

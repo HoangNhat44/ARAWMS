@@ -281,9 +281,6 @@ export default function GarmentDashboardPage() {
             <LayoutDashboard size={24} color="#8A6A46" />
             Tổng Quan Thống Kê Kỹ Thuật May &amp; Kiểm Định Chất Lượng
           </h1>
-          <p style={{ margin: '5px 0 0', fontSize: '0.88rem', color: '#4B5563' }}>
-            Theo dõi chất lượng may xưởng, cơ cấu nhóm lỗi, kiểm định hàng hoàn/trả, tiến độ quản lý lô hàng và các công việc cần xử lý ngay.
-          </p>
         </div>
 
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -743,7 +740,7 @@ export default function GarmentDashboardPage() {
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {data.recentActivities.map((act) => {
-                    const badge = ACTIVITY_BADGE[act.status] || { label: act.status, bg: '#F3F4F6', color: '#374151' };
+                    const badge = ACTIVITY_BADGE[act.status] || { label: 'Đang xử lý', bg: '#F3F4F6', color: '#374151' };
                     return (
                       <Link
                         key={`${act.type}-${act.id}`}
