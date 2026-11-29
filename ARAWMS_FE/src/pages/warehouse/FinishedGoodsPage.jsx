@@ -20,7 +20,8 @@ import {
   useSearchParams,
   useNavigate,
 } from "react-router-dom";
-import { ArrowRightLeft, CirclePlus, RefreshCw } from "lucide-react";
+import { ArrowRightLeft, CirclePlus, QrCode, RefreshCw } from "lucide-react";
+import { printOutboundQr } from "../../utils/outboundQrPrint";
 import { productService } from "../../services/productService";
 import { useAuth } from "../../hooks/useAuth";
 import {
@@ -73,6 +74,8 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // UC-065 - Lệnh xuất vừa tạo: hiện nút in phiếu lệnh có QR cho nhân viên kho
+  const [createdOutbound, setCreatedOutbound] = useState(null);
 
   // Form xuất kho nhanh cho 1 SKU
   const [movement, setMovement] = useState(null);
@@ -432,6 +435,22 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
       {notice && (
         <p className="finished-goods-message success" role="status">
           {notice}
+          {/* UC-065 - In phiếu lệnh xuất vừa tạo (QR + ghi chú + danh sách SKU) */}
+          {createdOutbound && (
+            <button type="button" className="btn-ara-secondary" style={{ marginLeft: ".75rem", display: "inline-flex", alignItems: "center", gap: 6 }}
+              onClick={async () => {
+                const tab = window.open("", "_blank");
+                try {
+                  const res = await productService.outboundDocumentQr(createdOutbound.id);
+                  printOutboundQr(res.data, tab);
+                } catch (printError) {
+                  tab?.close();
+                  setError(printError.message || "Không tạo được QR lệnh xuất");
+                }
+              }}>
+              <QrCode size={15} /> In phiếu lệnh {createdOutbound.documentCode}
+            </button>
+          )}
         </p>
       )}
 
@@ -512,8 +531,9 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
                 setBulkDirection("");
                 setHandoffSkuIds([]);
                 setNotice(
-                  `Đã tạo yêu cầu xuất kho hàng loạt ${document.documentCode} (${document.totalQuantity} sản phẩm). Yêu cầu đã được chuyển đến Nhân viên kho để lấy hàng và quét mã.`,
+                  `Đã tạo yêu cầu xuất kho hàng loạt ${document.documentCode} (${document.totalQuantity} sản phẩm). Hãy in phiếu lệnh có QR và giao cho Nhân viên kho: quét QR lệnh rồi quét barcode từng chiếc.`,
                 );
+                setCreatedOutbound(document.id ? document : null);
                 setRecentDocuments((current) => [
                   {
                     ...document,
@@ -585,8 +605,14 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
         }
         onIssue={(product, sku) => {
           if (isStaff) return;
-          setBulkDirection("");
-          openStockMovementForm(product, "OUT", sku.id);
+          // UC-065 - Hàng thành phẩm có barcode từng chiếc: quản lý kho chỉ tạo yêu cầu xuất (chọn sẵn SKU của dòng),
+          // nhân viên kho quét tem từng chiếc rồi mới trừ tồn; không trừ tồn trực tiếp theo số lượng.
+          setMovement(null);
+          setError("");
+          setNotice("");
+          setInitialProductId(product.id);
+          setHandoffSkuIds([sku.id]);
+          setBulkDirection("OUT");
         }}
         onError={setError}
       />

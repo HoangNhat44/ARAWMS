@@ -24,8 +24,18 @@ import {
   Search,
   Shirt,
   Layers,
+  QrCode,
 } from 'lucide-react';
 import { productService } from '../../services/productService';
+import { printOutboundQr } from '../../utils/outboundQrPrint';
+
+// UC-065 - Nhãn trạng thái lệnh xuất thành phẩm
+const OUTBOUND_STATUS_LABEL = {
+  WAITING_PICKING: 'Chờ nhân viên quét',
+  PICKING: 'Đang quét',
+  COMPLETED: 'Đã xuất kho',
+  CANCELLED: 'Đã hủy',
+};
 import { useAuth } from '../../hooks/useAuth';
 import WarehouseRequestDialog from '../../components/warehouse/WarehouseRequestDialog';
 import '../../styles/finishedGoods.css';
@@ -47,6 +57,25 @@ export default function TechnicalOutboundPage() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [page, setPage] = useState(1);
   const pageSize = 15;
+
+  // UC-065 - Lệnh đang lấy QR để in
+  const [printingId, setPrintingId] = useState('');
+
+  /** UC-065 - In phiếu lệnh xuất (QR + ghi chú + danh sách SKU). Mở cửa sổ ngay khi bấm để trình duyệt không chặn. */
+  const printQr = async (item) => {
+    const tab = window.open('', '_blank');
+    setPrintingId(item.id);
+    setError('');
+    try {
+      const res = await productService.outboundDocumentQr(item.id);
+      printOutboundQr(res.data, tab);
+    } catch (err) {
+      tab?.close();
+      setError(err.message || 'Không tạo được QR lệnh xuất');
+    } finally {
+      setPrintingId('');
+    }
+  };
 
   // Tải danh sách chứng từ xuất kho thành phẩm
   const loadOutbound = async () => {
@@ -297,18 +326,27 @@ export default function TechnicalOutboundPage() {
                           gap: '0.35rem',
                           padding: '0.25rem 0.6rem',
                           borderRadius: '6px',
-                          background: '#ECFDF5',
-                          color: '#065F46',
+                          background: item.status === 'COMPLETED' ? '#ECFDF5' : item.status === 'CANCELLED' ? '#F3F4F6' : '#FFF7ED',
+                          color: item.status === 'COMPLETED' ? '#065F46' : item.status === 'CANCELLED' ? '#4B5563' : '#9A3412',
                           fontSize: '0.78rem',
                           fontWeight: 700,
-                          border: '1px solid #A7F3D0',
+                          border: `1px solid ${item.status === 'COMPLETED' ? '#A7F3D0' : item.status === 'CANCELLED' ? '#E5E7EB' : '#FED7AA'}`,
                         }}
                       >
-                        <CheckCircle2 size={12} /> Đã hoàn thành
+                        {OUTBOUND_STATUS_LABEL[item.status] || OUTBOUND_STATUS_LABEL.WAITING_PICKING}
                       </span>
                     </td>
 
-                    <td style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>
+                    <td style={{ padding: '0.85rem 1rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                      {/* UC-065 - In phiếu lệnh xuất có QR để nhân viên kho quét mở lệnh */}
+                      {!['COMPLETED', 'CANCELLED'].includes(item.status) && (
+                        <button type="button" onClick={() => printQr(item)} disabled={printingId === item.id}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.45rem 0.85rem', borderRadius: '6px',
+                            background: '#2b2520', color: '#fff', border: '1px solid #2b2520', fontSize: '0.82rem', fontWeight: 600,
+                            cursor: 'pointer', marginRight: '0.4rem' }}>
+                          <QrCode size={14} /> {printingId === item.id ? 'Đang tạo…' : 'In QR lệnh'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() =>

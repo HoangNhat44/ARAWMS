@@ -6,6 +6,7 @@
  * đóng hàng UC-091, UC-092; bàn giao UC-095), danh sách việc ưu tiên, số liệu "hôm nay của tôi" theo đúng nhân viên
  * đang đăng nhập và các mục cần chú ý. Không trả số liệu tài chính (doanh thu, COD, giá vốn).
  */
+import FinishedGoodsBulkDocument from '../../../models/FinishedGoodsBulkDocument.model.js';
 import MaterialTicket from '../../../models/MaterialTicket.model.js';
 import PutawayAllocation from '../../../models/PutawayAllocation.model.js';
 import PutawayIncident from '../../../models/PutawayIncident.model.js';
@@ -51,7 +52,7 @@ const enteredStatusAt = (order, statuses) =>
  *  3. Hôm nay của tôi (lọc theo id nhân viên đang đăng nhập, từ 00:00 giờ Việt Nam): số chiếc thành phẩm đã xếp
  *     (PutawayScanEvent.actorId), số lần xếp NPL (MaterialTicket.putawayEvents.byUserId), số đơn đã đóng
  *     (packedByStaffId) và đã bàn giao (handedOverByStaffId), kèm số liệu từng ngày của tuần hiện tại (thứ Hai → Chủ nhật).
- *  4. Cần chú ý: sự cố xếp kệ mình đã báo và còn chờ quản lý xử lý.
+ *  4. Cần chú ý: sự cố xếp kệ mình đã báo và còn chờ quản lý xử lý, lệnh xuất thành phẩm hàng loạt chờ lấy hàng / đang quét.
  * @param {object} user Nhân viên kho đang đăng nhập.
  * @returns {Promise<{pending, priorityTasks, myToday, attention, generatedAt}>}
  */
@@ -60,7 +61,7 @@ export async function getStaffDashboard(user, now = new Date()) {
   // UC-009 - Số liệu của tôi lấy từ đầu tuần để vẽ biểu đồ theo ngày; số "hôm nay" lọc lại từ dayStart
   const weekStart = startOfWeekVN(now);
   const [allocations, materialTasks, outbounds, packingOrders, handoverCount,
-    myPutawayScans, myPackedOrders, myHandedOrders, myMaterialEvents, openIncidents] = await Promise.all([
+    myPutawayScans, myPackedOrders, myHandedOrders, myMaterialEvents, openIncidents, finishedOutbounds] = await Promise.all([
     PutawayAllocation.find({ status: 'CONFIRMED' })
       .select('allocationCode lines confirmedAt createdAt').lean(),
     listMaterialPutawayTasks(user),
@@ -85,6 +86,9 @@ export async function getStaffDashboard(user, now = new Date()) {
       { $project: { _id: 0, at: '$putawayEvents.at' } },
     ]),
     PutawayIncident.countDocuments({ reportedByUserId: user._id, status: 'OPEN' }),
+    // UC-009, UC-065 - Lệnh xuất kho thành phẩm hàng loạt đang chờ lấy hàng / đang quét
+    FinishedGoodsBulkDocument.find({ direction: 'OUT', status: { $in: ['WAITING_PICKING', 'PICKING'] }, isDeleted: { $ne: true } })
+      .sort({ createdAt: 1 }).select('documentCode status recipient note totalQuantity items.scannedQty createdAt').lean(),
   ]);
 
   // UC-009 - Bước 1–2: việc chờ của cả kho và danh sách việc ưu tiên
@@ -157,7 +161,13 @@ export async function getStaffDashboard(user, now = new Date()) {
       handedOverOrders: myHandedOrders.filter((order) => isToday(order.warehouseFulfillment.handedOverAt)).length,
       byDay,
     },
-    attention: { openIncidents },
+    attention: { openIncidents,
+      finishedOutbound: { waiting: finishedOutbounds.filter((doc) => doc.status === 'WAITING_PICKING').length,
+        picking: finishedOutbounds.filter((doc) => doc.status === 'PICKING').length,
+        // UC-009, UC-065 - Mỗi lệnh xuất là một đơn kèm ghi chú của quản lý kho; lệnh tạo sớm nhất lên đầu, tối đa 5 lệnh
+        orders: finishedOutbounds.slice(0, 5).map((doc) => ({ id: String(doc._id), documentCode: doc.documentCode,
+          status: doc.status, recipient: doc.recipient || '', note: doc.note || '', totalQuantity: doc.totalQuantity || 0,
+          scannedQuantity: (doc.items || []).reduce((sum, line) => sum + (line.scannedQty || 0), 0), createdAt: doc.createdAt })) } },
     generatedAt: now,
   };
 }

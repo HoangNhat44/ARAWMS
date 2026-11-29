@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowUpRight, Box, CalendarClock, ChevronRight, Grid, RefreshCw, ScanBarcode, Truck, Video } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, Box, CalendarClock, ChevronRight, Grid, PackageOpen, RefreshCw, ScanBarcode, Truck, Video } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useRealtimeRefresh } from '../../hooks/useRealtimeRefresh';
 import { staffDashboardService } from '../../services/staffDashboardService';
@@ -110,16 +110,30 @@ export default function WarehouseStaffDashboardPage() {
     const timer = setInterval(load, AUTO_REFRESH_MS);
     return () => clearInterval(timer);
   }, [load]);
-  // UC-009, UC-060, UC-064, UC-070 - Tải lại ngay khi có thay đổi xếp kệ, xuất NPL hoặc kiểm kê từ người khác
-  useRealtimeRefresh(['arawms-putaway-realtime', 'arawms-material-outbound-realtime', 'arawms-stocktake-realtime'], load);
+  // UC-009, UC-060, UC-064, UC-065, UC-070 - Tải lại ngay khi có thay đổi xếp kệ, xuất NPL, xuất thành phẩm hoặc kiểm kê từ người khác
+  useRealtimeRefresh(['arawms-putaway-realtime', 'arawms-material-outbound-realtime', 'arawms-stocktake-realtime',
+    'arawms-finished-goods-realtime'], load);
 
   const today = new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
   const pending = data?.pending;
   const mine = data?.myToday;
   // UC-009, UC-064, UC-092, UC-095 - Tổng số việc của tôi theo từng ngày trong tuần (xếp kệ + xếp NPL + đóng đơn + bàn giao) để vẽ biểu đồ cột
   const byDay = (mine?.byDay || []).map((d) => ({ ...d, total: d.putaway + d.materialPutaway + d.packed + d.handedOver }));
-  // UC-009, UC-064, UC-070, UC-092 - Các mục cần chú ý: video đóng hàng chưa tải, sự cố xếp kệ chờ xử lý, lịch kiểm kê sắp tới
+  // UC-009, UC-064, UC-065, UC-070, UC-092 - Các mục cần chú ý: video đóng hàng chưa tải, sự cố xếp kệ chờ xử lý,
+  // lệnh xuất thành phẩm hàng loạt chờ lấy hàng / đang quét, lịch kiểm kê sắp tới
+  const fgOutbound = data?.attention?.finishedOutbound;
+  const fgOutboundTotal = (fgOutbound?.waiting || 0) + (fgOutbound?.picking || 0);
+  const fgOutboundLink = '/warehouse/staff/outbound?tab=FINISHED_OUTBOUND';
+  // UC-009, UC-065 - Mỗi lệnh xuất hàng loạt hiện như một đơn: mã lệnh, số chiếc đã quét / cần xuất, người nhận và ghi chú của quản lý kho
+  const fgOutboundOrders = (fgOutbound?.orders || []).map((order) => ({
+    icon: PackageOpen, to: fgOutboundLink, key: `fg-out-${order.id}`,
+    text: `Đơn xuất ${order.documentCode} · ${order.scannedQuantity}/${order.totalQuantity} chiếc${order.status === 'PICKING' ? ' · đang quét' : ' · chờ quét'}${order.recipient ? ` · ${order.recipient}` : ''}`,
+    sub: order.note ? `Ghi chú quản lý kho: ${order.note}` : 'Quét QR lệnh rồi quét barcode từng chiếc thuộc lệnh',
+  }));
   const attentionItems = [
+    ...fgOutboundOrders,
+    fgOutboundTotal > fgOutboundOrders.length && { icon: PackageOpen, to: fgOutboundLink,
+      text: `Còn ${fgOutboundTotal - fgOutboundOrders.length} đơn xuất thành phẩm khác đang chờ lấy hàng` },
     pendingVideos > 0 && { icon: Video, text: `${pendingVideos} video đóng hàng chưa tải lên từ máy này`, to: '/packing/qr' },
     data?.attention?.openIncidents > 0 && { icon: AlertTriangle, text: `${data.attention.openIncidents} sự cố xếp kệ bạn đã báo đang chờ quản lý xử lý`, to: '/warehouse/putaway' },
     stocktakes.length > 0 && { icon: CalendarClock, text: `${stocktakes.length} lịch kiểm kê trong 7 ngày tới${stocktakes.some((s) => s.locksPacking) ? ' (có khóa đóng hàng)' : ''}` },
@@ -176,12 +190,16 @@ export default function WarehouseStaffDashboardPage() {
         </div>
         {byDay.length > 0 && <WeekBars byDay={byDay} />}
       </div>
-      {/* UC-009, UC-064, UC-070, UC-092 - Cần chú ý: video chưa tải, sự cố đang chờ, lịch kiểm kê sắp tới */}
+      {/* UC-009, UC-064, UC-065, UC-070, UC-092 - Cần chú ý: đơn xuất thành phẩm hàng loạt, video chưa tải, sự cố đang chờ, lịch kiểm kê sắp tới */}
       <div style={card} aria-label="Cần chú ý">
         <h2 style={{ marginTop: 0, fontSize: '1.1rem' }}>Cần chú ý</h2>
         {!attentionItems.length ? <p style={muted}>Không có gì cần chú ý.</p> : <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: '.6rem' }}>
-          {attentionItems.map(({ icon: Icon, text, to }) => <li key={text} style={{ display: 'flex', alignItems: 'center', gap: '.5rem' }}>
-            <Icon size={18} color="#b45309" />{to ? <Link to={to}>{text}</Link> : <span>{text}</span>}
+          {attentionItems.map(({ icon: Icon, text, to, sub, key }) => <li key={key || text} style={{ display: 'flex', alignItems: 'flex-start', gap: '.5rem' }}>
+            <Icon size={18} color="#b45309" style={{ flexShrink: 0, marginTop: 2 }} />
+            <div>
+              {to ? <Link to={to}>{text}</Link> : <span>{text}</span>}
+              {sub && <div><small style={muted}>{sub}</small></div>}
+            </div>
           </li>)}
         </ul>}
         {stocktakes.length > 0 && <ul style={{ margin: '.75rem 0 0', paddingLeft: '1.25rem', ...muted, fontSize: '.88rem' }}>

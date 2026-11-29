@@ -13,7 +13,7 @@
 import express from 'express';
 import { authorizeRole } from '../../../common/middlewares/authorizeRole.js';
 import mongoose from 'mongoose';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import Product from '../../../models/Product.model.js';
 import Sku from '../../../models/Sku.model.js';
 import InventoryTransaction from '../../../models/InventoryTransaction.model.js';
@@ -24,7 +24,7 @@ import ProductUnit from '../../../models/ProductUnit.js';
 import WarehouseLocation from '../../../models/WarehouseLocation.model.js';
 import { assertWarehouseUnlockedForStocktake, findFrozenStocktake } from '../../../common/services/stocktakeLockGuard.js';
 import { sendError, sendSuccess } from '../../../common/utils/responseHandler.js';
-import { code128DataUrl } from '../../../common/services/codeImageRenderer.js';
+import { code128DataUrl, qrDataUrl } from '../../../common/services/codeImageRenderer.js';
 import PutawayAllocation from '../../../models/PutawayAllocation.model.js';
 import { confirmReceiptAllocation, fingerprint, parseLines, remainingQuantity } from '../location-layout/allocation.service.js';
 import { publishRealtime } from '../../../common/services/realtime.js';
@@ -54,6 +54,35 @@ const router = express.Router();
 
 /** Tạo error object với status code */
 const createBulkStockRequestError = (message, code, status = 400) => Object.assign(new Error(message), { code, status });
+
+// UC-065 - Nội dung QR của lệnh xuất thành phẩm: "FGOUT:v1:<mã bí mật>" (giống QR đơn hàng "PACK:v1:")
+const OUTBOUND_QR_PREFIX = 'FGOUT:v1:';
+/** UC-065 - Sinh mã bí mật mới cho QR lệnh xuất. */
+const newOutboundQrToken = () => randomBytes(24).toString('hex');
+/** UC-065 - Tách mã bí mật từ nội dung QR quét được; không đúng định dạng thì trả null. */
+const parseOutboundQr = (value) => {
+  const text = String(value || '').trim();
+  if (!text.toUpperCase().startsWith(OUTBOUND_QR_PREFIX.toUpperCase())) return null;
+  const token = text.slice(OUTBOUND_QR_PREFIX.length).toLowerCase();
+  return /^[0-9a-f]{48}$/.test(token) ? token : null;
+};
+/** UC-065 - Mã bí mật QR của một lệnh xuất; lệnh tạo trước khi có QR thì cấp mã lần đầu khi quản lý in QR. */
+const ensureOutboundQrToken = async (documentId) => {
+  const current = await FinishedGoodsBulkDocument.findById(documentId).select('+qrToken').lean();
+  if (current?.qrToken) return current.qrToken;
+  const token = newOutboundQrToken();
+  await FinishedGoodsBulkDocument.updateOne({ _id: documentId, qrToken: { $exists: false } }, { $set: { qrToken: token } });
+  const saved = await FinishedGoodsBulkDocument.findById(documentId).select('+qrToken').lean();
+  return saved?.qrToken || null;
+};
+/** UC-065 - Thao tác soạn / xuất phải gửi kèm đúng QR của lệnh đã quét lúc mở lệnh. */
+const outboundQrMatches = async (documentId, qrValue) => {
+  const token = parseOutboundQr(qrValue);
+  if (!token) return false;
+  const document = await FinishedGoodsBulkDocument.findById(documentId).select('+qrToken').lean();
+  return Boolean(document?.qrToken) && document.qrToken === token;
+};
+const QR_REQUIRED_MESSAGE = 'Hãy quét QR của lệnh xuất kho trước khi quét sản phẩm.';
 
 /** Validate số lượng nhập kho: expectedQty >= receivedQty >= quantity, repairQty = receivedQty - quantity */
 export const receivingQuantityError = (item) => {
@@ -371,6 +400,8 @@ async function populateOutboundDocument(doc) {
     totalQuantity: docObj.totalQuantity,
     totalScannedQty,
     isAllScanned,
+    // UC-065 - Lệnh đã có QR chưa (chỉ báo có / không, không trả mã bí mật); chỉ chính xác khi tài liệu được đọc kèm +qrToken
+    hasQr: Boolean(docObj.qrToken),
     items,
     lines: items.map((it) => ({
       code: it.skuCode,
@@ -387,7 +418,7 @@ router.get('/outbound-documents', async (req, res, next) => {
     const documents = await FinishedGoodsBulkDocument.find({
       direction: 'OUT',
       isDeleted: { $ne: true },
-    }).sort({ createdAt: -1 }).lean();
+    }).sort({ createdAt: -1 }).select('+qrToken').lean();
 
     const populated = await Promise.all(documents.map(populateOutboundDocument));
     return sendSuccess(res, 'Phiếu xuất kho thành phẩm', { documents: populated });
@@ -404,7 +435,7 @@ router.get('/outbound-documents/:id', async (req, res, next) => {
       _id: req.params.id,
       direction: 'OUT',
       isDeleted: { $ne: true },
-    }).lean();
+    }).select('+qrToken').lean();
     if (!document) {
       return sendError(res, 'Không tìm thấy yêu cầu xuất kho', { code: 'DOCUMENT_NOT_FOUND' }, 404);
     }
@@ -413,11 +444,55 @@ router.get('/outbound-documents/:id', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+/** UC-065 - Quản lý kho lấy QR của lệnh xuất thành phẩm để in và giao cho nhân viên kho. */
+router.get('/outbound-documents/:id/qr', authorizeRole('OWNER', 'WAREHOUSE_MANAGER'), async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return sendError(res, 'Mã yêu cầu không hợp lệ', { code: 'INVALID_ID' }, 400);
+    }
+    const document = await FinishedGoodsBulkDocument.findOne({ _id: req.params.id, direction: 'OUT', isDeleted: { $ne: true } }).lean();
+    if (!document) {
+      return sendError(res, 'Không tìm thấy yêu cầu xuất kho', { code: 'DOCUMENT_NOT_FOUND' }, 404);
+    }
+    const token = await ensureOutboundQrToken(document._id);
+    const qrValue = `${OUTBOUND_QR_PREFIX}${token}`;
+    // UC-065 - Phiếu in là một "đơn xuất": QR, mã lệnh, người nhận, ghi chú của quản lý kho và danh sách SKU cần lấy
+    return sendSuccess(res, 'QR lệnh xuất kho thành phẩm', {
+      document: await populateOutboundDocument(document), qrValue, qrImageUrl: qrDataUrl(qrValue),
+    });
+  } catch (error) { next(error); }
+});
+
+/** UC-065 - Nhân viên kho quét QR lệnh xuất để mở lệnh (giống quét QR đơn khi đóng hàng). */
+router.post('/outbound-documents/open-by-qr', async (req, res, next) => {
+  try {
+    const token = parseOutboundQr(req.body?.qrValue);
+    if (!token) {
+      return sendError(res, 'Mã vừa quét không phải QR lệnh xuất kho thành phẩm', { code: 'INVALID_OUTBOUND_QR' }, 400);
+    }
+    const document = await FinishedGoodsBulkDocument.findOne({ qrToken: token, direction: 'OUT', isDeleted: { $ne: true } }).select('+qrToken').lean();
+    if (!document) {
+      return sendError(res, 'Không tìm thấy lệnh xuất kho của QR này (QR cũ hoặc đã in lại)', { code: 'DOCUMENT_NOT_FOUND' }, 404);
+    }
+    if (document.status === 'COMPLETED') {
+      return sendError(res, `Lệnh xuất ${document.documentCode} đã hoàn tất`, { code: 'ALREADY_COMPLETED' }, 400);
+    }
+    if (document.status === 'CANCELLED') {
+      return sendError(res, `Lệnh xuất ${document.documentCode} đã bị hủy`, { code: 'CANCELLED' }, 400);
+    }
+    const populated = await populateOutboundDocument(document);
+    return sendSuccess(res, `Đã mở lệnh xuất ${document.documentCode}`, { document: populated });
+  } catch (error) { next(error); }
+});
+
 /** UC-065 - Nhân viên kho quét barcode sản phẩm cho phiếu xuất. */
 router.post('/outbound-documents/:id/scan', async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return sendError(res, 'Mã yêu cầu không hợp lệ', { code: 'INVALID_ID' }, 400);
+    }
+    if (!(await outboundQrMatches(req.params.id, req.body?.qrValue))) {
+      return sendError(res, QR_REQUIRED_MESSAGE, { code: 'OUTBOUND_QR_REQUIRED' }, 403);
     }
     const rawBarcode = String(req.body?.barcode || '').trim();
     if (!rawBarcode) {
@@ -445,49 +520,42 @@ router.post('/outbound-documents/:id/scan', async (req, res, next) => {
       return sendError(res, `Mã tem ${rawBarcode} đã được quét trong yêu cầu này rồi`, { code: 'ALREADY_SCANNED' }, 400);
     }
 
-    // 1. Tìm ProductUnit theo barcode
-    let matchedUnit = await ProductUnit.findOne({ barcode: rawBarcode, inventoryStatus: 'AVAILABLE' });
-    let matchedLine = null;
-    let registeredBarcode = rawBarcode;
-    let matchedSku = null;
-
-    if (matchedUnit) {
-      matchedLine = document.items.find((line) => String(line.skuId) === String(matchedUnit.skuId));
-      if (!matchedLine) {
-        return sendError(res, `Sản phẩm quét (${rawBarcode}) không thuộc danh sách yêu cầu xuất kho này`, { code: 'SKU_NOT_IN_REQUEST' }, 400);
-      }
-      matchedSku = await Sku.findById(matchedUnit.skuId).select('skuCode color size').lean();
-    } else {
-      // 2. Nếu không có, thử khớp theo barcode của SKU hoặc mã SKU
-      const sku = await Sku.findOne({
-        $or: [
-          { skuBarcode: rawBarcode },
-          { skuCode: { $regex: new RegExp(`^${rawBarcode}$`, 'i') } }
-        ],
-        isDeleted: { $ne: true }
-      }).lean();
-
-      if (sku) {
-        matchedLine = document.items.find((line) => String(line.skuId) === String(sku._id));
-        if (!matchedLine) {
-          return sendError(res, `SKU ${sku.skuCode} không thuộc danh sách yêu cầu xuất kho này`, { code: 'SKU_NOT_IN_REQUEST' }, 400);
-        }
-        matchedSku = sku;
-        const allScannedBarcodes = document.items.flatMap((l) => l.scannedBarcodes || []);
-        const availableUnit = await ProductUnit.findOne({
-          skuId: sku._id,
-          inventoryStatus: 'AVAILABLE',
-          barcode: { $nin: allScannedBarcodes }
-        }).lean();
-        if (availableUnit) {
-          registeredBarcode = availableUnit.barcode;
-        }
-      }
+    // UC-065 - Kho thành phẩm đang khóa kiểm kê thì không soạn hàng xuất
+    const frozen = await findFrozenStocktake('FINISHED_GOODS');
+    if (frozen) {
+      return sendError(res, `Kho thành phẩm đang khóa kiểm kê (${frozen.sessionCode}); tạm dừng soạn hàng xuất.`, { code: 'STOCKTAKE_LOCKED' }, 409);
     }
 
+    // UC-065 - Chỉ nhận tem barcode của từng chiếc (cấp khi nhập kho); mã SKU / barcode SKU không xác định được chiếc nào rời kho
+    const matchedUnit = await ProductUnit.findOne({ barcode: rawBarcode }).lean();
+    if (!matchedUnit) {
+      const isSkuCode = await Sku.exists({ $or: [{ skuBarcode: rawBarcode }, { skuCode: rawBarcode.toUpperCase() }], isDeleted: { $ne: true } });
+      return sendError(res, isSkuCode
+        ? `Mã ${rawBarcode} là mã SKU. Hãy quét tem barcode dán trên từng chiếc sản phẩm.`
+        : `Không tìm thấy tem sản phẩm với mã: ${rawBarcode}`,
+      { code: isSkuCode ? 'UNIT_BARCODE_REQUIRED' : 'BARCODE_NOT_FOUND' }, isSkuCode ? 400 : 404);
+    }
+    // UC-065 - Tem phải còn trong kho bán được và không đang được quét cho một đơn đóng gói
+    if (matchedUnit.inventoryStatus !== 'AVAILABLE') {
+      return sendError(res, `Tem ${rawBarcode} không còn khả dụng trong kho thành phẩm (đã xuất, đã đóng đơn hoặc là hàng lỗi)`, { code: 'UNIT_UNAVAILABLE' }, 409);
+    }
+    if (matchedUnit.packingClaim) {
+      return sendError(res, `Tem ${rawBarcode} đang được quét cho một đơn đang đóng gói`, { code: 'UNIT_CLAIMED_BY_PACKING' }, 409);
+    }
+    const matchedLine = document.items.find((line) => String(line.skuId) === String(matchedUnit.skuId));
     if (!matchedLine) {
-      return sendError(res, `Không tìm thấy sản phẩm khả dụng với mã: ${rawBarcode}`, { code: 'BARCODE_NOT_FOUND' }, 404);
+      return sendError(res, `Sản phẩm quét (${rawBarcode}) không thuộc danh sách yêu cầu xuất kho này`, { code: 'SKU_NOT_IN_REQUEST' }, 400);
     }
+    // UC-065 - Một chiếc chỉ được nằm trong một yêu cầu xuất đang soạn
+    const otherDocument = await FinishedGoodsBulkDocument.findOne({
+      _id: { $ne: document._id }, direction: 'OUT', isDeleted: { $ne: true },
+      status: { $nin: ['COMPLETED', 'CANCELLED'] }, 'items.scannedBarcodes': rawBarcode,
+    }).select('documentCode').lean();
+    if (otherDocument) {
+      return sendError(res, `Tem ${rawBarcode} đã được quét cho yêu cầu xuất ${otherDocument.documentCode}`, { code: 'UNIT_IN_OTHER_REQUEST' }, 409);
+    }
+    const matchedSku = await Sku.findById(matchedUnit.skuId).select('skuCode color size').lean();
+    const registeredBarcode = matchedUnit.barcode;
 
     if ((matchedLine.scannedQty || 0) >= matchedLine.quantity) {
       return sendError(res, `Mặt hàng ${matchedSku?.skuCode || 'này'} đã quét đủ số lượng (${matchedLine.quantity} chiếc)`, { code: 'QUANTITY_REACHED' }, 400);
@@ -516,6 +584,9 @@ router.post('/outbound-documents/:id/remove-scan', async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return sendError(res, 'Mã yêu cầu không hợp lệ', { code: 'INVALID_ID' }, 400);
+    }
+    if (!(await outboundQrMatches(req.params.id, req.body?.qrValue))) {
+      return sendError(res, QR_REQUIRED_MESSAGE, { code: 'OUTBOUND_QR_REQUIRED' }, 403);
     }
     const rawBarcode = String(req.body?.barcode || '').trim();
     const skuId = String(req.body?.skuId || '').trim();
@@ -573,6 +644,9 @@ router.post('/outbound-documents/:id/confirm', async (req, res, next) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return sendError(res, 'Mã yêu cầu không hợp lệ', { code: 'INVALID_ID' }, 400);
     }
+    if (!(await outboundQrMatches(req.params.id, req.body?.qrValue))) {
+      return sendError(res, QR_REQUIRED_MESSAGE, { code: 'OUTBOUND_QR_REQUIRED' }, 403);
+    }
     const document = await FinishedGoodsBulkDocument.findOne({
       _id: req.params.id,
       direction: 'OUT',
@@ -584,6 +658,9 @@ router.post('/outbound-documents/:id/confirm', async (req, res, next) => {
     if (document.status === 'COMPLETED') {
       return sendError(res, 'Yêu cầu xuất kho này đã được hoàn tất trước đó', { code: 'ALREADY_COMPLETED' }, 400);
     }
+    if (document.status === 'CANCELLED') {
+      return sendError(res, 'Yêu cầu xuất kho này đã bị hủy', { code: 'CANCELLED' }, 400);
+    }
 
     const totalScanned = document.items.reduce((sum, item) => sum + (item.scannedQty || 0), 0);
     if (totalScanned === 0) {
@@ -593,54 +670,72 @@ router.post('/outbound-documents/:id/confirm', async (req, res, next) => {
     session = await mongoose.startSession();
     await session.withTransaction(async () => {
       await assertWarehouseUnlockedForStocktake('FINISHED_GOODS', 'xác nhận xuất kho', session);
-      const allBarcodesToMark = [];
 
+      // UC-065 - Bước 1: kiểm tra lại từng tem đã quét: đúng SKU của dòng, vẫn khả dụng, không bị đơn đóng gói giữ
+      const allBarcodes = document.items.flatMap((line) => line.scannedBarcodes || []);
+      if (allBarcodes.length !== totalScanned || new Set(allBarcodes).size !== allBarcodes.length)
+        throw createBulkStockRequestError('Danh sách tem đã quét không khớp số lượng. Hãy gỡ và quét lại.', 'SCAN_MISMATCH', 409);
+      const units = await ProductUnit.find({ barcode: { $in: allBarcodes } }).session(session).lean();
+      const unitByBarcode = new Map(units.map((unit) => [unit.barcode, unit]));
+      const groups = new Map();
       for (const line of document.items) {
-        const qtyToDeduct = line.scannedQty || 0;
-        if (qtyToDeduct <= 0) continue;
+        for (const barcode of line.scannedBarcodes || []) {
+          const unit = unitByBarcode.get(barcode);
+          if (!unit || unit.inventoryStatus !== 'AVAILABLE' || unit.packingClaim || String(unit.skuId) !== String(line.skuId) || !unit.batchId)
+            throw createBulkStockRequestError(`Tem ${barcode} không còn khả dụng để xuất. Hãy gỡ tem này và quét chiếc khác.`, 'UNIT_UNAVAILABLE', 409);
+          // UC-065 - Gom theo SKU + lô + ô kệ của chính chiếc đã quét để trừ đúng chỗ
+          const key = `${unit.skuId}:${unit.batchId}:${unit.warehouseId}`;
+          const group = groups.get(key) || { skuId: unit.skuId, batchId: unit.batchId, locationId: unit.warehouseId, quantity: 0 };
+          group.quantity += 1;
+          groups.set(key, group);
+        }
+      }
 
-        const sku = await Sku.findById(line.skuId).session(session);
-        if (!sku) throw createBulkStockRequestError('Không tìm thấy SKU trong hệ thống', 'SKU_NOT_FOUND', 404);
-
-        const before = sku.onHandQty || 0;
-        const updated = await Sku.findOneAndUpdate(
-          { _id: sku._id },
-          { $inc: { onHandQty: -qtyToDeduct } },
-          { new: true, session }
-        );
-        if (!updated) throw createBulkStockRequestError('Tồn kho đã thay đổi, vui lòng thử lại', 'STOCK_CHANGED', 409);
-
-        // Ghi giao dịch tồn kho (InventoryTransaction)
+      // UC-065 - Bước 2: trừ lô (không lấn phần lô đang giữ cho đơn), trừ tồn SKU (không lấn phần đã giữ), giải phóng ô kệ
+      const performedByUserId = req.user?._id || document.createdByUserId;
+      const transactionNote = document.note || `Xuất kho thành phẩm theo yêu cầu ${document.documentCode}`;
+      for (const group of groups.values()) {
+        const batch = await FinishedGoodsBatch.updateOne({
+          _id: group.batchId, skuId: group.skuId, locationId: group.locationId, isDefectQuarantine: { $ne: true },
+          $expr: { $gte: [{ $subtract: ['$currentOnHandQty', { $ifNull: ['$reservedPickQty', 0] }] }, group.quantity] },
+        }, { $inc: { currentOnHandQty: -group.quantity } }, { session });
+        if (batch.matchedCount !== 1) throw createBulkStockRequestError(
+          'Một số chiếc đã quét thuộc lô đang được giữ cho đơn hàng hoặc tồn lô đã thay đổi. Hãy gỡ và quét chiếc khác.', 'BATCH_STOCK_CHANGED', 409);
+        const sku = await Sku.findOneAndUpdate({
+          _id: group.skuId,
+          $expr: { $gte: [{ $subtract: [{ $ifNull: ['$onHandQty', 0] }, { $ifNull: ['$reservedQty', 0] }] }, group.quantity] },
+        }, { $inc: { onHandQty: -group.quantity } }, { new: true, session });
+        if (!sku) throw createBulkStockRequestError('Tồn khả dụng của SKU không đủ hoặc đã thay đổi, vui lòng thử lại', 'STOCK_CHANGED', 409);
+        const location = await WarehouseLocation.updateOne({ _id: group.locationId, currentOccupancy: { $gte: group.quantity } },
+          { $inc: { currentOccupancy: -group.quantity } }, { session });
+        if (location.matchedCount !== 1) throw createBulkStockRequestError('Số hàng trên ô kệ đã thay đổi, vui lòng thử lại', 'LOCATION_STOCK_CHANGED', 409);
         await InventoryTransaction.create([{
           transactionCode: `FGM-${randomUUID()}`,
           warehouseType: 'FINISHED_GOODS',
           itemType: 'FINISHED_SKU',
-          skuId: sku._id,
+          skuId: group.skuId,
+          locationId: group.locationId,
           transactionType: 'MANUAL_OUTBOUND',
           referenceModel: 'FinishedGoodsBulkDocument',
           referenceId: document._id,
-          quantityChange: -qtyToDeduct,
-          onHandBefore: before,
-          onHandAfter: updated.onHandQty,
+          quantityChange: -group.quantity,
+          onHandBefore: sku.onHandQty + group.quantity,
+          onHandAfter: sku.onHandQty,
           unitCostSnapshot: sku.unitCogs || 0,
-          totalValueSnapshot: qtyToDeduct * (sku.unitCogs || 0),
-          performedByUserId: req.user?._id || document.createdByUserId,
-          note: document.note || `Xuất kho thành phẩm theo yêu cầu ${document.documentCode}`,
+          totalValueSnapshot: group.quantity * (sku.unitCogs || 0),
+          performedByUserId,
+          note: transactionNote,
         }], { session });
-
-        if (line.scannedBarcodes?.length) {
-          allBarcodesToMark.push(...line.scannedBarcodes);
-        }
       }
 
-      // Đánh dấu các ProductUnit là UNAVAILABLE (đã rời kho)
-      if (allBarcodesToMark.length > 0) {
-        await ProductUnit.updateMany(
-          { barcode: { $in: allBarcodesToMark } },
-          { $set: { inventoryStatus: 'UNAVAILABLE', packedAt: new Date() } },
-          { session }
-        );
-      }
+      // UC-065 - Bước 3: đánh dấu các chiếc đã rời kho (UNAVAILABLE); số dòng đổi phải đúng số tem đã quét
+      const marked = await ProductUnit.updateMany(
+        { barcode: { $in: allBarcodes }, inventoryStatus: 'AVAILABLE' },
+        { $set: { inventoryStatus: 'UNAVAILABLE' } },
+        { session }
+      );
+      if (marked.modifiedCount !== allBarcodes.length)
+        throw createBulkStockRequestError('Một số tem vừa thay đổi trạng thái, vui lòng thử lại', 'UNIT_UNAVAILABLE', 409);
 
       document.status = 'COMPLETED';
       await document.save({ session });
@@ -1127,8 +1222,10 @@ router.post('/documents', authorizeRole('OWNER', 'WAREHOUSE_MANAGER'), async (re
         resolvedSkus.add(resolvedKey);
         const quantity = Number(item.quantity);
         const before = sku.onHandQty || 0;
-        if (direction === 'OUT' && before < quantity) {
-          throw createBulkStockRequestError(`Tồn kho của ${sku.skuCode} không đủ (hiện có ${before}, yêu cầu ${quantity})`, 'INSUFFICIENT_STOCK', 409);
+        // UC-065 - Chỉ được yêu cầu xuất phần tồn chưa giữ cho đơn hàng (tồn − đã giữ)
+        const available = before - (sku.reservedQty || 0);
+        if (direction === 'OUT' && available < quantity) {
+          throw createBulkStockRequestError(`Tồn khả dụng của ${sku.skuCode} không đủ (khả dụng ${Math.max(0, available)}, yêu cầu ${quantity})`, 'INSUFFICIENT_STOCK', 409);
         }
         if (direction === 'IN') {
           const ticketBarcodes = [...new Set(ticketUnitBarcodesBySku.get(resolvedKey) || [])];
@@ -1295,6 +1392,8 @@ router.post('/documents', authorizeRole('OWNER', 'WAREHOUSE_MANAGER'), async (re
         recipient: req.body?.recipient || '',
         ...(direction === 'IN' ? { sourceTicketId: sourceTicket._id } : {}),
         ...(direction === 'IN' ? { locationId: location._id } : {}),
+        // UC-065 - Lệnh xuất có QR riêng để nhân viên kho quét mở lệnh
+        ...(direction === 'OUT' ? { qrToken: newOutboundQrToken() } : {}),
         // Phiếu và các thao tác ghi tồn kho dùng chung một transaction và một định danh thử lại cố định.
         confirmationKey, confirmationHash,
         totalQuantity: lines.reduce((total, line) => total + line.quantity, 0),
