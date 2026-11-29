@@ -214,10 +214,6 @@ export default function InboundProgressPage() {
           <h1 style={{ margin: '0 0 0.5rem 0', fontSize: '1.75rem', fontWeight: 800 }}>
             Tiến độ nhập kho
           </h1>
-          <p style={{ margin: 0, color: '#6B7280', fontSize: '0.92rem' }}>
-            Theo dõi tiến trình kiểm nhận từ xưởng may và nhà cung cấp, tiến độ cất hàng (Putaway) vào từng ô kệ,
-            in tem mã vạch thành phẩm và phân bổ vị trí lưu trữ.
-          </p>
         </div>
         <div className="finished-goods-main-actions">
           <button

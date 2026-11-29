@@ -220,11 +220,8 @@ export default function FinishedGoodsProductPage({ isStaffMode = false }) {
         <div className="finished-goods-intro">
           <p className="product-eyebrow">CHI TIẾT SẢN PHẨM</p>
           <h1>{product?.productName || "Chi tiết sản phẩm"}</h1>
-          <p>
-            {product
-              ? `${product.productCode} · ${product.category}`
-              : "Thông tin sản phẩm, hàng trên kệ và phiếu nhập kho đã xác nhận."}
-          </p>
+          {/* Dưới tên sản phẩm chỉ hiện mã và danh mục sản phẩm, không có câu mô tả */}
+          {product && <p>{`${product.productCode} · ${product.category}`}</p>}
         </div>
         <div className="finished-goods-main-actions">
           <Link to={backPath} className="btn-ara-secondary">

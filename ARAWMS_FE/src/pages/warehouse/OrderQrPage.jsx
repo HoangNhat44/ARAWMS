@@ -334,8 +334,7 @@ export default function OrderQrPage() {
   return (
     <main className="order-qr-page" style={PAGE_CONTAINER_STYLE}>
       <p className="order-qr-crumb"><Link to="/">Trang chủ</Link><span>/</span>Đơn hàng và tem</p>
-      <header className="order-qr-heading"><div><p className="order-qr-eyebrow">QUẢN LÝ ĐƠN HÀNG</p><h1>{canConfirm ? 'Chốt đơn và tạo tem đơn hàng' : 'Xem đơn, tạo và in tem đơn hàng'}</h1><p>Kiểm tra đơn hàng, chốt nội dung và in tem đơn hàng (kèm QR) để dán lên kiện.</p></div><div className="order-qr-actions"><span className="order-qr-warehouse">Kho Tổng TP.HCM</span></div></header>
-      <p className="order-qr-description">Chọn đơn để xem chi tiết và tạo tem. Có thể chọn nhiều đơn đủ điều kiện để tạo tem hàng loạt rồi in một lần.</p>
+      <header className="order-qr-heading"><div><p className="order-qr-eyebrow">QUẢN LÝ ĐƠN HÀNG</p><h1>{canConfirm ? 'Chốt đơn và tạo tem đơn hàng' : 'Xem đơn, tạo và in tem đơn hàng'}</h1></div><div className="order-qr-actions"><span className="order-qr-warehouse">Kho Tổng TP.HCM</span></div></header>
       {error && <div role="alert" style={{ ...panel, color: 'var(--ara-error)', overflowWrap: 'anywhere' }}>
         {error}{error === unplacedStockMessage && <p style={{ margin: '.75rem 0 0' }}>
           <Link to="/warehouse/putaway">Mở danh sách hàng chờ xếp →</Link>

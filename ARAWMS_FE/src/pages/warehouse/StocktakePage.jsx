@@ -171,8 +171,7 @@ export default function StocktakePage() {
   // Danh sách phiên kiểm kê để hiển thị
   const sessions = useMemo(() => data.sessions, [data.sessions]);
   return <main className="stocktake-page" style={PAGE_CONTAINER_STYLE}>
-    <header className="stocktake-hero"><div><nav><Link to="/">Trang chủ</Link> / Kiểm kê kho</nav><h1>Kiểm kê kho</h1>
-      <p>Lập lịch, giao việc và xem xét kết quả kiểm kê.</p></div><div className="stocktake-actions"><span>Kho nguyên phụ liệu và thành phẩm</span>
+    <header className="stocktake-hero"><div><nav><Link to="/">Trang chủ</Link> / Kiểm kê kho</nav><h1>Kiểm kê kho</h1></div><div className="stocktake-actions"><span>Kho nguyên phụ liệu và thành phẩm</span>
         <button onClick={() => load().catch((e) => setError(e.message))}>Làm mới</button>{canManageStocktake && <button className="primary" disabled={busy} onClick={openCreate}>Tạo lệnh kiểm kê</button>}</div></header>
     {error && !open && <p className="stocktake-error" role="alert">{error}</p>}{notice && <p className="stocktake-notice">{notice}</p>}
     <nav className="stocktake-tabs"><button className={tab === 'sessions' ? 'active' : ''} onClick={() => setTab('sessions')}>Phiên kiểm kê</button>

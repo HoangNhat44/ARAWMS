@@ -195,10 +195,6 @@ export default function TechnicalInboundPage() {
           <h1 style={{ margin: '0 0 0.5rem 0', fontSize: '1.75rem', fontWeight: 800 }}>
             Lệnh nhập thành phẩm từ kỹ thuật
           </h1>
-          <p style={{ margin: 0, color: '#6B7280', fontSize: '0.92rem' }}>
-            Tiếp nhận và kiểm nhận các lô thành phẩm may mới từ xưởng gia công (PKCS) hoặc hàng hoàn/trả đạt chuẩn KCS
-            (PNHH) để phân bổ vào các ô kệ kho thành phẩm.
-          </p>
         </div>
 
         <div className="finished-goods-main-actions">

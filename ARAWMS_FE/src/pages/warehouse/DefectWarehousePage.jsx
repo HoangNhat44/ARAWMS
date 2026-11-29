@@ -115,7 +115,6 @@ export default function DefectWarehousePage() {
       <div className="finished-goods-intro">
         <p className="product-eyebrow">KHO THÀNH PHẨM</p>
         <h1>Kho hàng lỗi</h1>
-        <p>Hàng hoàn bị kỹ thuật đánh giá lỗi. Hàng lỗi không tính vào tồn bán; kho chỉ xem và xuất hàng lỗi khi cần.</p>
       </div>
     </div>
 

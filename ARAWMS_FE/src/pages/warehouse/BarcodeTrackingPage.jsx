@@ -59,7 +59,6 @@ export default function BarcodeTrackingPage({ isStaffMode = false }) {
       <div className="finished-goods-intro">
         <p className="product-eyebrow">KHO THÀNH PHẨM</p>
         <h1>Tra cứu barcode</h1>
-        <p>Quét hoặc nhập barcode sản phẩm để xem chiếc đó vào kho, lên kệ, ra kho và vào lại kho khi nào.</p>
       </div>
     </div>
 

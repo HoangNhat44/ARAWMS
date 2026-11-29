@@ -143,7 +143,7 @@ export default function WarehouseStaffDashboardPage() {
     <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
       <div>
         <h1 style={{ margin: 0 }}>Chào {user?.fullName || 'bạn'}</h1>
-        <p style={{ margin: '.25rem 0 0', ...muted }}>{today.charAt(0).toUpperCase() + today.slice(1)} · Việc cần làm của kho và kết quả hôm nay của bạn</p>
+        <p style={{ margin: '.25rem 0 0', ...muted }}>{today.charAt(0).toUpperCase() + today.slice(1)}</p>
       </div>
       <div style={{ display: 'flex', gap: '.5rem' }}>
         <Link className="btn-ara-secondary" to="/warehouse/staff/barcode-tracking"><ScanBarcode size={16} /> Quét barcode</Link>

@@ -382,11 +382,6 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
             {isStaff ? "VẬN HÀNH KHO THÀNH PHẨM" : "QUẢN LÝ KHO THÀNH PHẨM"}
           </p>
           <h1>Kho thành phẩm</h1>
-          <p>
-            {isStaff
-              ? "Theo dõi tồn kho theo SKU, lượng khả dụng trên kệ và tra cứu vị trí cất hàng."
-              : "Theo dõi tồn theo SKU, lượng tạm giữ, xuất kho thành phẩm và cấu hình sản phẩm."}
-          </p>
         </div>
         <div className="finished-goods-main-actions">
           <button

@@ -237,7 +237,6 @@ export default function ShippingPage() {
     <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
       <div>
         <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '.55rem' }}><Truck /> Vận chuyển &amp; bàn giao</h1>
-        <p style={{ marginBottom: 0, color: '#66717c' }}>Quét QR đơn hàng đã đóng để bàn giao cho đơn vị vận chuyển.</p>
       </div>
       <button onClick={reload} disabled={busy} style={{ padding: '.65rem .9rem' }}><RefreshCw size={16} /> Làm mới</button>
     </header>

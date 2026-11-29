@@ -994,11 +994,6 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
       <header className="mo-hero">
         <div>
           <h1>{isStaff ? 'Lệnh xuất nguyên phụ liệu & thành phẩm' : 'Xuất nguyên phụ liệu'}</h1>
-          <p>
-            {isStaff
-              ? 'Lấy hàng theo nguồn chỉ định FIFO, quét barcode cây vải/lô phụ liệu và xuất kho bàn giao cho xưởng may.'
-              : 'Duyệt cấp yêu cầu xuất từ Kỹ thuật viên may, phân bổ nguồn tồn theo FIFO và giao việc cho nhân viên kho.'}
-          </p>
         </div>
         <div className="mo-actions">
           <button onClick={refreshAll} disabled={loading} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>

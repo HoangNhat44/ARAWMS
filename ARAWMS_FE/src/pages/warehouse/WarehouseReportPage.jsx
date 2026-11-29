@@ -141,7 +141,6 @@ export default function WarehouseReportPage() {
       <div className="finished-goods-intro">
         <p className="product-eyebrow">QUẢN LÝ KHO · BÁO CÁO CHO OWNER</p>
         <h1>Báo cáo thống kê</h1>
-        <p>Hệ thống tự tổng hợp số liệu kho thành phẩm, kho nguyên phụ liệu, vị trí kho, kiểm kê và nhập – xuất trong kỳ. Quản lý kho ghi nhận xét rồi gửi Owner.</p>
       </div>
       {actions}
     </div>

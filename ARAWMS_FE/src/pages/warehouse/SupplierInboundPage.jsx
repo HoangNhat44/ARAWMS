@@ -208,9 +208,6 @@ export default function SupplierInboundPage() {
               <Package size={15} /> KHO NGUYÊN PHỤ LIỆU / TIẾP NHẬN TỪ NCC
             </div>
             <h1 className="wms-page-title">Nhập kho Nguyên Phụ Liệu</h1>
-            <p className="wms-page-subtitle">
-              Quản lý yêu cầu nhập hàng từ kỹ thuật viên may và tiếp nhận nguyên phụ liệu từ nhà cung cấp
-            </p>
           </div>
           <div className="wms-header-actions">
             <button
