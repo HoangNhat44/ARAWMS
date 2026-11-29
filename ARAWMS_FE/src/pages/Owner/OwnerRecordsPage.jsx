@@ -50,5 +50,5 @@ function ManagerDetail({ data, setBusy, onDone }) {
       : <><p>Kỳ báo cáo: {datetime(data.periodStart)} – {datetime(data.periodEnd)}</p><p>{data.summary}</p><pre className="owner-json">{typeof data.content === 'string' ? data.content : JSON.stringify(data.content ?? {}, null, 2)}</pre></>}
     {data.fileUrl && <a href={data.fileUrl} target="_blank" rel="noopener noreferrer">Mở tệp đính kèm</a>}
     {data.status === 'SUBMITTED' ? <form className="owner-form" onSubmit={review}><Notice error={error} /><WmsField>Ghi chú khi xem<WmsTextArea maxLength={2000} value={comment} disabled={saving} onChange={(e) => setComment(e.target.value)} /></WmsField><WmsButton className="btn-ara-primary" disabled={saving}>{saving ? 'Đang lưu…' : 'Xác nhận đã xem báo cáo'}</WmsButton></form>
-      : <p>Đã xem bởi {data.reviewedBy?.fullName || 'Chủ cửa hàng'} · {datetime(data.reviewedAt)}<br />{data.ownerComment}</p>}</div>;
+      : <p style={{ overflowWrap: 'anywhere', wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>Đã xem bởi {data.reviewedBy?.fullName || 'Chủ cửa hàng'} · {datetime(data.reviewedAt)}<br />{data.ownerComment}</p>}</div>;
 }

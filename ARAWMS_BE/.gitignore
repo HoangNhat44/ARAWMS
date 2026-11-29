@@ -1,5 +1,6 @@
 # Local QA scripts and experiments; keep them out of repository commits.
 /test/
+/uploads/
 
 # Personal test files - not for repository
 tests/materialLegacyRequestLines.test.mjs
