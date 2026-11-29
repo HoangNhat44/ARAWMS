@@ -113,6 +113,8 @@ export const publicOrderDetail = (order) => {
   packingStatus: order.warehouseFulfillment?.packagingVideoUrl || order.packing?.videoPublicId
     ? 'VIDEO_SAVED' : order.packing?.isComplete ? 'LEGACY_COMPLETE' : 'NOT_STARTED',
   packagingVideoUrl: order.warehouseFulfillment?.packagingVideoUrl || null,
+  // UC-100 - Link video kiểm hàng hoàn (khui kiện) của lần kiểm gần nhất, hiển thị cạnh video đóng hàng
+  returnUnboxingVideoUrl: order.warehouseFulfillment?.returnUnboxingVideoUrl || null,
   };
 };
 
