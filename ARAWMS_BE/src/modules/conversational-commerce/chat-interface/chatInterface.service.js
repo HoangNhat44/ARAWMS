@@ -12,14 +12,13 @@
  * ============================================================================
  */
 
-import fs from 'fs';
 import axios from 'axios';
 import ChatConversation from '../../../models/ChatConversation.model.js';
 import ChatMessage from '../../../models/ChatMessage.model.js';
 import Customer from '../../../models/Customer.model.js';
 import SystemLog from '../../../models/SystemLog.model.js';
 import { ENV } from '../../../config/env.js';
-import { resolveAttachmentType } from '../../../common/middlewares/chatUpload.js';
+import { resolveAttachmentType, persistChatAttachment } from '../../../common/middlewares/chatUpload.js';
 import { emitNewMessage, emitConversationUpdated, emitConversationRead } from '../../../config/socket.js';
 
 /** Chuẩn hóa lỗi trả về từ Facebook Graph Send API sang deliveryStatus/deliveryError. */
@@ -377,16 +376,17 @@ export const sendCustomerAttachments = async (conversationId, files = [], messag
     }
   }
 
-  // 3. Lưu metadata từng tệp và đẩy lên Messenger
+  // 3. Lưu tệp lên Cloudinary (ưu tiên khi deploy web, không ghi rác vào project) và đẩy lên Messenger
   for (const file of files) {
     const type = resolveAttachmentType(file.mimetype);
+    const stored = await persistChatAttachment(file);
     attachments.push({
       type,
-      url: `/uploads/chat/${file.filename}`,
+      url: stored.url,
       // Multer giải mã tên gốc theo latin1 -> chuyển về UTF-8 để giữ tiếng Việt
-      name: Buffer.from(file.originalname, 'latin1').toString('utf8'),
+      name: Buffer.from(file.originalname || stored.filename, 'latin1').toString('utf8'),
       mimeType: file.mimetype,
-      size: file.size,
+      size: file.size || stored.buffer.length,
     });
 
     if (!canPushToFacebook) continue;
@@ -394,8 +394,7 @@ export const sendCustomerAttachments = async (conversationId, files = [], messag
       const form = new FormData();
       form.append('recipient', JSON.stringify({ id: customer.facebookPsid }));
       form.append('message', JSON.stringify({ attachment: { type, payload: { is_reusable: true } } }));
-      const buffer = await fs.promises.readFile(file.path);
-      form.append('filedata', new Blob([buffer], { type: file.mimetype }), file.filename);
+      form.append('filedata', new Blob([stored.buffer], { type: file.mimetype }), stored.filename);
 
       const fbRes = await axios.post('https://graph.facebook.com/v19.0/me/messages', form, {
         params: { access_token: pageToken },
