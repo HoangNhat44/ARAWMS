@@ -64,10 +64,11 @@ const putawayAccessible = (location, user) => warehouseRoles.includes(user.roleC
 /** Trả về nhà cung cấp thật và các vị trí nhận hàng / cách ly dùng được cho form. */
 export async function getReceiptOptions(user) {
   // Tên kệ và vị trí ô đã công bố chỉ được đọc từ warehouse_locations.
+  // UC-051 - Trả kèm trạng thái và cờ khóa kiểm kê để form nhập lại vải thừa lọc được vị trí nhận hợp lệ
   const [suppliers, locations] = await Promise.all([
     Supplier.find({ isActive: true, isDeleted: { $ne: true } }).select('supplierCode supplierName').sort({ supplierName: 1 }).lean(),
     WarehouseLocation.find({ warehouseType: { $in: ['RAW_MATERIAL', 'DEFECT_QUARANTINE'] }, status: 'ACTIVE',
-      isFrozenForStocktake: false, isDeleted: { $ne: true } }).select('locationCode barcode warehouseType zoneCode rackCode rackName shelfCode floorNo binNo layoutBin displayName maxCapacity currentOccupancy plannedReservedQty capacityUnit').sort({ zoneCode: 1, rackCode: 1, floorNo: 1, binNo: 1, shelfCode: 1 }).lean(),
+      isFrozenForStocktake: false, isDeleted: { $ne: true } }).select('locationCode barcode warehouseType status isFrozenForStocktake zoneCode rackCode rackName shelfCode floorNo binNo layoutBin displayName maxCapacity currentOccupancy plannedReservedQty capacityUnit').sort({ zoneCode: 1, rackCode: 1, floorNo: 1, binNo: 1, shelfCode: 1 }).lean(),
   ]);
   return { suppliers, locations: locations.filter((location) => accessible(location, user))
     .map((location) => ({ ...location, rackName: location.rackName || location.rackCode })) };
