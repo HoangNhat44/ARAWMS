@@ -588,10 +588,10 @@
   max-width: none;
   min-width: 0;
   margin: 0;
-  padding: 24px var(--owner-gutter) 32px;
+  padding: 16px var(--owner-gutter) 24px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 12px;
 }
 
 .owner-page-context {
@@ -711,7 +711,7 @@
 .owner-content-panel {
   background: white;
   border: 1px solid var(--wms-border);
-  padding: 24px;
+  padding: 18px 20px;
   border-radius: 8px;
   min-width: 0;
 }
@@ -1548,7 +1548,7 @@ html {
 }
 
 .owner-shell .owner-main {
-  gap: 24px;
+  gap: 12px;
 }
 
 .owner-shell .owner-eyebrow {
@@ -2444,19 +2444,35 @@ button.owner-notification-item {
   margin: 0;
 }
 
-/* Giữ cố định thanh filter bên dưới header Owner khi cuộn trang để người dùng luôn thấy bộ lọc đang áp dụng */
+/* Thanh filter cuộn tự nhiên theo trang, không dính cố định khi lăn chuột */
 .owner-shell .owner-filters {
-  position: sticky;
-  top: 72px;
-  z-index: 15;
-  background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(8px);
-  box-shadow: 0 4px 14px rgba(20, 18, 16, 0.08);
+  position: static;
+  backdrop-filter: none;
 }
 
-@media (max-width: 767px) {
-  .owner-shell .owner-filters {
-    position: static;
-    backdrop-filter: none;
-  }
+.owner-section-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-bottom: 12px;
+}
+
+.owner-section-head > h2 {
+  margin: 0 !important;
+}
+
+.owner-period-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6E5233;
+  background: #FAF5EE;
+  border: 1px solid #E5D5C0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }

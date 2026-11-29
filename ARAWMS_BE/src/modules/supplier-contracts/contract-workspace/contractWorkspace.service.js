@@ -1083,59 +1083,121 @@ export const amendContractVersion = async (contractId, payload, currentUserId) =
       newPlanCode = `${basePlanCode}-V${nextPlanVersion}-${Date.now().toString().slice(-4)}`;
     }
 
-    const normBatches = batchesForNewVersion.map((b, idx) => ({
-      batchNumber: Number(b.batchNumber || idx + 1),
-      batchTitle: b.batchTitle || `Đợt ${idx + 1}/${batchesForNewVersion.length}: Tiếp nhận nguyên liệu`,
-      batchPercentage: Number(b.batchPercentage || (100 / batchesForNewVersion.length).toFixed(1)),
-      scheduledDeliveryDate: b.scheduledDeliveryDate ? new Date(b.scheduledDeliveryDate) : new Date(newVersion.effectiveFrom),
-      status: 'SCHEDULED',
-      notes: b.notes || '',
-      expectedItems: (b.expectedItems || []).map((it, itIdx) => {
-        const itemLineIdx = it.itemIndex !== undefined && it.itemIndex !== null
-          ? Number(it.itemIndex)
-          : itIdx;
-        const cMat =
-          normalizedMaterials[itemLineIdx] ||
-          normalizedMaterials[itIdx] ||
-          normalizedMaterials.find(
-            (cm) => String(cm.rawMaterialId?._id || cm.rawMaterialId) === String(it.rawMaterialId)
-          ) ||
-          normalizedMaterials.find(
-            (cm) => cm.materialCodeSnapshot && cm.materialCodeSnapshot === (it.materialCodeSnapshot || it.materialCode)
-          );
-        const rawRolls = (Array.isArray(it.rollDetails) && it.rollDetails.length > 0)
-          ? it.rollDetails
-          : (Array.isArray(it.selectedRolls) ? it.selectedRolls : []);
-        const rolls = rawRolls.map((r, rIdx) => ({
-          rollIndex: Number(r.rollIndex || rIdx + 1),
-          rollCode: r.rollCode || `C-${String(rIdx + 1).padStart(2, '0')}`,
-          rollQty: Math.max(1, Math.floor(Number(r.rollQty ?? 1) || 1)),
-          lengthMeters: Number(r.lengthMeters || 0),
-          weightKg: Number(r.weightKg || 0),
-          note: r.note || '',
-        }));
-        const sumBatchRolls = rolls.reduce((sum, r) => sum + (Number(r.rollQty ?? 1) || 1), 0);
-        const matId = cMat?.rawMaterialId || it.rawMaterialId;
-        const plannedQty = Number(it.plannedQty || 0);
-        const unitSnapshot = it.unitSnapshot || it.unit || cMat?.unitSnapshot || 'METER';
+    const isBatchLocked = (b) =>
+      Boolean(b && (['VERIFIED_MATCHED', 'RECEIVED'].includes(b.status) || b.deliveryComplianceStatus === 'MATCHED'));
 
+    const origBatchByNumber = new Map(
+      (existingOrigPlan?.batches || []).map((ob, obIdx) => [Number(ob.batchNumber || obIdx + 1), ob])
+    );
+
+    // Đảm bảo không bị xóa mất các đợt đã được Kỹ thuật may nghiệm thu khớp
+    for (const [origNo, origB] of origBatchByNumber.entries()) {
+      if (isBatchLocked(origB)) {
+        const stillPresent = batchesForNewVersion.some(
+          (nb, nbIdx) => Number(nb.batchNumber || nbIdx + 1) === origNo
+        );
+        if (!stillPresent) {
+          const err = new Error(
+            `Đợt ${origNo} đã được Kỹ thuật may nghiệm thu khớp, không thể xóa hoặc hủy khi cập nhật hợp đồng.`
+          );
+          err.statusCode = 400;
+          throw err;
+        }
+      }
+    }
+
+    const normBatches = batchesForNewVersion.map((b, idx) => {
+      const bNum = Number(b.batchNumber || idx + 1);
+      const origBatch = origBatchByNumber.get(bNum);
+
+      // Bảo toàn nguyên trạng 100% các đợt đã nghiệm thu khớp / đã nhập kho — không reset về SCHEDULED
+      if (isBatchLocked(origBatch)) {
+        const plainOrig = typeof origBatch.toObject === 'function' ? origBatch.toObject() : origBatch;
         return {
-          itemIndex: itemLineIdx,
-          rawMaterialId: matId,
-          plannedQty: plannedQty,
-          unitSnapshot: unitSnapshot,
-          rollCount: sumBatchRolls || Number(it.rollCount || 0),
-          rollDetails: rolls,
-          selectedRolls: rolls,
-          actualVerifiedPassedQty: 0,
-          actualDefectiveOrShortQty: 0,
+          batchNumber: bNum,
+          batchTitle: plainOrig.batchTitle || `Đợt ${bNum}/${batchesForNewVersion.length}: Tiếp nhận nguyên liệu`,
+          batchPercentage: Number(plainOrig.batchPercentage || (100 / batchesForNewVersion.length).toFixed(1)),
+          scheduledDeliveryDate: plainOrig.scheduledDeliveryDate
+            ? new Date(plainOrig.scheduledDeliveryDate)
+            : new Date(newVersion.effectiveFrom),
+          status: plainOrig.status || 'VERIFIED_MATCHED',
+          deliveryComplianceStatus: plainOrig.deliveryComplianceStatus || 'MATCHED',
+          verifiedByTechnicianId: plainOrig.verifiedByTechnicianId || null,
+          verifiedAt: plainOrig.verifiedAt || null,
+          supplierDeliveryCode: plainOrig.supplierDeliveryCode || '',
+          deviationSummary: plainOrig.deviationSummary || '',
+          notes: plainOrig.notes || '',
+          expectedItems: (plainOrig.expectedItems || []).map((it, itIdx) => ({
+            itemIndex: it.itemIndex !== undefined && it.itemIndex !== null ? Number(it.itemIndex) : itIdx,
+            rawMaterialId: it.rawMaterialId?._id || it.rawMaterialId,
+            plannedQty: Number(it.plannedQty || 0),
+            unitSnapshot: it.unitSnapshot || 'METER',
+            rollCount: Number(it.rollCount || 0),
+            rollDetails: Array.isArray(it.rollDetails) ? it.rollDetails : [],
+            selectedRolls: Array.isArray(it.selectedRolls) ? it.selectedRolls : [],
+            actualVerifiedPassedQty: Number(it.actualVerifiedPassedQty || 0),
+            actualDefectiveOrShortQty: Number(it.actualDefectiveOrShortQty || 0),
+            defectReason: it.defectReason || '',
+          })),
         };
-      }),
-    }));
+      }
+
+      return {
+        batchNumber: bNum,
+        batchTitle: b.batchTitle || `Đợt ${idx + 1}/${batchesForNewVersion.length}: Tiếp nhận nguyên liệu`,
+        batchPercentage: Number(b.batchPercentage || (100 / batchesForNewVersion.length).toFixed(1)),
+        scheduledDeliveryDate: b.scheduledDeliveryDate ? new Date(b.scheduledDeliveryDate) : new Date(newVersion.effectiveFrom),
+        status: 'SCHEDULED',
+        notes: b.notes || '',
+        expectedItems: (b.expectedItems || []).map((it, itIdx) => {
+          const itemLineIdx = it.itemIndex !== undefined && it.itemIndex !== null
+            ? Number(it.itemIndex)
+            : itIdx;
+          const cMat =
+            normalizedMaterials[itemLineIdx] ||
+            normalizedMaterials[itIdx] ||
+            normalizedMaterials.find(
+              (cm) => String(cm.rawMaterialId?._id || cm.rawMaterialId) === String(it.rawMaterialId)
+            ) ||
+            normalizedMaterials.find(
+              (cm) => cm.materialCodeSnapshot && cm.materialCodeSnapshot === (it.materialCodeSnapshot || it.materialCode)
+            );
+          const rawRolls = (Array.isArray(it.rollDetails) && it.rollDetails.length > 0)
+            ? it.rollDetails
+            : (Array.isArray(it.selectedRolls) ? it.selectedRolls : []);
+          const rolls = rawRolls.map((r, rIdx) => ({
+            rollIndex: Number(r.rollIndex || rIdx + 1),
+            rollCode: r.rollCode || `C-${String(rIdx + 1).padStart(2, '0')}`,
+            rollQty: Math.max(1, Math.floor(Number(r.rollQty ?? 1) || 1)),
+            lengthMeters: Number(r.lengthMeters || 0),
+            weightKg: Number(r.weightKg || 0),
+            note: r.note || '',
+          }));
+          const sumBatchRolls = rolls.reduce((sum, r) => sum + (Number(r.rollQty ?? 1) || 1), 0);
+          const matId = cMat?.rawMaterialId || it.rawMaterialId;
+          const plannedQty = Number(it.plannedQty || 0);
+          const unitSnapshot = it.unitSnapshot || it.unit || cMat?.unitSnapshot || 'METER';
+
+          return {
+            itemIndex: itemLineIdx,
+            rawMaterialId: matId,
+            plannedQty: plannedQty,
+            unitSnapshot: unitSnapshot,
+            rollCount: sumBatchRolls || Number(it.rollCount || 0),
+            rollDetails: rolls,
+            selectedRolls: rolls,
+            actualVerifiedPassedQty: 0,
+            actualDefectiveOrShortQty: 0,
+          };
+        }),
+      };
+    });
 
     // Xây dựng expectedItems cho root plan theo từng dòng của normalizedMaterials
     const planExpectedItems = normalizedMaterials.map((cMat, cIdx) => {
       let totalPlannedQty = 0;
+      let totalVerifiedPassed = 0;
+      let totalVerifiedDefective = 0;
       let allRolls = [];
       normBatches.forEach((batch) => {
         const it =
@@ -1143,6 +1205,8 @@ export const amendContractVersion = async (contractId, payload, currentUserId) =
           batch.expectedItems?.[cIdx];
         if (it) {
           totalPlannedQty += Number(it.plannedQty || 0);
+          totalVerifiedPassed += Number(it.actualVerifiedPassedQty || 0);
+          totalVerifiedDefective += Number(it.actualDefectiveOrShortQty || 0);
           const rolls = it.rollDetails || it.selectedRolls || [];
           if (Array.isArray(rolls) && rolls.length > 0) {
             allRolls.push(...rolls);
@@ -1157,8 +1221,8 @@ export const amendContractVersion = async (contractId, payload, currentUserId) =
         rollCount: allRolls.length || cMat.rollCount || 0,
         rollDetails: allRolls.length > 0 ? allRolls : (cMat.rollDetails || []),
         selectedRolls: allRolls.length > 0 ? allRolls : (cMat.rollDetails || []),
-        actualVerifiedPassedQty: 0,
-        actualDefectiveOrShortQty: 0,
+        actualVerifiedPassedQty: totalVerifiedPassed,
+        actualDefectiveOrShortQty: totalVerifiedDefective,
       };
     });
 

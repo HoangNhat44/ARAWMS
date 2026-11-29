@@ -33,5 +33,9 @@ export const shippingSender = () => ({
 export const carrierCodAmount = (order) => {
   if (order?.paymentMethod === 'BANK_TRANSFER') return 0;
   const financial = order?.financialSummary || {};
+  // Đơn đổi hàng: thu hộ COD = tiền chênh lệch hàng + phụ phí (nếu có) + 30.000đ ship
+  if (order?.orderType === 'EXCHANGE_ORDER') {
+    return Math.max(0, Number(financial.expectedCodAmount ?? financial.totalOrderAmount ?? 0));
+  }
   return Math.max(0, Number(financial.itemsSubtotal || 0) - Number(financial.discountAmount || 0));
 };

@@ -110,7 +110,12 @@ export const createExchangeOrder = async (rmaId, exchangeData, user, req) => {
     });
   }
 
-  const shippingFee = Number(exchangeData.shippingFee) || 0;
+  const DEFAULT_EXCHANGE_SHIPPING_FEE = 30000;
+  const parsedShippingFee = Number(exchangeData.shippingFee);
+  const shippingFee =
+    Number.isFinite(parsedShippingFee) && parsedShippingFee > 0
+      ? Math.round(parsedShippingFee)
+      : DEFAULT_EXCHANGE_SHIPPING_FEE;
   const surchargeAmount = Math.max(
     0,
     Math.round(
@@ -121,10 +126,12 @@ export const createExchangeOrder = async (rmaId, exchangeData, user, req) => {
       ) || 0
     )
   );
-  const totalOrderAmount = itemsSubtotal + shippingFee;
 
   const returnedValue = rma.financialAccounting?.returnedMerchandiseValue || 0;
-  const varianceAmount = totalOrderAmount - returnedValue + surchargeAmount;
+  // Tiền thu COD đơn đổi hàng = Tiền chênh lệch hàng (mới - cũ) + Phụ phí đổi (nếu có) + 30.000đ ship
+  const varianceAmount = itemsSubtotal - returnedValue + surchargeAmount + shippingFee;
+  const expectedCodAmount = Math.max(0, varianceAmount);
+  const totalOrderAmount = expectedCodAmount;
 
   const originalOrder = await SalesOrder.findById(rma.originalOrderId);
   const originalWaybill = originalOrder?.warehouseFulfillment?.waybillCode || 'Không có';
@@ -176,9 +183,9 @@ export const createExchangeOrder = async (rmaId, exchangeData, user, req) => {
     financialSummary: {
       itemsSubtotal,
       shippingFee,
-      discountAmount: 0,
+      discountAmount: returnedValue,
       totalOrderAmount,
-      expectedCodAmount: Math.max(0, varianceAmount),
+      expectedCodAmount,
     },
     warehouseFulfillment: {
       carrierName: 'GHN',

@@ -266,14 +266,16 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
     setSelectedExchangeSkus((prev) => prev.filter((s) => s._id !== skuId));
   };
 
-  // Tổng tiền hàng đổi mới
+  // Tổng tiền hàng đổi mới & phí vận chuyển mặc định đơn đổi (+30.000đ cộng vào COD)
+  const EXCHANGE_SHIPPING_FEE = 30000;
   const calculatedExchangeValue = selectedExchangeSkus.reduce(
     (sum, s) => sum + s.qty * s.retailPrice,
     0
   );
 
-  // Chênh lệch đơn đổi: Dương -> Khách bù (gồm cả phụ phí đổi hàng nếu có); Âm -> Hoàn lại khách
-  const priceDifference = calculatedExchangeValue - calculatedReturnedValue + exchangeSurchargeAmount;
+  // Tiền thu COD đơn đổi: Chênh lệch hàng (mới - cũ) + phụ phí đổi hàng (nếu có) + 30.000đ ship
+  const priceDifference =
+    calculatedExchangeValue - calculatedReturnedValue + exchangeSurchargeAmount + EXCHANGE_SHIPPING_FEE;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -354,7 +356,7 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
                 ...currentOrder.shippingRecipient,
                 name: (customerReturnName || currentOrder.shippingRecipient?.name || '').toUpperCase().trim(),
               },
-              shippingFee: 0,
+              shippingFee: EXCHANGE_SHIPPING_FEE,
               surchargeAmount: exchangeSurchargeAmount,
             });
             if (exRes.success) {
@@ -743,6 +745,10 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
                         <div>
                           <div>Tổng tiền hàng mới: <strong>{formatVnd(calculatedExchangeValue)}</strong></div>
                           <div>Giá trị hàng cũ trả lại: <strong>{formatVnd(calculatedReturnedValue)}</strong></div>
+                          <div>
+                            Phí vận chuyển (tự động cộng COD):{' '}
+                            <strong className="text-primary">+{formatVnd(EXCHANGE_SHIPPING_FEE)}</strong>
+                          </div>
                           {exchangeSurchargeAmount > 0 && (
                             <div>
                               Phụ phí đổi hàng:{' '}
@@ -751,17 +757,17 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
                           )}
                         </div>
                         <div className="text-end">
-                          <div className="small text-muted">Chênh lệch tài chính:</div>
+                          <div className="small text-muted">Tổng thu hộ COD dự kiến:</div>
                           {priceDifference > 0 ? (
                             <span className="fw-bold text-danger fs-6">
-                              Khách bù thêm: {formatVnd(priceDifference)}
+                              Thu COD khách: {formatVnd(priceDifference)}
                             </span>
                           ) : priceDifference < 0 ? (
                             <span className="fw-bold text-success fs-6">
                               Hoàn lại khách: {formatVnd(Math.abs(priceDifference))}
                             </span>
                           ) : (
-                            <span className="fw-bold text-muted fs-6">Ngang giá</span>
+                            <span className="fw-bold text-muted fs-6">0 ₫</span>
                           )}
                         </div>
                       </div>

@@ -385,6 +385,7 @@ export const validateContractForm = (
   // 6b. Kế hoạch Lịch trình Tiếp nhận Nguyên vật liệu (Inbound Delivery Schedule)
   if (Array.isArray(contractForm.inboundBatches) && contractForm.inboundBatches.length > 0) {
     const inboundBatchErrors = {};
+    const todayKey = new Date().toLocaleDateString('en-CA');
     let prevDeliveryDate = null;
     const itemQtyByLineIdx = {};
     const itemQtySumMap = {};
@@ -396,14 +397,18 @@ export const validateContractForm = (
       if (!b.scheduledDeliveryDate) {
         bErr.scheduledDeliveryDate = `Vui lòng chọn Ngày giao hàng đợt ${batchNo}.`;
       } else {
+        const dKey = String(b.scheduledDeliveryDate).slice(0, 10);
         const currTime = new Date(b.scheduledDeliveryDate).getTime();
-        if (contractForm.effectiveFrom && currTime < new Date(contractForm.effectiveFrom).getTime()) {
+        const isLockedBatch = Boolean(
+          b.isLocked || ['VERIFIED_MATCHED', 'RECEIVED'].includes(b.status) || b.deliveryComplianceStatus === 'MATCHED'
+        );
+        if (!isLockedBatch && dKey < todayKey) {
+          bErr.scheduledDeliveryDate = `Ngày giao đợt ${batchNo} không được là ngày trong quá khứ.`;
+        } else if (contractForm.effectiveFrom && currTime < new Date(contractForm.effectiveFrom).getTime()) {
           bErr.scheduledDeliveryDate = `Ngày giao đợt ${batchNo} không được trước ngày bắt đầu hợp đồng.`;
-        }
-        if (contractForm.effectiveTo && currTime > new Date(contractForm.effectiveTo).getTime()) {
+        } else if (contractForm.effectiveTo && currTime > new Date(contractForm.effectiveTo).getTime()) {
           bErr.scheduledDeliveryDate = `Ngày giao đợt ${batchNo} không được sau ngày hết hạn hợp đồng.`;
-        }
-        if (prevDeliveryDate && currTime < prevDeliveryDate) {
+        } else if (prevDeliveryDate && currTime < prevDeliveryDate) {
           bErr.scheduledDeliveryDate = `Ngày giao đợt ${batchNo} không được trước ngày giao đợt ${batchNo - 1}.`;
         }
         prevDeliveryDate = currTime;
@@ -519,6 +524,7 @@ export const validateInboundPlanForm = (planForm) => {
   // 3. Nếu là chia nhiều đợt nhập (batches mode)
   if (Array.isArray(planForm.batches) && planForm.batches.length > 0) {
     const batchErrors = {};
+    const todayKey = new Date().toLocaleDateString('en-CA');
     let prevDeliveryDate = null;
 
     planForm.batches.forEach((b, bIdx) => {
@@ -528,8 +534,14 @@ export const validateInboundPlanForm = (planForm) => {
       if (!b.scheduledDeliveryDate) {
         bErr.scheduledDeliveryDate = `Vui lòng chọn Ngày giao hàng đợt ${batchNo}.`;
       } else {
+        const dKey = String(b.scheduledDeliveryDate).slice(0, 10);
         const currTime = new Date(b.scheduledDeliveryDate).getTime();
-        if (prevDeliveryDate && currTime < prevDeliveryDate) {
+        const isLockedBatch = Boolean(
+          b.isLocked || ['VERIFIED_MATCHED', 'RECEIVED'].includes(b.status) || b.deliveryComplianceStatus === 'MATCHED'
+        );
+        if (!isLockedBatch && dKey < todayKey) {
+          bErr.scheduledDeliveryDate = `Ngày giao đợt ${batchNo} không được là ngày trong quá khứ.`;
+        } else if (prevDeliveryDate && currTime < prevDeliveryDate) {
           bErr.scheduledDeliveryDate = `Ngày giao đợt ${batchNo} không được trước đợt ${batchNo - 1}.`;
         }
         prevDeliveryDate = currTime;

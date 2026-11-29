@@ -27,6 +27,7 @@ import {
   normalizeMaterialUnit,
   isValidMaterialUnitForType,
 } from '../../../common/constants/materialUnits.js';
+import { getMaterialCostBreakdowns } from '../../../common/services/materialCostBreakdown.service.js';
 
 /**
  * Danh sách danh mục mặc định chuẩn hóa theo ngành may mặc
@@ -321,13 +322,23 @@ export const listRawMaterials = async (query = {}) => {
     RawMaterial.countDocuments(filter),
   ]);
 
-  const formattedItems = items.map((item) => ({
-    ...item,
-    availableQty: Math.max(0, (item.onHandQty || 0) - (item.reservedQty || 0) - (item.pendingPutawayQty || 0)),
-    isLowStock:
-      Math.max(0, (item.onHandQty || 0) - (item.reservedQty || 0) - (item.pendingPutawayQty || 0)) <=
-      (item.safetyStockThreshold || 0),
-  }));
+  const breakdownMap = await getMaterialCostBreakdowns(items.map((item) => item._id));
+
+  const formattedItems = items.map((item) => {
+    const bd = breakdownMap.get(String(item._id));
+    const availableQty = Math.max(0, (item.onHandQty || 0) - (item.reservedQty || 0) - (item.pendingPutawayQty || 0));
+    return {
+      ...item,
+      availableQty,
+      isLowStock: availableQty <= (item.safetyStockThreshold || 0),
+      costBreakdown: bd?.costBreakdown || [],
+      activeSuppliers: bd?.activeSuppliers || [],
+      minUnitCost: bd?.minUnitCost ?? item.unitCost ?? 0,
+      maxUnitCost: bd?.maxUnitCost ?? item.unitCost ?? 0,
+      weightedAvgUnitCost: bd?.weightedAvgUnitCost ?? item.unitCost ?? 0,
+      totalTrackedValue: bd?.totalTrackedValue ?? 0,
+    };
+  });
 
   const [totalCount, fabricCount, auxiliaryCount, activeCount, lowStockCount] = await Promise.all([
     RawMaterial.countDocuments({}),
@@ -385,13 +396,21 @@ export const getRawMaterialById = async (id) => {
     throw error;
   }
 
-  const [lotCount, rollCount] = await Promise.all([
+  const [lotCount, rollCount, breakdownMap] = await Promise.all([
     MaterialStockLot.countDocuments({ rawMaterialId: id }),
     FabricRoll.countDocuments({ rawMaterialId: id }),
+    getMaterialCostBreakdowns([id]),
   ]);
+  const bd = breakdownMap.get(String(id));
 
   return {
     ...material,
+    costBreakdown: bd?.costBreakdown || [],
+    activeSuppliers: bd?.activeSuppliers || [],
+    minUnitCost: bd?.minUnitCost ?? material.unitCost ?? 0,
+    maxUnitCost: bd?.maxUnitCost ?? material.unitCost ?? 0,
+    weightedAvgUnitCost: bd?.weightedAvgUnitCost ?? material.unitCost ?? 0,
+    totalTrackedValue: bd?.totalTrackedValue ?? 0,
     availableQty: Math.max(0, (material.onHandQty || 0) - (material.reservedQty || 0) - (material.pendingPutawayQty || 0)),
     isLowStock:
       Math.max(0, (material.onHandQty || 0) - (material.reservedQty || 0) - (material.pendingPutawayQty || 0)) <=

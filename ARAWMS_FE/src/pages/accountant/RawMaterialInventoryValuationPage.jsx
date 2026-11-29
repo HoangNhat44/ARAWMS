@@ -779,8 +779,18 @@ export default function RawMaterialInventoryValuationPage() {
                       </td>
 
                       {/* Nhà cung cấp */}
-                      <td data-label="Nhà cung cấp" className="ara-rmv-supplier-cell" title={item.supplier?.supplierName || '—'}>
-                        {item.supplier?.supplierName || '—'}
+                      <td
+                        data-label="Nhà cung cấp"
+                        className="ara-rmv-supplier-cell"
+                        title={
+                          item.activeSuppliers?.length > 0
+                            ? item.activeSuppliers.map((s) => s.supplierName).join(', ')
+                            : (item.supplier?.supplierName || '—')
+                        }
+                      >
+                        {item.activeSuppliers?.length > 1
+                          ? `${item.activeSuppliers[0].supplierName} (+${item.activeSuppliers.length - 1} NCC)`
+                          : (item.activeSuppliers?.[0]?.supplierName || item.supplier?.supplierName || '—')}
                       </td>
 
                       {/* Trạng thái */}
@@ -909,12 +919,16 @@ export default function RawMaterialInventoryValuationPage() {
                 </div>
 
                 <div className="ara-rmv-modal-box">
-                  <span className="ara-rmv-modal-box-label">Giá vốn đơn vị (unitCost)</span>
+                  <span className="ara-rmv-modal-box-label">Giá vốn đơn vị</span>
                   <span className="ara-rmv-modal-box-value" style={{ color: '#0f172a' }}>
-                    {formatVND(selectedMaterial.unitCost)} / {UNIT_LABELS[selectedMaterial.unit] || selectedMaterial.unit}
+                    {selectedMaterial.minUnitCost > 0 && selectedMaterial.maxUnitCost > selectedMaterial.minUnitCost
+                      ? `${formatVND(selectedMaterial.minUnitCost)} – ${formatVND(selectedMaterial.maxUnitCost)}`
+                      : `${formatVND(selectedMaterial.unitCost)} / ${UNIT_LABELS[selectedMaterial.unit] || selectedMaterial.unit}`}
                   </span>
                   <small style={{ color: '#64748b', fontSize: 11 }}>
-                    Đơn giá mua vào từ hợp đồng / NCC
+                    {selectedMaterial.minUnitCost > 0 && selectedMaterial.maxUnitCost > selectedMaterial.minUnitCost
+                      ? `Bình quân tồn: ${formatVND(selectedMaterial.weightedAvgUnitCost)} / ${UNIT_LABELS[selectedMaterial.unit] || selectedMaterial.unit}`
+                      : 'Đơn giá mua vào từ hợp đồng / NCC'}
                   </small>
                 </div>
 
@@ -966,9 +980,55 @@ export default function RawMaterialInventoryValuationPage() {
                 </div>
               </div>
 
+              {/* Chi tiết tồn theo Nhà cung cấp & Mức giá (FIFO) */}
+              {selectedMaterial.costBreakdown?.length > 0 && (
+                <div style={{ border: '1px solid #e2e8f0', borderRadius: 8, overflow: 'hidden' }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: '#1e293b', padding: '10px 14px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                    Chi Tiết Tồn Kho Theo Nhà Cung Cấp &amp; Mức Giá (FIFO)
+                  </div>
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+                      <thead>
+                        <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#64748b' }}>
+                          <th style={{ padding: '7px 10px', textAlign: 'left' }}>Nhà cung cấp</th>
+                          <th style={{ padding: '7px 10px', textAlign: 'center' }}>Số cuộn / lô</th>
+                          <th style={{ padding: '7px 10px', textAlign: 'right' }}>Tồn hiện tại</th>
+                          <th style={{ padding: '7px 10px', textAlign: 'right' }}>Đơn giá nhập</th>
+                          <th style={{ padding: '7px 10px', textAlign: 'right' }}>Giá trị tồn</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {selectedMaterial.costBreakdown.map((row, idx) => (
+                          <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                            <td style={{ padding: '7px 10px', fontWeight: 600 }}>{row.supplierName}</td>
+                            <td style={{ padding: '7px 10px', textAlign: 'center' }}>
+                              {row.count} {row.kind === 'ROLL' ? 'cuộn' : 'lô'}
+                            </td>
+                            <td style={{ padding: '7px 10px', textAlign: 'right', fontWeight: 600 }}>
+                              {formatNumber(row.qty)} {UNIT_LABELS[selectedMaterial.unit] || selectedMaterial.unit}
+                            </td>
+                            <td style={{ padding: '7px 10px', textAlign: 'right' }}>{formatVND(row.unitCost)}</td>
+                            <td style={{ padding: '7px 10px', textAlign: 'right', fontWeight: 700, color: '#6E5233' }}>
+                              {formatVND(row.totalValue)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
               {/* Thông số kỹ thuật & Nhà cung cấp */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12, color: '#475569', background: '#f1f5f9', padding: '10px 14px', borderRadius: 6 }}>
-                <div>Nhà cung cấp đối tác: <strong>{selectedMaterial.supplier?.supplierName || 'Chưa liên kết'}</strong></div>
+                <div>
+                  Nhà cung cấp đối tác:{' '}
+                  <strong>
+                    {selectedMaterial.activeSuppliers?.length > 0
+                      ? selectedMaterial.activeSuppliers.map((s) => s.supplierName).join(', ')
+                      : (selectedMaterial.supplier?.supplierName || 'Chưa liên kết')}
+                  </strong>
+                </div>
                 {selectedMaterial.color && <div>Màu sắc: <strong>{selectedMaterial.color}</strong></div>}
                 {selectedMaterial.gsm && <div>Định lượng vải: <strong>{selectedMaterial.gsm} gsm</strong></div>}
                 {selectedMaterial.widthCm && <div>Khổ vải: <strong>{selectedMaterial.widthCm} cm</strong></div>}

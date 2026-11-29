@@ -12,7 +12,7 @@ import BusinessActivity, { channelLabels } from './BusinessActivity';
 import { useOwnerResource } from '../../hooks/useOwnerResource';
 import { useOwnerQuery } from '../../hooks/useOwnerQuery';
 import { defaultOwnerDates, dateRangeError, todayOwner } from '../../utils/ownerValidation';
-import { ResourceState, Table, Metric, Status, money, quantity, datetime, labels, Notice } from './OwnerUI';
+import { ResourceState, Table, Metric, Status, money, quantity, datetime, labels, Notice, formatPeriodRange, PeriodBadge } from './OwnerUI';
 import { WmsButton, WmsInput, WmsSelect, WmsField, WmsLinkButton } from '../../components/ui/WmsControls';
 
 // Các mã nguồn bán/trạng thái chỉ được đổi thành nhãn tiếng Việt ở FE; số liệu lấy từ API.
@@ -187,6 +187,7 @@ export default function OperationsPage({ mode = 'dashboard' }) {
 /** Dựng các khối doanh thu, trạng thái vận hành và dữ liệu đối chiếu dựa trên bộ lọc đang dùng. */
 function DashboardReports({ query, resource }) {
   const { from, to, compareFrom, compareTo, comparison, salesChannel, paymentStatus } = query;
+  const periodLabel = formatPeriodRange(from, to, compareFrom, compareTo, comparison);
   const activity = useOwnerResource('operations-report/business-activity', {
     from, to, compareFrom, compareTo, comparison, salesChannel, paymentStatus,
   });
@@ -194,7 +195,10 @@ function DashboardReports({ query, resource }) {
   return <>
     <ResourceState resource={resource}>{data && <>
       <section className="owner-content-panel">
-        <h2>Kết quả kinh doanh trong kỳ</h2>
+        <div className="owner-section-head">
+          <h2>Kết quả kinh doanh</h2>
+          <PeriodBadge periodLabel={periodLabel} />
+        </div>
         <div className="owner-metrics">
           <Metric label="Tổng giá trị đơn hàng" value={money(data.sales.orderValue)} />
           <Metric label="Tiền hàng sau giảm giá và trả hàng" value={money(data.sales.revenue)} />
@@ -203,9 +207,9 @@ function DashboardReports({ query, resource }) {
         </div>
         {comparison === 'on' && <p>Thay đổi tổng giá trị đơn so với kỳ đối chiếu {data.orderValueChange === null ? '— chưa có cơ sở so sánh' : `· ${quantity(data.orderValueChange)}%`}</p>}
       </section>
-      <AnnualAnalytics from={from} to={to} salesChannel={salesChannel} paymentStatus={paymentStatus} />
+      <AnnualAnalytics from={from} to={to} salesChannel={salesChannel} paymentStatus={paymentStatus} periodLabel={periodLabel} />
       <section className="owner-content-panel">
-        <SalesSourceChart channels={data.sales.channels.filter(row => !salesChannel || row.channel === salesChannel)} labels={channelLabels} />
+        <SalesSourceChart channels={data.sales.channels.filter(row => !salesChannel || row.channel === salesChannel)} labels={channelLabels} periodLabel={periodLabel} />
         <details><summary>Xem bảng giá trị đơn hàng theo kênh</summary>
           <SalesByChannel sales={data.sales} selectedChannel={salesChannel} />
         </details>
@@ -214,9 +218,12 @@ function DashboardReports({ query, resource }) {
       {query.periodKind === 'year' && comparison === 'on' && query.compareMode === 'previous-year' &&
         <QuarterlyRevenue year={from.slice(0, 4)} compareYear={compareFrom.slice(0, 4)} salesChannel={salesChannel} paymentStatus={paymentStatus} />}
     </>}</ResourceState>
-    <BusinessActivity resource={activity} salesChannel={salesChannel} />
+    <BusinessActivity resource={activity} salesChannel={salesChannel} periodLabel={periodLabel} />
     {data && <section className="owner-content-panel">
-      <h2>Tồn kho và nhập hàng</h2>
+      <div className="owner-section-head">
+        <h2>Tồn kho và nhập hàng</h2>
+        <PeriodBadge periodLabel={periodLabel} />
+      </div>
       {/* Đếm mỗi kế hoạch một lần dù có nhiều loại nguyên liệu. */}
       <div className="owner-metrics">
         <Metric label="Kế hoạch nhập trong kỳ còn chờ hàng" value={new Set(data.purchases.filter(row => row.planned > row.totalReceived && row.status !== 'CANCELLED').map(row => row.planCode)).size} />

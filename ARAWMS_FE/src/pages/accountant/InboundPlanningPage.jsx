@@ -2603,7 +2603,11 @@ const InboundPlanningPage = () => {
                                   width: '135px',
                                   borderColor: bErr.scheduledDeliveryDate ? '#EF4444' : '#CBD5E1',
                                 }}
-                                min={currentContract?.effectiveFrom ? String(currentContract.effectiveFrom).slice(0, 10) : undefined}
+                                min={(() => {
+                                  const todayIso = new Date().toLocaleDateString('en-CA');
+                                  const effFrom = currentContract?.effectiveFrom ? String(currentContract.effectiveFrom).slice(0, 10) : '';
+                                  return effFrom && effFrom > todayIso ? effFrom : todayIso;
+                                })()}
                                 max={currentContract?.effectiveTo ? String(currentContract.effectiveTo).slice(0, 10) : undefined}
                                 value={batch.scheduledDeliveryDate ? String(batch.scheduledDeliveryDate).slice(0, 10) : ''}
                                 onChange={(e) => handleBatchFieldChange(bIdx, 'scheduledDeliveryDate', e.target.value)}

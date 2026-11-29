@@ -104,3 +104,23 @@ export function Table({ headings, children, empty = false, mobileCards = true, c
 }
 /** Hiển thị một chỉ số đã định dạng kèm ghi chú giải thích nếu có. */
 export const Metric = ({ label, value, note }) => <Card className="owner-metric"><Statistic title={label} value={value} />{note && <p className="owner-method">{note}</p>}</Card>;
+
+const formatIsoVi = (isoStr) => {
+  if (!isoStr || typeof isoStr !== 'string') return '';
+  const parts = isoStr.slice(0, 10).split('-');
+  return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : isoStr;
+};
+
+/** Tạo nhãn khoảng thời gian đang lọc (và kỳ đối chiếu nếu bật So sánh) cho tiêu đề các khối Dashboard. */
+export const formatPeriodRange = (from, to, compareFrom, compareTo, comparison) => {
+  const main = from && to ? `${formatIsoVi(from)} – ${formatIsoVi(to)}` : '';
+  if (!main) return '';
+  if (comparison === 'on' && compareFrom && compareTo) {
+    return `${main} · So với ${formatIsoVi(compareFrom)} – ${formatIsoVi(compareTo)}`;
+  }
+  return main;
+};
+
+export const PeriodBadge = ({ periodLabel }) => (
+  periodLabel ? <span className="owner-period-badge">{periodLabel}</span> : null
+);

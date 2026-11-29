@@ -18,6 +18,7 @@ import { publishRealtime } from '../../../common/services/realtime.js';
 import { notifyWorkflow, ROLE_PAGES } from '../../../common/services/workflowNotify.js';
 import { canAccessLocation, hasWholeWarehouseAccess } from '../../../common/services/warehouseAccess.js';
 import { assertWarehouseUnlockedForStocktake } from '../../../common/services/stocktakeLockGuard.js';
+import { syncRawMaterialUnitCost } from '../../../common/services/materialCostBreakdown.service.js';
 
 // Các hàm tiện ích: chuyển id, làm tròn, so sánh số, tạo lỗi, kiểm tra điều kiện nghiệp vụ
 const id = (value) => String(value || '');
@@ -409,6 +410,7 @@ export async function confirmOutbound(ticketId, input, user) {
             { $add: [{ $ifNull: ['$reservedQty', 0] }, { $ifNull: ['$pendingPutawayQty', 0] }] }] }, amount] } },
         { $inc: { onHandQty: -amount } }, { session });
         requireRule(updated.matchedCount === 1, 'Tồn nguyên phụ liệu đã thay đổi', 'MATERIAL_STOCK_CHANGED', 409);
+        await syncRawMaterialUnitCost(materialId, session);
       }
       ticket.status = 'COMPLETED';
       ticket.confirmationKey = key;

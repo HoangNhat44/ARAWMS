@@ -425,6 +425,7 @@ export const validateDraftContract = (req, res, next) => {
       errors.push('Số đợt tiếp nhận nguyên liệu không được vượt quá 12 đợt.');
     }
 
+    const todayKey = new Date().toLocaleDateString('en-CA');
     let prevDeliveryKey = '';
 
     batchesToValidate.forEach((b, bIdx) => {
@@ -433,6 +434,14 @@ export const validateDraftContract = (req, res, next) => {
         errors.push(`Đợt ${bNo}: Vui lòng chọn ngày giao hàng dự kiến hợp lệ.`);
       } else {
         const dKey = toDateKey(b.scheduledDeliveryDate);
+        const isLockedBatch = Boolean(
+          b.isLocked || ['VERIFIED_MATCHED', 'RECEIVED'].includes(b.status) || b.deliveryComplianceStatus === 'MATCHED'
+        );
+        if (!isLockedBatch && dKey < todayKey) {
+          errors.push(
+            `Đợt ${bNo}: Ngày giao hàng dự kiến (${dKey}) không được là ngày trong quá khứ.`
+          );
+        }
         if (effFromKey && dKey < effFromKey) {
           errors.push(
             `Đợt ${bNo}: Ngày giao hàng (${dKey}) không được trước ngày bắt đầu hiệu lực hợp đồng (${effFromKey}).`

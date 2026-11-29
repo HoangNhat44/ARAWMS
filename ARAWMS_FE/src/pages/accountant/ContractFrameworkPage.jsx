@@ -1512,9 +1512,19 @@ const ContractFrameworkPage = () => {
   };
 
   // Xóa một đợt giao hàng khỏi lịch nhập và tự động dồn lại số lượng vào các đợt còn lại
+  const isInboundBatchLocked = (batch) =>
+    Boolean(
+      batch &&
+        (batch.isLocked ||
+          ['VERIFIED_MATCHED', 'RECEIVED'].includes(batch.status) ||
+          batch.deliveryComplianceStatus === 'MATCHED')
+    );
+
   const handleRemoveInboundBatch = (bIdxToRemove) => {
     setContractForm((prev) => {
-      const currentLen = (prev.inboundBatches || []).length;
+      const currentBatches = prev.inboundBatches || [];
+      if (isInboundBatchLocked(currentBatches[bIdxToRemove])) return prev;
+      const currentLen = currentBatches.length;
       if (currentLen <= 1) return prev;
       const nextCount = currentLen - 1;
       const updatedBatches = buildBatches(
@@ -1542,7 +1552,7 @@ const ContractFrameworkPage = () => {
   const handleInboundBatchFieldChange = (bIdx, field, value) => {
     setContractForm((prev) => {
       const next = [...(prev.inboundBatches || [])];
-      if (!next[bIdx]) return prev;
+      if (!next[bIdx] || isInboundBatchLocked(next[bIdx])) return prev;
       next[bIdx] = { ...next[bIdx], [field]: value };
       return {
         ...prev,
@@ -1570,7 +1580,7 @@ const ContractFrameworkPage = () => {
         ...b,
         expectedItems: (b.expectedItems || []).map((it) => ({ ...it })),
       }));
-      if (!next[bIdx] || !next[bIdx].expectedItems[itemIdx]) return prev;
+      if (!next[bIdx] || isInboundBatchLocked(next[bIdx]) || !next[bIdx].expectedItems[itemIdx]) return prev;
 
       next[bIdx].expectedItems[itemIdx].plannedQty = rawVal;
 
@@ -1650,7 +1660,7 @@ const ContractFrameworkPage = () => {
         })),
       }));
 
-      if (!next[bIdx] || !next[bIdx].expectedItems[itemIdx]) return prev;
+      if (!next[bIdx] || isInboundBatchLocked(next[bIdx]) || !next[bIdx].expectedItems[itemIdx]) return prev;
 
       const targetItem = next[bIdx].expectedItems[itemIdx];
       const allRolls = targetItem.allRolls || prev.contractedMaterials?.[itemIdx]?.rollDetails || [];
@@ -1775,6 +1785,7 @@ const ContractFrameworkPage = () => {
   // Bật/tắt chọn một cuộn vải cụ thể đưa vào đợt giao hàng
   const handleToggleContractBatchRoll = (bIdx, itemIdx, targetRoll) => {
     const batch = contractForm.inboundBatches?.[bIdx];
+    if (isInboundBatchLocked(batch)) return;
     const targetItem = batch?.expectedItems?.[itemIdx];
     const allRolls = targetItem?.allRolls || contractForm.contractedMaterials?.[itemIdx]?.rollDetails || [];
     const rollKey = targetRoll.rollCode || `R-${targetRoll.rollIndex}`;
@@ -2029,29 +2040,43 @@ const ContractFrameworkPage = () => {
         false
       );
 
-    // Load và giữ nguyên kế hoạch lịch trình tiếp nhận hiện có của Hợp đồng v1
+    // Load và giữ nguyên kế hoạch lịch trình tiếp nhận hiện có của Hợp đồng v1 (bao gồm trạng thái đã nghiệm thu khớp)
     const existingPlan = contract.latestInboundPlan || contract.inboundPlans?.[0];
     const existingBatchesFromPlan = existingPlan?.batches?.length > 0
-      ? existingPlan.batches.map((b, idx) => ({
-        batchNumber: b.batchNumber || idx + 1,
-        totalBatches: existingPlan.batches.length,
-        batchTitle: b.batchTitle || `Đợt ${idx + 1}: Tiếp nhận nguyên liệu`,
-        batchPercentage: b.batchPercentage || Number((100 / existingPlan.batches.length).toFixed(1)),
-        scheduledDeliveryDate: b.scheduledDeliveryDate
-          ? new Date(b.scheduledDeliveryDate).toISOString().slice(0, 10)
-          : resolvedEffFrom,
-        notes: b.notes || '',
-        expectedItems: (b.expectedItems || []).map((it) => ({
-          rawMaterialId: it.rawMaterialId?._id || it.rawMaterialId?.id || it.rawMaterialId,
-          materialCode: it.rawMaterialId?.materialCode || it.materialCodeSnapshot || 'NVL',
-          materialName: it.rawMaterialId?.materialName || it.materialNameSnapshot || '',
-          unit: it.unitSnapshot || it.unit || 'METER',
-          plannedQty: it.plannedQty || 0,
-          contractedQty: (contract.contractedMaterials || []).find(
-            (cm) => String(cm.rawMaterialId?._id || cm.rawMaterialId) === String(it.rawMaterialId?._id || it.rawMaterialId)
-          )?.contractedQty || it.plannedQty || 0,
-        })),
-      }))
+      ? existingPlan.batches.map((b, idx) => {
+        const isLocked = ['VERIFIED_MATCHED', 'RECEIVED'].includes(b.status) || b.deliveryComplianceStatus === 'MATCHED';
+        return {
+          batchNumber: b.batchNumber || idx + 1,
+          totalBatches: existingPlan.batches.length,
+          batchTitle: b.batchTitle || `Đợt ${idx + 1}: Tiếp nhận nguyên liệu`,
+          batchPercentage: b.batchPercentage || Number((100 / existingPlan.batches.length).toFixed(1)),
+          scheduledDeliveryDate: b.scheduledDeliveryDate
+            ? new Date(b.scheduledDeliveryDate).toISOString().slice(0, 10)
+            : resolvedEffFrom,
+          status: b.status || 'SCHEDULED',
+          deliveryComplianceStatus: b.deliveryComplianceStatus || 'PENDING_VERIFICATION',
+          verifiedAt: b.verifiedAt || null,
+          isLocked,
+          notes: b.notes || '',
+          expectedItems: (b.expectedItems || []).map((it) => {
+            const rolls = (Array.isArray(it.selectedRolls) && it.selectedRolls.length > 0)
+              ? it.selectedRolls
+              : (Array.isArray(it.rollDetails) ? it.rollDetails : []);
+            return {
+              rawMaterialId: it.rawMaterialId?._id || it.rawMaterialId?.id || it.rawMaterialId,
+              materialCode: it.rawMaterialId?.materialCode || it.materialCodeSnapshot || 'NVL',
+              materialName: it.rawMaterialId?.materialName || it.materialNameSnapshot || '',
+              unit: it.unitSnapshot || it.unit || 'METER',
+              plannedQty: it.plannedQty || 0,
+              selectedRolls: rolls,
+              rollDetails: rolls,
+              contractedQty: (contract.contractedMaterials || []).find(
+                (cm) => String(cm.rawMaterialId?._id || cm.rawMaterialId) === String(it.rawMaterialId?._id || it.rawMaterialId)
+              )?.contractedQty || it.plannedQty || 0,
+            };
+          }),
+        };
+      })
       : buildBatches(
         2,
         contract.contractedMaterials || [],
@@ -4127,12 +4152,13 @@ const ContractFrameworkPage = () => {
                 const bErrors = contractErrors.inboundBatchErrors?.[bIdx] || {};
                 const totalBatchesLen = (contractForm.inboundBatches || []).length;
                 const isLastBatchMulti = totalBatchesLen > 1 && bIdx === totalBatchesLen - 1;
+                const isBatchLocked = isInboundBatchLocked(batch);
                 return (
                   <div
                     key={bIdx}
                     style={{
-                      background: '#FFFFFF',
-                      border: '1px solid #CBD5E1',
+                      background: isBatchLocked ? '#F8FFF9' : '#FFFFFF',
+                      border: isBatchLocked ? '1px solid #86EFAC' : '1px solid #CBD5E1',
                       borderRadius: '10px',
                       padding: '16px',
                       boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
@@ -4150,10 +4176,10 @@ const ContractFrameworkPage = () => {
                         gap: '8px',
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                         <span
                           style={{
-                            background: '#0284C7',
+                            background: isBatchLocked ? '#15803D' : '#0284C7',
                             color: '#FFFFFF',
                             fontSize: '11px',
                             fontWeight: 700,
@@ -4163,10 +4189,33 @@ const ContractFrameworkPage = () => {
                         >
                           Đợt {batch.batchNumber || bIdx + 1}/{totalBatchesLen}
                         </span>
+                        {isBatchLocked && (
+                          <span
+                            style={{
+                              background: '#DCFCE7',
+                              color: '#15803D',
+                              border: '1px solid #86EFAC',
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              padding: '2px 8px',
+                              borderRadius: '12px',
+                            }}
+                          >
+                            🔒 Đã nghiệm thu khớp (Không thể sửa)
+                          </span>
+                        )}
                         <input
                           type="text"
                           className="wms-input"
-                          style={{ fontWeight: 700, color: '#0F172A', maxWidth: '320px', padding: '4px 8px' }}
+                          style={{
+                            fontWeight: 700,
+                            color: '#0F172A',
+                            maxWidth: '320px',
+                            padding: '4px 8px',
+                            background: isBatchLocked ? '#F1F5F9' : '#FFFFFF',
+                            cursor: isBatchLocked ? 'not-allowed' : 'text',
+                          }}
+                          disabled={isBatchLocked}
                           value={batch.batchTitle || ''}
                           onChange={(e) => handleInboundBatchFieldChange(bIdx, 'batchTitle', e.target.value)}
                         />
@@ -4190,14 +4239,21 @@ const ContractFrameworkPage = () => {
                               fontSize: '12px',
                               width: '135px',
                               borderColor: bErrors.scheduledDeliveryDate ? '#EF4444' : '#CBD5E1',
+                              background: isBatchLocked ? '#F1F5F9' : '#FFFFFF',
+                              cursor: isBatchLocked ? 'not-allowed' : 'pointer',
                             }}
-                            min={contractForm.effectiveFrom}
-                            max={contractForm.effectiveTo}
+                            disabled={isBatchLocked}
+                            min={isBatchLocked ? undefined : (() => {
+                              const todayIso = new Date().toLocaleDateString('en-CA');
+                              const effFrom = contractForm.effectiveFrom ? String(contractForm.effectiveFrom).slice(0, 10) : '';
+                              return effFrom && effFrom > todayIso ? effFrom : todayIso;
+                            })()}
+                            max={isBatchLocked ? undefined : contractForm.effectiveTo}
                             value={batch.scheduledDeliveryDate ? String(batch.scheduledDeliveryDate).slice(0, 10) : ''}
                             onChange={(e) => handleInboundBatchFieldChange(bIdx, 'scheduledDeliveryDate', e.target.value)}
                           />
                         </div>
-                        {totalBatchesLen > 1 && (
+                        {totalBatchesLen > 1 && !isBatchLocked && (
                           <button
                             type="button"
                             onClick={() => handleRemoveInboundBatch(bIdx)}
@@ -4380,7 +4436,7 @@ const ContractFrameworkPage = () => {
                                                   <span>#{rIdx + 1} ({rollLen.toLocaleString('vi-VN')} mét/cuộn):</span>
                                                 </span>
 
-                                                {isLastBatchMulti ? (
+                                                {isLastBatchMulti || isBatchLocked ? (
                                                   <span style={{ fontWeight: 700 }}>
                                                     {selectedRollQty}/{totalRollQty} cuộn ({(selectedRollQty * rollLen).toLocaleString('vi-VN')} mét)
                                                   </span>
@@ -4426,7 +4482,7 @@ const ContractFrameworkPage = () => {
                                             <button
                                               key={rollKey}
                                               type="button"
-                                              disabled={isLastBatchMulti}
+                                              disabled={isLastBatchMulti || isBatchLocked}
                                               onClick={(e) => {
                                                 e.stopPropagation();
                                                 handleToggleContractBatchRoll(bIdx, itIdx, roll);
@@ -4477,7 +4533,7 @@ const ContractFrameworkPage = () => {
                                 <td style={{ textAlign: 'right', background: '#F0F9FF' }}>
                                   {(() => {
                                     const isRollManaged = allRolls.length > 0;
-                                    const isQtyLocked = isLastBatchMulti || isRollManaged;
+                                    const isQtyLocked = isLastBatchMulti || isRollManaged || isBatchLocked;
                                     return (
                                       <>
                                         <input
@@ -4497,7 +4553,7 @@ const ContractFrameworkPage = () => {
                                           min={0}
                                           max={cQty}
                                           readOnly={isQtyLocked}
-                                          disabled={isRollManaged}
+                                          disabled={isRollManaged || isBatchLocked}
                                           title={isRollManaged ? 'Số lượng được tính tự động từ các cuộn vải đã chọn' : undefined}
                                           value={it.plannedQty !== undefined ? it.plannedQty : ''}
                                           onChange={(e) => {

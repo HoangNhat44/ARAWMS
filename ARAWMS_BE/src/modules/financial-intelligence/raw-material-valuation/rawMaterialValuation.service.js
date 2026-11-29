@@ -10,6 +10,7 @@
 import RawMaterial from '../../../models/RawMaterial.model.js';
 import Supplier from '../../../models/Supplier.model.js';
 import mongoose from 'mongoose';
+import { getMaterialCostBreakdowns } from '../../../common/services/materialCostBreakdown.service.js';
 
 /**
  * 1. Lấy báo cáo tổng hợp KPI định giá tồn kho nguyên phụ liệu
@@ -333,7 +334,23 @@ export const getRawMaterialValuationList = async (query = {}) => {
     },
   });
 
-  const items = await RawMaterial.aggregate(pipeline);
+  const rawItems = await RawMaterial.aggregate(pipeline);
+  const breakdownMap = await getMaterialCostBreakdowns(rawItems.map((it) => it._id));
+
+  const items = rawItems.map((it) => {
+    const bd = breakdownMap.get(String(it._id));
+    const hasTrackedCost = bd && bd.totalTrackedValue > 0;
+    return {
+      ...it,
+      unitCost: hasTrackedCost && bd.weightedAvgUnitCost ? bd.weightedAvgUnitCost : it.unitCost,
+      totalAssetValue: hasTrackedCost ? bd.totalTrackedValue : it.totalAssetValue,
+      costBreakdown: bd?.costBreakdown || [],
+      activeSuppliers: bd?.activeSuppliers || [],
+      minUnitCost: bd?.minUnitCost ?? it.unitCost ?? 0,
+      maxUnitCost: bd?.maxUnitCost ?? it.unitCost ?? 0,
+      weightedAvgUnitCost: bd?.weightedAvgUnitCost ?? it.unitCost ?? 0,
+    };
+  });
 
   return {
     items,

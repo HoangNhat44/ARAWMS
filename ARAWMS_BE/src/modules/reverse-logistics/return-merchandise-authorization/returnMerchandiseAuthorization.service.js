@@ -110,10 +110,25 @@ export const createReturnRequest = async (rmaData, user, req) => {
   }
 
   // Kiểm tra đơn có phiếu RMA nào đang xử lý không
-  const activeRma = await ReturnRequest.findOne({
+  let activeRma = await ReturnRequest.findOne({
     originalOrderId: originalOrder._id,
     status: { $in: RMA_ACTIVE_STATUSES },
-  }).lean();
+  });
+  if (activeRma && activeRma.returnType === 'EXCHANGE_PRODUCT' && activeRma.status === 'REQUESTED') {
+    const linkedExOrders = await SalesOrder.find({
+      linkedReturnRequestId: activeRma._id,
+      orderType: 'EXCHANGE_ORDER',
+    })
+      .select('status orderCode')
+      .lean();
+    if (linkedExOrders.length > 0 && linkedExOrders.every((ex) => ex.status === 'CANCELLED')) {
+      activeRma.status = 'REJECTED';
+      const note = `Tự động đóng RMA đổi hàng do toàn bộ đơn đổi (${linkedExOrders.map((e) => e.orderCode).join(', ')}) đã hủy`;
+      activeRma.notes = activeRma.notes ? `${activeRma.notes}\n${note}` : note;
+      await activeRma.save();
+      activeRma = null;
+    }
+  }
   if (activeRma) {
     throw new Error(`Đơn ${originalOrder.orderCode} đã có phiếu ${activeRma.rmaCode} đang xử lý. Hướng dẫn: hoàn tất hoặc từ chối phiếu đó trước khi tạo phiếu mới.`);
   }

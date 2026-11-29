@@ -179,6 +179,7 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
     pickedStatuses.includes(String(ghnStatus || '').toLowerCase()) ||
     ['PACKED', 'HANDED_OVER_CARRIER', 'CARRIER_PICKED_UP', 'DELIVERED', 'COMPLETED', 'RETURN_REQUESTED', 'EXCHANGE_REQUESTED', 'RETURNED', 'RETURN_COMPLETED'].includes(status);
   const isCancelable = ['PENDING', 'CONFIRMED_RESERVED', 'PICKING'].includes(status) && !isShipperPicked && status !== 'CANCELLED';
+  const isCancelableReturnRequest = status === 'RETURN_REQUESTED' && Boolean(order.linkedReturnRequestId);
 
   /*
    * ====================================================================================================================================
@@ -196,10 +197,13 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
    * ====================================================================================================================================
    */
   const financial = order.financialSummary || {};
+  const isExchangeOrder = order.orderType === 'EXCHANGE_ORDER';
   const currentSubtotal = items.reduce((sum, it) => sum + (it.orderedQty || 1) * (it.unitSalePrice || 0), 0);
   const shippingFee = Number(financial.shippingFee) || 0;
   const discountAmount = Number(financial.discountAmount) || 0;
-  const currentTotal = currentSubtotal + shippingFee - discountAmount;
+  const currentTotal = isExchangeOrder
+    ? Math.max(0, Number(financial.expectedCodAmount ?? financial.totalOrderAmount ?? (currentSubtotal + shippingFee - discountAmount)))
+    : currentSubtotal + shippingFee - discountAmount;
   const recipient = recipientState || {};
   const isMaskedRecipient = [recipient.name, recipient.phone, recipient.address].some((v) => String(v || '').includes('*'));
   const canEditRecipient =
@@ -378,13 +382,20 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
       setError('');
       const res = await sellerService.cancelOrder(order._id || order.id, cancelReason);
       if (res.success) {
-        const updated = res.data || { ...order, status: 'CANCELLED', cancelReason };
-        setStatus(updated.status || 'CANCELLED');
+        const updated = res.data || { ...order, status: isCancelableReturnRequest ? 'COMPLETED' : 'CANCELLED', cancelReason };
+        setStatus(updated.status || (isCancelableReturnRequest ? 'COMPLETED' : 'CANCELLED'));
+        if (updated.statusHistory) setStatusHistoryList(updated.statusHistory);
         setWaybillCode(updated.warehouseFulfillment?.waybillCode || waybillCode);
         setGhnStatus(updated.warehouseFulfillment?.ghnStatus || ghnStatus);
         setGhnStatusName(updated.warehouseFulfillment?.ghnStatusName || ghnStatusName);
         if (onStatusUpdated) onStatusUpdated(updated);
-        showSuccess('Đã hủy đơn hàng và giải phóng tồn kho giữ chỗ thành công!', 'Hủy đơn hàng');
+        if (updated.status === 'COMPLETED') {
+          showSuccess('Đã hủy yêu cầu trả hàng — đơn hàng đã trở về trạng thái Hoàn tất!', 'Hủy yêu cầu trả hàng');
+        } else if (isExchangeOrder) {
+          showSuccess('Đã hủy đơn đổi hàng — đơn gốc đã trở về trạng thái Hoàn tất!', 'Hủy đơn đổi hàng');
+        } else {
+          showSuccess('Đã hủy đơn hàng và giải phóng tồn kho giữ chỗ thành công!', 'Hủy đơn hàng');
+        }
       }
     } catch (err) {
       const msg = err.message || 'Lỗi hủy đơn hàng';
@@ -399,7 +410,7 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
    * Mở hộp thoại xác nhận hỏi lại khách & lý do hủy đơn hàng
    */
   const handleCancelOrder = () => {
-    if (!isCancelable) {
+    if (!isCancelable && !isCancelableReturnRequest) {
       showError('Shipper đã lấy hàng, không thể hủy đơn hàng này.', 'Không thể hủy đơn');
       return;
     }
@@ -407,10 +418,10 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
     setCancelInquirySent(false);
     setPromptDialog({
       isOpen: true,
-      title: 'Xác nhận hủy đơn hàng',
-      label: 'Lý do hủy đơn hàng:',
-      value: 'Khách đổi ý hủy đơn',
-      targetStatus: 'CANCELLED',
+      title: isCancelableReturnRequest ? 'Xác nhận hủy yêu cầu trả hàng' : 'Xác nhận hủy đơn hàng',
+      label: isCancelableReturnRequest ? 'Lý do hủy yêu cầu trả hàng:' : 'Lý do hủy đơn hàng:',
+      value: isCancelableReturnRequest ? 'Khách hủy yêu cầu trả hàng' : 'Khách đổi ý hủy đơn',
+      targetStatus: isCancelableReturnRequest ? 'COMPLETED' : 'CANCELLED',
       field: 'cancelReason',
     });
   };
@@ -665,7 +676,7 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
                   </div>
                   {discountAmount > 0 && (
                     <div className="d-flex justify-content-between text-success mb-1">
-                      <span>Khuyến mãi / Giảm giá</span>
+                      <span>{isExchangeOrder ? 'Cấn trừ giá trị hàng đổi cũ' : 'Khuyến mãi / Giảm giá'}</span>
                       <span className="fw-semibold">-{formatVnd(discountAmount)}</span>
                     </div>
                   )}
@@ -937,7 +948,7 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
                 <Icon name="check-circle" /> Xác nhận chốt đơn
               </Button>
             )}
-            {isCancelable && (
+            {(isCancelable || isCancelableReturnRequest) && (
               <Button
                 size="sm"
                 variant="outline-danger"
@@ -945,7 +956,7 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
                 disabled={updating}
                 onClick={handleCancelOrder}
               >
-                <Icon name="x-circle" /> Hủy Đơn Hàng
+                <Icon name="x-circle" /> {isCancelableReturnRequest ? 'Hủy yêu cầu trả hàng' : 'Hủy Đơn Hàng'}
               </Button>
             )}
             <Button size="sm" className="btn-wms-default" onClick={onClose}>

@@ -801,7 +801,32 @@ export default function GarmentRawMaterialsPage() {
                         </td>
 
                         <td>
-                          {item.supplierId ? (
+                          {item.activeSuppliers?.length > 1 ? (
+                            <div title={item.activeSuppliers.map((s) => s.supplierName).join(', ')}>
+                              <div style={{ fontWeight: 600, fontSize: '0.83rem' }}>
+                                {item.activeSuppliers[0].supplierName}
+                              </div>
+                              <span style={{
+                                display: 'inline-block',
+                                marginTop: '2px',
+                                padding: '0.1rem 0.45rem',
+                                borderRadius: '4px',
+                                background: '#FEF3C7',
+                                color: '#92400E',
+                                fontSize: '0.7rem',
+                                fontWeight: 700,
+                              }}>
+                                +{item.activeSuppliers.length - 1} NCC khác
+                              </span>
+                            </div>
+                          ) : item.activeSuppliers?.length === 1 ? (
+                            <div>
+                              <div style={{ fontWeight: 600, fontSize: '0.83rem' }}>{item.activeSuppliers[0].supplierName}</div>
+                              <div style={{ fontSize: '0.73rem', color: 'var(--ara-text-muted)' }}>
+                                {item.activeSuppliers[0].supplierCode} {item.activeSuppliers[0].phone ? `· ${item.activeSuppliers[0].phone}` : ''}
+                              </div>
+                            </div>
+                          ) : item.supplierId ? (
                             <div>
                               <div style={{ fontWeight: 600, fontSize: '0.83rem' }}>{item.supplierId.supplierName}</div>
                               <div style={{ fontSize: '0.73rem', color: 'var(--ara-text-muted)' }}>
@@ -836,7 +861,16 @@ export default function GarmentRawMaterialsPage() {
                         </td>
 
                         <td className="grm-nowrap" style={{ textAlign: 'right', fontWeight: 600 }}>
-                          {formatCurrency(item.unitCost)}
+                          {item.minUnitCost > 0 && item.maxUnitCost > item.minUnitCost ? (
+                            <div>
+                              <div>{formatCurrency(item.minUnitCost)} – {formatCurrency(item.maxUnitCost)}</div>
+                              <div style={{ fontSize: '0.72rem', color: 'var(--ara-text-muted)', fontWeight: 500 }}>
+                                BQ: {formatCurrency(item.weightedAvgUnitCost)}
+                              </div>
+                            </div>
+                          ) : (
+                            formatCurrency(item.weightedAvgUnitCost || item.unitCost)
+                          )}
                         </td>
 
                         <td className="grm-nowrap" style={{ textAlign: 'center' }}>
@@ -1502,13 +1536,98 @@ export default function GarmentRawMaterialsPage() {
                 </div>
 
                 <div style={{ background: '#F9FAFB', padding: '0.85rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)' }}>
-                  <span style={{ color: 'var(--ara-text-muted)', display: 'block', fontSize: '0.75rem' }}>Nhà cung cấp</span>
-                  <strong>{viewingMaterial.supplierId?.supplierName || 'Chưa liên kết'}</strong>
-                  {viewingMaterial.supplierId?.phone && (
-                    <div style={{ fontSize: '0.78rem', color: 'var(--ara-text-muted)' }}>Số điện thoại: {viewingMaterial.supplierId.phone}</div>
+                  <span style={{ color: 'var(--ara-text-muted)', display: 'block', fontSize: '0.75rem' }}>Nhà cung cấp đang tồn kho</span>
+                  {viewingMaterial.activeSuppliers?.length > 0 ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '2px' }}>
+                      {viewingMaterial.activeSuppliers.map((sup, idx) => (
+                        <div key={sup._id || idx} style={{ fontSize: '0.84rem' }}>
+                          <strong>{sup.supplierName}</strong>
+                          {sup.supplierCode ? <span style={{ color: 'var(--ara-text-muted)', marginLeft: 4 }}>({sup.supplierCode})</span> : null}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <>
+                      <strong>{viewingMaterial.supplierId?.supplierName || 'Chưa có tồn theo NCC'}</strong>
+                      {viewingMaterial.supplierId?.phone && (
+                        <div style={{ fontSize: '0.78rem', color: 'var(--ara-text-muted)' }}>Số điện thoại: {viewingMaterial.supplierId.phone}</div>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
+
+              {viewingMaterial.costBreakdown?.length > 0 && (
+                <div style={{
+                  marginBottom: '1.25rem',
+                  border: '1px solid var(--ara-border)',
+                  borderRadius: 'var(--radius-sm)',
+                  overflow: 'hidden',
+                }}>
+                  <div style={{
+                    padding: '0.65rem 0.9rem',
+                    background: 'var(--ara-bg-surface)',
+                    borderBottom: '1px solid var(--ara-border)',
+                    fontSize: '0.83rem',
+                    fontWeight: 700,
+                    color: 'var(--ara-noir)',
+                  }}>
+                    Chi tiết tồn kho theo Nhà cung cấp &amp; Mức giá (FIFO)
+                  </div>
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                      <thead>
+                        <tr style={{ background: '#F8FAFC', borderBottom: '1px solid var(--ara-border)', color: 'var(--ara-text-muted)' }}>
+                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left' }}>Nhà cung cấp</th>
+                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'center' }}>Số cuộn / lô</th>
+                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right' }}>Tồn hiện tại</th>
+                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right' }}>Đơn giá nhập</th>
+                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right' }}>Giá trị tồn</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {viewingMaterial.costBreakdown.map((row, rIdx) => (
+                          <tr key={rIdx} style={{ borderBottom: '1px solid var(--ara-border-subtle)' }}>
+                            <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600 }}>
+                              {row.supplierName}
+                              {row.supplierCode && (
+                                <span style={{ color: 'var(--ara-text-muted)', fontWeight: 400, marginLeft: 4 }}>({row.supplierCode})</span>
+                              )}
+                            </td>
+                            <td style={{ padding: '0.55rem 0.75rem', textAlign: 'center' }}>
+                              {row.count} {row.kind === 'ROLL' ? 'cuộn' : 'lô'}
+                            </td>
+                            <td style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 600 }}>
+                              {Number(row.qty || 0).toLocaleString('vi-VN')} {formatUnitVi(viewingMaterial.unit)}
+                            </td>
+                            <td style={{ padding: '0.55rem 0.75rem', textAlign: 'right' }}>
+                              {formatCurrency(row.unitCost)}
+                            </td>
+                            <td style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 700, color: 'var(--ara-gold)' }}>
+                              {formatCurrency(row.totalValue)}
+                            </td>
+                          </tr>
+                        ))}
+                        <tr style={{ background: '#FAF7F2', fontWeight: 700 }}>
+                          <td style={{ padding: '0.55rem 0.75rem' }}>Tổng cộng</td>
+                          <td style={{ padding: '0.55rem 0.75rem', textAlign: 'center' }}>
+                            {viewingMaterial.costBreakdown.reduce((s, r) => s + r.count, 0)} {viewingMaterial.materialType === 'FABRIC' ? 'cuộn' : 'lô'}
+                          </td>
+                          <td style={{ padding: '0.55rem 0.75rem', textAlign: 'right' }}>
+                            {viewingMaterial.costBreakdown.reduce((s, r) => s + Number(r.qty || 0), 0).toLocaleString('vi-VN')} {formatUnitVi(viewingMaterial.unit)}
+                          </td>
+                          <td style={{ padding: '0.55rem 0.75rem', textAlign: 'right', color: 'var(--ara-text-muted)' }}>
+                            BQ: {formatCurrency(viewingMaterial.weightedAvgUnitCost || viewingMaterial.unitCost)}
+                          </td>
+                          <td style={{ padding: '0.55rem 0.75rem', textAlign: 'right', color: '#047857' }}>
+                            {formatCurrency(viewingMaterial.totalTrackedValue || 0)}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
 
               <div style={{
                 padding: '0.9rem',

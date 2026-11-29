@@ -932,7 +932,7 @@ const SellerOrdersPage = () => {
                               <Icon name="arrow-counterclockwise" className="text-warning" />
                             </Button>
                           )}
-                          {ord.linkedReturnRequestId && (
+                          {ord.linkedReturnRequestId && ord.status !== 'CANCELLED' && (
                             <Button
                               size="sm"
                               variant="light"

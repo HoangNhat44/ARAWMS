@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { WmsField, WmsSelect } from '../../components/ui/WmsControls';
 import { Columns, SeriesPlot } from './OwnerCharts';
-import { datetime, Metric, money, quantity, ResourceState, Table } from './OwnerUI';
+import { datetime, Metric, money, quantity, ResourceState, Table, PeriodBadge } from './OwnerUI';
 
 export const channelLabels = {
   FACEBOOK: 'Facebook', SHOPEE: 'Shopee', TIKTOK: 'TikTok', UNKNOWN: 'Chưa rõ nguồn bán',
@@ -75,9 +75,12 @@ function ReturnTrendChart({ points, threshold }) {
   </>;
 }
 
-function ReturnTrend({ points, threshold }) {
+function ReturnTrend({ points, threshold, periodLabel }) {
   return <section className="owner-content-panel">
-    <h2>Xu hướng đơn quay đầu và bom hàng</h2>
+    <div className="owner-section-head">
+      <h2>Xu hướng đơn quay đầu và bom hàng</h2>
+      <PeriodBadge periodLabel={periodLabel} />
+    </div>
     <ReturnTrendChart points={points} threshold={threshold} />
   </section>;
 }
@@ -94,7 +97,7 @@ function ReturnTrend({ points, threshold }) {
  * | 4   | Bộ lọc Kênh & Nguyên nhân bom       | state channel, reasonKey -> visible[]   | Lọc client trên bom.details[] (nhãn: channelLabels, reasonLabels)        | Lọc chi tiết theo row.channel & row.reasonKey     |
  * ====================================================================================================================================
  */
-function BomOrderAnalytics({ bom = {}, threshold }) {
+function BomOrderAnalytics({ bom = {}, threshold, periodLabel }) {
   const [channel, setChannel] = useState('');
   const [reasonKey, setReasonKey] = useState('');
 
@@ -128,9 +131,12 @@ function BomOrderAnalytics({ bom = {}, threshold }) {
             <XCircle size={22} />
           </div>
           <div>
-            <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#111827' }}>
-              Phân tích đơn bom hàng (Giao không thành công)
-            </h2>
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+              <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#111827' }}>
+                Phân tích đơn bom hàng (Giao không thành công)
+              </h2>
+              <PeriodBadge periodLabel={periodLabel} />
+            </div>
             <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#6B7280' }}>
               Đơn đã xuất kho nhưng giao thất bại hoặc khách từ chối nhận trước khi giao thành công
             </p>
@@ -237,7 +243,7 @@ function BomOrderAnalytics({ bom = {}, threshold }) {
  * | 4   | Bộ lọc Kênh / Loại yêu cầu / Lý do  | channel, returnType, reasonKey->visible | Lọc client trên returns.details[]                                        | Khớp row.channel, row.returnType, row.reasonKey   |
  * ====================================================================================================================================
  */
-function CustomerReturnAnalytics({ returns = {} }) {
+function CustomerReturnAnalytics({ returns = {}, periodLabel }) {
   const [channel, setChannel] = useState('');
   const [returnType, setReturnType] = useState('');
   const [reasonKey, setReasonKey] = useState('');
@@ -274,9 +280,12 @@ function CustomerReturnAnalytics({ returns = {} }) {
             <RotateCcw size={22} />
           </div>
           <div>
-            <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#111827' }}>
-              Phân tích đơn đổi / trả hàng
-            </h2>
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+              <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#111827' }}>
+                Phân tích đơn đổi / trả hàng
+              </h2>
+              <PeriodBadge periodLabel={periodLabel} />
+            </div>
             <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#6B7280' }}>
               Khách hàng phát sinh yêu cầu đổi sản phẩm mới hoặc trả hàng hoàn tiền sau khi mua
             </p>
@@ -507,7 +516,7 @@ PIPELINE_STAGES.forEach(stage => {
  * | 6   | Bộ lọc Khâu / Chỉ hiện có đơn / View| selectedStage, onlyWithOrders, viewMode,...   | Lọc & đổi dạng bảng/biểu đồ client trên orderStatuses[]            | Chuyển nhanh bảng chi tiết <-> biểu đồ count/tiền |
  * ====================================================================================================================================
  */
-function OrderStatusPipeline({ orderStatuses = [] }) {
+function OrderStatusPipeline({ orderStatuses = [], periodLabel }) {
   const [selectedStage, setSelectedStage] = useState('ALL');
   const [onlyWithOrders, setOnlyWithOrders] = useState(true);
   const [viewMode, setViewMode] = useState('table'); // 'table' | 'chart'
@@ -575,13 +584,16 @@ function OrderStatusPipeline({ orderStatuses = [] }) {
   }, [orderStatuses, onlyWithOrders, chartMetric]);
 
   return (
-    <section id="owner-order-status" className="owner-content-panel" style={{ marginTop: '24px' }}>
+    <section id="owner-order-status" className="owner-content-panel">
       {/* Tiêu đề mục & Tổng quan nhanh */}
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '16px', marginBottom: '20px' }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#111827' }}>
-            Trạng thái hiện tại của đơn hàng tạo trong kỳ
-          </h2>
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+            <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#111827' }}>
+              Trạng thái hiện tại của đơn hàng tạo trong kỳ
+            </h2>
+            <PeriodBadge periodLabel={periodLabel} />
+          </div>
           <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#6B7280' }}>
             Theo dõi luồng xử lý đơn hàng theo 4 khâu vận hành thực tế kèm số lượng và dòng tiền (VNĐ)
           </p>
@@ -972,7 +984,7 @@ function OrderStatusPipeline({ orderStatuses = [] }) {
   );
 }
 
-export default function BusinessActivity({ resource, salesChannel }) {
+export default function BusinessActivity({ resource, salesChannel, periodLabel }) {
   const location = useLocation();
   const data = resource.data;
   const section = location.hash.slice(1);
@@ -995,7 +1007,10 @@ export default function BusinessActivity({ resource, salesChannel }) {
   const threshold = data && { value: data.policy.alertRate, label: `Ngưỡng cảnh báo ${data.policy.alertRate}%` };
   return <ResourceState resource={resource}>{activity && <>
     <section id="owner-delivery-performance" tabIndex={-1} className="owner-content-panel owner-notification-target">
-      <h2>Giao hàng và khách mới</h2>
+      <div className="owner-section-head">
+        <h2>Giao hàng và khách mới</h2>
+        <PeriodBadge periodLabel={periodLabel} />
+      </div>
       <div className="owner-metrics">
         <Metric label="Đơn bàn giao vận chuyển" value={quantity(activity.shipped)} />
         <Metric label={`Đơn bom hàng (${quantity(activity.bom?.count ?? activity.refused)} đơn)`} value={percentage(activity.bom?.rate ?? activity.refusalRate)} note={activity.bom?.amount ? `Thiệt hại: ${money(activity.bom.amount)}` : undefined} />
@@ -1029,10 +1044,10 @@ export default function BusinessActivity({ resource, salesChannel }) {
         </Table>
       </details>
     </section>
-    <ReturnTrend points={activity.points} threshold={threshold} />
-    <BomOrderAnalytics bom={activity.bom} threshold={threshold} />
-    <CustomerReturnAnalytics returns={activity.returns} />
+    <ReturnTrend points={activity.points} threshold={threshold} periodLabel={periodLabel} />
+    <BomOrderAnalytics bom={activity.bom} threshold={threshold} periodLabel={periodLabel} />
+    <CustomerReturnAnalytics returns={activity.returns} periodLabel={periodLabel} />
     <ReturnWorklist key={location.key} rows={data.worklist} initialOverdueOnly={section === 'owner-return-processing'} />
-    <OrderStatusPipeline orderStatuses={data.orderStatuses} />
+    <OrderStatusPipeline orderStatuses={data.orderStatuses} periodLabel={periodLabel} />
   </>}</ResourceState>;
 }

@@ -22,6 +22,8 @@ import InventoryTransaction from '../../../models/InventoryTransaction.model.js'
 import CounterSequence from '../../../models/CounterSequence.model.js';
 import SystemLog from '../../../models/SystemLog.model.js';
 import User from '../../../models/User.model.js';
+import ReturnRequest from '../../../models/ReturnRequest.model.js';
+import { emitOrderStatusUpdated } from '../../../config/socket.js';
 import { ORDER_STATUS, getOrderStatusLabel } from '../../../common/constants/enums.js';
 import notificationTemplateService from '../../conversational-commerce/chat-interface/notificationTemplate.service.js';
 import {
@@ -937,6 +939,84 @@ export const switchOrderGhnStatus = async (orderId, targetGhnStatus, user, req) 
  * ====================================================================================================================================
  * @businessRule GBR-11 Đơn hàng bị hủy tự động giải phóng tồn kho giữ chỗ về lại tồn khả dụng. Bắt buộc lý do hủy và chỉ hủy khi shipper chưa lấy hàng.
  */
+/**
+ * Khi một đơn đổi hàng (EXCHANGE_ORDER) bị hủy, đóng phiếu RMA liên kết (REJECTED)
+ * và trả đơn gốc từ EXCHANGE_REQUESTED / RETURN_REQUESTED về trạng thái COMPLETED
+ * nếu không còn đơn đổi hàng nào khác đang hoạt động.
+ */
+export const restoreOriginalOrderAfterExchangeCancel = async (
+  cancelledExchangeOrder,
+  { cancelReason = '', actorUserId = null } = {}
+) => {
+  if (!cancelledExchangeOrder || cancelledExchangeOrder.orderType !== 'EXCHANGE_ORDER') {
+    return null;
+  }
+
+  const trimmedReason = String(cancelReason || '').trim();
+
+  if (cancelledExchangeOrder.linkedReturnRequestId) {
+    const linkedRma = await ReturnRequest.findById(cancelledExchangeOrder.linkedReturnRequestId);
+    if (linkedRma && !['COMPLETED', 'REJECTED'].includes(linkedRma.status)) {
+      linkedRma.status = 'REJECTED';
+      if (linkedRma.refundRequest && ['PENDING', 'PENDING_ACCOUNTANT'].includes(linkedRma.refundRequest.status)) {
+        linkedRma.refundRequest.status = 'REJECTED';
+        linkedRma.refundRequest.rejectionReason = trimmedReason || 'Khách hủy đơn đổi hàng';
+      }
+      const cancelNote = `Khách hủy đơn đổi #${cancelledExchangeOrder.orderCode}${trimmedReason ? `: ${trimmedReason}` : ''}`;
+      linkedRma.notes = linkedRma.notes ? `${linkedRma.notes}\n${cancelNote}` : cancelNote;
+      await linkedRma.save();
+    }
+  }
+
+  if (!cancelledExchangeOrder.originalOrderId) {
+    return null;
+  }
+
+  const originalOrder = await SalesOrder.findById(cancelledExchangeOrder.originalOrderId);
+  if (!originalOrder) return null;
+
+  const otherActiveExchange = await SalesOrder.exists({
+    _id: { $ne: cancelledExchangeOrder._id },
+    originalOrderId: originalOrder._id,
+    orderType: 'EXCHANGE_ORDER',
+    status: { $ne: 'CANCELLED' },
+  });
+
+  if (!otherActiveExchange && ['EXCHANGE_REQUESTED', 'RETURN_REQUESTED'].includes(originalOrder.status)) {
+    const prevOrigStatus = originalOrder.status;
+    originalOrder.status = 'COMPLETED';
+    originalOrder.linkedReturnRequestId = null;
+    originalOrder.statusHistory = [
+      ...(originalOrder.statusHistory || []),
+      {
+        from: prevOrigStatus,
+        to: 'COMPLETED',
+        by: actorUserId || cancelledExchangeOrder.sellerId,
+        at: new Date(),
+        note: `Khách hủy đơn đổi #${cancelledExchangeOrder.orderCode}${trimmedReason ? ` (${trimmedReason})` : ''} — đơn gốc trở về Hoàn tất`,
+      },
+    ];
+    await originalOrder.save();
+
+    try {
+      emitOrderStatusUpdated({
+        orderId: originalOrder._id,
+        orderCode: originalOrder.orderCode,
+        waybillCode: originalOrder.warehouseFulfillment?.waybillCode || '',
+        status: originalOrder.status,
+        ghnStatus: originalOrder.warehouseFulfillment?.ghnStatus || '',
+        ghnStatusName: originalOrder.warehouseFulfillment?.ghnStatusName || '',
+        updatedAt: originalOrder.updatedAt,
+      });
+    } catch (sockErr) {
+      console.warn('⚠️ [Restore Original Order Socket Emit]:', sockErr.message);
+    }
+    return originalOrder;
+  }
+
+  return null;
+};
+
 export const cancelOrder = async (orderId, cancelReason, user, req) => {
   const order = await SalesOrder.findById(orderId);
   if (!order) {
@@ -949,6 +1029,79 @@ export const cancelOrder = async (orderId, cancelReason, user, req) => {
 
   if (order.status === 'CANCELLED') {
     throw new Error('Đơn hàng này đã bị hủy trước đó.');
+  }
+
+  // Trường hợp khách hủy yêu cầu trả hàng (RETURN_REQUESTED do khách tạo RMA) -> đóng RMA và trả đơn về COMPLETED
+  if (order.status === 'RETURN_REQUESTED') {
+    const activeRma = order.linkedReturnRequestId
+      ? await ReturnRequest.findById(order.linkedReturnRequestId)
+      : await ReturnRequest.findOne({
+          originalOrderId: order._id,
+          status: { $nin: ['COMPLETED', 'REJECTED'] },
+        }).sort({ createdAt: -1 });
+
+    if (activeRma && !['COMPLETED', 'REJECTED'].includes(activeRma.status)) {
+      if (activeRma.status !== 'REQUESTED') {
+        throw new Error(
+          'Không thể hủy yêu cầu trả hàng vì kho/kỹ thuật đã tiếp nhận kiểm định hoặc đã chuyển kế toán hoàn tiền.'
+        );
+      }
+
+      const beforeSnapshot = order.toObject();
+      const trimmedReason = cancelReason.trim();
+
+      activeRma.status = 'REJECTED';
+      if (activeRma.refundRequest && ['PENDING', 'PENDING_ACCOUNTANT'].includes(activeRma.refundRequest.status)) {
+        activeRma.refundRequest.status = 'REJECTED';
+        activeRma.refundRequest.rejectionReason = trimmedReason;
+      }
+      const rmaNote = `Khách hủy yêu cầu trả hàng: ${trimmedReason}`;
+      activeRma.notes = activeRma.notes ? `${activeRma.notes}\n${rmaNote}` : rmaNote;
+      await activeRma.save();
+
+      order.status = 'COMPLETED';
+      order.linkedReturnRequestId = null;
+      order.statusHistory = [
+        ...(order.statusHistory || []),
+        {
+          from: 'RETURN_REQUESTED',
+          to: 'COMPLETED',
+          by: user?._id,
+          at: new Date(),
+          note: `Khách hủy yêu cầu trả hàng (${trimmedReason}) — đơn trở về Hoàn tất`,
+        },
+      ];
+      await order.save();
+
+      try {
+        emitOrderStatusUpdated({
+          orderId: order._id,
+          orderCode: order.orderCode,
+          waybillCode: order.warehouseFulfillment?.waybillCode || '',
+          status: order.status,
+          ghnStatus: order.warehouseFulfillment?.ghnStatus || '',
+          ghnStatusName: order.warehouseFulfillment?.ghnStatusName || '',
+          updatedAt: order.updatedAt,
+        });
+      } catch (sockErr) {
+        console.warn('⚠️ [Cancel Return Request Socket Emit]:', sockErr.message);
+      }
+
+      await recordSystemLog({
+        actor: user,
+        majorFeature: 'Order Fulfillment',
+        subFeature: 'Order Management',
+        action: 'CANCEL_RETURN_REQUEST',
+        targetCollection: 'SalesOrder',
+        targetId: order._id,
+        targetCode: order.orderCode,
+        beforeSnapshot,
+        afterSnapshot: { ...order.toObject(), cancelReason: trimmedReason, rmaCode: activeRma.rmaCode },
+        req,
+      });
+
+      return order;
+    }
   }
 
   // Đơn chỉ hủy khi shipper chưa lấy hàng (PENDING, CONFIRMED_RESERVED, PICKING và GHN chưa lấy hàng)
@@ -1025,6 +1178,14 @@ export const cancelOrder = async (orderId, cancelReason, user, req) => {
 
   await order.save();
 
+  // Nếu là đơn đổi hàng bị hủy -> đóng phiếu RMA và khôi phục đơn gốc về COMPLETED
+  if (order.orderType === 'EXCHANGE_ORDER') {
+    await restoreOriginalOrderAfterExchangeCancel(order, {
+      cancelReason: cancelReason.trim(),
+      actorUserId: user?._id,
+    });
+  }
+
   // Gửi thông báo tự động hủy đơn hàng vào khung chat khách hàng (nếu có hội thoại Facebook)
   try {
     await notificationTemplateService.sendOrderNotificationToChat({
@@ -1037,13 +1198,15 @@ export const cancelOrder = async (orderId, cancelReason, user, req) => {
     console.warn('⚠️ Lỗi gửi thông báo hủy đơn tự động vào chat:', notifyErr.message);
   }
 
-  // Hoàn lại tích lũy của khách hàng
-  await Customer.findByIdAndUpdate(order.customerId, {
-    $inc: {
-      totalOrders: -1,
-      totalSpent: -order.financialSummary.totalOrderAmount,
-    },
-  });
+  // Hoàn lại tích lũy của khách hàng (chỉ áp dụng cho đơn thường, đơn đổi không cộng tích lũy khi tạo)
+  if (order.orderType !== 'EXCHANGE_ORDER') {
+    await Customer.findByIdAndUpdate(order.customerId, {
+      $inc: {
+        totalOrders: -1,
+        totalSpent: -order.financialSummary.totalOrderAmount,
+      },
+    });
+  }
 
   await recordSystemLog({
     actor: user,

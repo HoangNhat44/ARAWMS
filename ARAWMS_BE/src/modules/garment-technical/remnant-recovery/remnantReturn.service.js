@@ -10,6 +10,7 @@ import CounterSequence from '../../../models/CounterSequence.model.js';
 import SystemSetting from '../../../models/SystemSetting.model.js';
 import { publishRealtime } from '../../../common/services/realtime.js';
 import { notifyWorkflow, ROLE_PAGES } from '../../../common/services/workflowNotify.js';
+import { syncRawMaterialUnitCost } from '../../../common/services/materialCostBreakdown.service.js';
 
 const id = (value) => String(value?._id || value || '');
 
@@ -418,6 +419,7 @@ export async function confirmRemnantReturn(requestId, input, user) {
       material.onHandQty = round(before + amount);
       material.pendingPutawayQty = round((material.pendingPutawayQty || 0) + amount);
       await material.save({ session });
+      await syncRawMaterialUnitCost(roll.rawMaterialId, session);
       await InventoryTransaction.create([{ transactionCode: `${receiptCode}-RETURN`,
         warehouseType: 'RAW_MATERIAL', itemType: 'FABRIC_ROLL',
         rawMaterialId: roll.rawMaterialId, fabricRollId: affectedRolls[0]._id,
