@@ -37,10 +37,13 @@ const bulkDocumentSchema = new Schema({
   sourceTicketId: { type: Schema.Types.ObjectId, ref: 'FinishedGoodsTicket' },
   confirmationHash: String,
   note: { type: String, maxlength: 500 },
+  // UC-065 - Mã bí mật in trên QR của lệnh xuất thành phẩm; nhân viên kho phải quét QR này mới được soạn / xuất lệnh
+  qrToken: { type: String, select: false },
   createdByUserId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
 }, { collection: 'finished_goods_bulk_documents' });
 
 bulkDocumentSchema.plugin(baseSchemaPlugin);
 bulkDocumentSchema.index({ confirmationKey: 1 }, { unique: true, partialFilterExpression: { confirmationKey: { $type: 'string' } } });
+bulkDocumentSchema.index({ qrToken: 1 }, { unique: true, partialFilterExpression: { qrToken: { $type: 'string' } } });
 bulkDocumentSchema.index({ sourceTicketId: 1 }, { unique: true, partialFilterExpression: { sourceTicketId: { $type: 'objectId' } } });
 export default mongoose.model('FinishedGoodsBulkDocument', bulkDocumentSchema);

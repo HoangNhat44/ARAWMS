@@ -25,6 +25,7 @@ import {
   Shirt,
   Trash2,
   Barcode,
+  QrCode,
 } from 'lucide-react';
 import { materialOutboundService as api } from '../../services/materialOutboundService';
 import { materialUnitLabel } from '../../utils/materialUnits';
@@ -156,7 +157,10 @@ export const formatSourceLocation = (source, line) => {
 export default function MaterialOutboundPage({ isStaffMode = false }) {
   const location = useLocation();
   const isStaff = isStaffMode || location.pathname.includes('/staff');
-  const [activeTab, setActiveTab] = useState(isStaff ? 'STAFF_TASKS' : 'REQUESTS');
+  // UC-009, UC-065 - Mở thẳng tab lệnh xuất thành phẩm khi đi từ dashboard (?tab=FINISHED_OUTBOUND)
+  const initialTab = new URLSearchParams(location.search).get('tab');
+  const [activeTab, setActiveTab] = useState(isStaff
+    ? (initialTab === 'FINISHED_OUTBOUND' ? 'FINISHED_OUTBOUND' : 'STAFF_TASKS') : 'REQUESTS');
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -210,6 +214,10 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
   const [fgBusy, setFgBusy] = useState(false);
   const [fgFilterStatus, setFgFilterStatus] = useState('ALL');
   const fgBarcodeInputRef = useRef(null);
+  // UC-065 - Nội dung QR lệnh xuất đã quét để mở lệnh; rỗng = chưa quét QR, chưa được quét sản phẩm
+  const [fgQrValue, setFgQrValue] = useState('');
+  // UC-065 - Ô quét QR lệnh xuất ngay trên tab (mở lệnh không cần chọn dòng, giống quét QR đơn khi đóng hàng)
+  const [fgQrInput, setFgQrInput] = useState('');
 
   // Quét bằng camera khi lấy nguyên phụ liệu và thành phẩm. Mỗi lần đọc sẽ đóng camera
   // và đi qua cùng hàm xử lý như khi gõ barcode.
@@ -247,7 +255,8 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
         api.listRequests(),
         api.staffTasks(),
         api.list({ status: 'COMPLETED' }),
-        api.staffUsers().catch(() => ({ data: [] })),
+        // UC-058 - Danh sách nhân viên để phân công chỉ dành cho quản lý kho; nhân viên kho không gọi (API trả 403)
+        isStaff ? Promise.resolve({ data: [] }) : api.staffUsers().catch(() => ({ data: [] })),
         api.options().catch(() => ({ data: { warehouses: [], locations: [], materials: [], sources: [] } })),
         productService.outboundDocuments().catch(() => ({ data: { documents: [] } })),
       ]);
@@ -262,7 +271,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isStaff]);
 
   useEffect(() => {
     refreshAll();
@@ -791,21 +800,72 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     return list.reverse();
   }, [fgPickingDoc]);
 
-  // UC-065 - Quét barcode sản phẩm cho phiếu xuất thành phẩm
+  // UC-065 - Lỗi máy chủ báo QR lệnh chưa quét / không còn đúng (ví dụ quản lý in lại QR): quay về bước quét QR
+  const resetFgQrIfRequired = (err) => {
+    if (err?.code === 'OUTBOUND_QR_REQUIRED') setFgQrValue('');
+  };
+
+  /**
+   * UC-065 - Mở lệnh xuất bằng QR in trên lệnh. expectedDoc: lệnh nhân viên đang mở (QR phải đúng lệnh này);
+   * không truyền thì mở lệnh của QR (ô quét QR trên tab).
+   */
+  const openFgByQr = async (qrCode, expectedDoc = null) => {
+    setFgBusy(true);
+    setFgScanNotice(null);
+    try {
+      const res = await productService.openOutboundByQr(qrCode);
+      const doc = res.data.document;
+      if (expectedDoc && doc.id !== expectedDoc.id) {
+        throw new Error(`QR vừa quét là của lệnh ${doc.documentCode}, không phải lệnh ${expectedDoc.documentCode || expectedDoc.code}.`);
+      }
+      setFgPickingDoc(doc);
+      setFgQrValue(qrCode);
+      setFinishedOutboundDocs((prev) => prev.map((d) => (d.id === doc.id ? doc : d)));
+      setFgScanNotice({ type: 'success', message: `✓ Đã xác nhận QR lệnh ${doc.documentCode}. Quét barcode từng chiếc thuộc lệnh này.`, scannedCode: '' });
+      playScanSound(true);
+      return '';
+    } catch (err) {
+      const message = errorMessage(err);
+      setFgScanNotice({ type: 'error', message, scannedCode: '' });
+      playScanSound(false);
+      return message;
+    } finally {
+      setFgBusy(false);
+      setFgScannedBarcode('');
+      setTimeout(() => fgBarcodeInputRef.current?.focus(), 50);
+    }
+  };
+
+  // UC-065 - Ô quét QR lệnh xuất trên tab: mở thẳng trạm soạn hàng của lệnh đó
+  const handleFgQrInputSubmit = async (event) => {
+    event.preventDefault();
+    const code = fgQrInput.trim();
+    if (!code) return;
+    setFgQrInput('');
+    setError('');
+    const failure = await openFgByQr(code);
+    if (failure) setError(failure);
+  };
+
+  // UC-065 - Trạm soạn hàng: bước 1 quét QR lệnh xuất, bước 2 quét barcode từng chiếc thuộc lệnh
   const handleFgScanBarcode = async (barcodeToScan = fgScannedBarcode) => {
     const code = String(barcodeToScan || '').trim().toUpperCase();
     if (!code) {
-      const msg = 'Vui lòng quét hoặc nhập mã barcode';
+      const msg = fgQrValue ? 'Vui lòng quét hoặc nhập mã barcode' : 'Vui lòng quét QR in trên lệnh xuất kho';
       setFgScanNotice({ type: 'error', message: msg, scannedCode: '' });
       playScanSound(false);
       fgBarcodeInputRef.current?.focus();
       return;
     }
     if (!fgPickingDoc) return;
+    if (!fgQrValue) {
+      await openFgByQr(code, fgPickingDoc);
+      return;
+    }
     setFgBusy(true);
     setFgScanNotice(null);
     try {
-      const res = await productService.scanOutboundBarcode(fgPickingDoc.id, code);
+      const res = await productService.scanOutboundBarcode(fgPickingDoc.id, code, fgQrValue);
       const updatedDoc = res.data.document;
       setFgPickingDoc(updatedDoc);
       setFinishedOutboundDocs((prev) =>
@@ -823,6 +883,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
       }, 50);
     } catch (err) {
       const msg = errorMessage(err);
+      resetFgQrIfRequired(err);
       setFgScanNotice({
         type: 'error',
         message: msg,
@@ -843,7 +904,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     if (!fgPickingDoc) return;
     setFgBusy(true);
     try {
-      const res = await productService.removeOutboundScan(fgPickingDoc.id, barcode, skuId);
+      const res = await productService.removeOutboundScan(fgPickingDoc.id, barcode, skuId, fgQrValue);
       const updatedDoc = res.data.document;
       setFgPickingDoc(updatedDoc);
       setFinishedOutboundDocs((prev) =>
@@ -856,6 +917,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
       });
       playScanSound(true);
     } catch (err) {
+      resetFgQrIfRequired(err);
       setFgScanNotice({
         type: 'error',
         message: errorMessage(err),
@@ -885,14 +947,17 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
 
     setFgBusy(true);
     try {
-      const res = await productService.confirmOutboundDispatch(fgPickingDoc.id);
+      const res = await productService.confirmOutboundDispatch(fgPickingDoc.id, fgQrValue);
       stopFgCamera();
       setFgPickingDoc(null);
+      setFgQrValue('');
       playScanSound(true);
       setMessage(res.data.message || `Đã xuất kho thành công ${totalScanned} sản phẩm!`);
       await refreshAll();
     } catch (err) {
-      setError(errorMessage(err));
+      resetFgQrIfRequired(err);
+      // UC-065 - Lỗi hiện ngay trong trạm soạn hàng (hộp thoại che thông báo của trang)
+      setFgScanNotice({ type: 'error', message: errorMessage(err), scannedCode: '' });
       playScanSound(false);
     } finally {
       setFgBusy(false);
@@ -900,8 +965,10 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
   };
 
   // UC-065 - Mở trạm soạn hàng cho một phiếu xuất thành phẩm
+  // Mở từ danh sách thì phải quét QR in trên lệnh trước (bước 1) rồi mới quét sản phẩm (bước 2).
   const openFgPickingModal = (doc) => {
     setFgPickingDoc(doc);
+    setFgQrValue('');
     setFgScanNotice(null);
     setFgScannedBarcode('');
     setTimeout(() => {
@@ -1237,10 +1304,19 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
             <div>
               <h2 style={{ margin: 0 }}>Lệnh xuất kho thành phẩm</h2>
               <p style={{ margin: '4px 0 0 0', color: 'var(--ara-text-muted)', fontSize: 13 }}>
-                Danh sách yêu cầu xuất kho từ Quản lý. Nhân viên kho tiến hành lấy hàng, quét mã barcode và xuất kho.
+                Mỗi lệnh là một đơn xuất kèm ghi chú của Quản lý kho. Giống đóng hàng: quét QR in trên lệnh, quét barcode từng chiếc thuộc lệnh rồi xác nhận xuất kho.
               </p>
             </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              {/* UC-065 - Quét QR lệnh xuất để mở thẳng trạm soạn hàng của lệnh đó */}
+              <form onSubmit={handleFgQrInputSubmit} style={{ display: 'flex', gap: 6 }}>
+                <input value={fgQrInput} onChange={(e) => setFgQrInput(e.target.value)} disabled={fgBusy}
+                  aria-label="QR lệnh xuất kho" placeholder="Quét QR lệnh xuất kho…"
+                  style={{ padding: '8px 12px', border: '1px solid #d4c7b8', borderRadius: 8, fontSize: 13, minWidth: 220 }} />
+                <button type="submit" className="primary" disabled={fgBusy || !fgQrInput.trim()} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+                  <QrCode size={14} /> Mở lệnh
+                </button>
+              </form>
               <button onClick={refreshAll} disabled={loading} className="btn-ara-secondary" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <RefreshCw size={14} className={loading ? 'spin' : ''} />
                 Làm mới
@@ -2238,6 +2314,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                 onClick={() => {
                   stopFgCamera();
                   setFgPickingDoc(null);
+                  setFgQrValue('');
                 }}
                 style={{ background: 'transparent', border: 'none', fontSize: 24, cursor: 'pointer', color: '#766a5e' }}
               >
@@ -2246,6 +2323,28 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
             </header>
 
             <div className="mo-modal-body" style={{ maxHeight: '72vh', overflowY: 'auto', padding: 20 }}>
+              {/* UC-065 - Các bước như đóng hàng: 1 quét QR lệnh, 2 quét barcode từng chiếc, 3 xác nhận xuất */}
+              <ol className="mo-fg-steps">
+                <li className={!fgQrValue ? 'is-current' : ''}>1 <span>Quét QR lệnh xuất</span></li>
+                <li className={fgQrValue ? 'is-current' : ''}>2 <span>Quét barcode từng chiếc</span></li>
+                <li className={fgQrValue && fgPickingDoc.isAllScanned ? 'is-current' : ''}>3 <span>Xác nhận xuất kho</span></li>
+              </ol>
+              {fgPickingDoc.note && (
+                <div style={{ padding: '10px 14px', borderRadius: 8, background: '#fff8e6', border: '1px solid #f0dca8', marginBottom: 12, fontSize: 13 }}>
+                  <strong>Ghi chú của quản lý kho:</strong> {fgPickingDoc.note}
+                </div>
+              )}
+              {/* UC-065 - Lệnh tạo trước khi có QR: quản lý kho phải in QR lệnh thì nhân viên mới quét mở lệnh được */}
+              {!fgQrValue && fgPickingDoc.hasQr === false && (
+                <div role="alert" style={{ padding: '10px 14px', borderRadius: 8, background: '#fff0ed', border: '1px solid #f5c6cb', color: '#a52e20', marginBottom: 12, fontSize: 13, fontWeight: 600 }}>
+                  Lệnh {fgPickingDoc.documentCode || fgPickingDoc.code} chưa có QR. Nhờ Quản lý kho bấm "In QR lệnh" ở trang Lệnh xuất thành phẩm, rồi quét QR trên phiếu in để bắt đầu.
+                </div>
+              )}
+              {!fgQrValue && fgPickingDoc.hasQr !== false && (
+                <div role="status" style={{ padding: '10px 14px', borderRadius: 8, background: '#eef4ff', border: '1px solid #c3d9ff', color: '#1a3e8c', marginBottom: 12, fontSize: 13, fontWeight: 600 }}>
+                  Quét QR in trên lệnh xuất {fgPickingDoc.documentCode || fgPickingDoc.code} để bắt đầu. Chưa quét QR thì chưa quét được sản phẩm.
+                </div>
+              )}
               {/* Thanh tiến độ */}
               {(() => {
                 const totalScanned = fgPickingDoc.totalScannedQty || 0;
@@ -2402,7 +2501,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                       </button>
                     </div>
                     {fgCameraActive && <div className="putaway-reticle" />}
-                    <p>{fgCameraActive ? 'Đưa mã vạch của sản phẩm (tem ARA... hoặc tem SKU) vào khung' : 'Bấm Mở camera để quét trực tiếp hoặc dùng súng quét mã bên dưới'}</p>
+                    <p>{fgCameraActive ? (fgQrValue ? 'Đưa tem barcode của từng chiếc (ARA...) vào khung' : 'Đưa QR in trên lệnh xuất vào khung') : 'Bấm Mở camera để quét trực tiếp hoặc dùng súng quét mã bên dưới'}</p>
                   </div>
 
                   {/* Form nhập barcode */}
@@ -2418,7 +2517,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                       type="text"
                       value={fgScannedBarcode}
                       onChange={(e) => setFgScannedBarcode(e.target.value)}
-                      placeholder="Quét hoặc nhập mã barcode (ARA... hoặc SKU)..."
+                      placeholder={fgQrValue ? "Quét tem barcode từng chiếc (ARA...)" : "Quét QR in trên lệnh xuất kho"}
                       disabled={fgBusy}
                       autoFocus
                       style={{
@@ -2478,7 +2577,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                               type="button"
                               title="Hủy mã này"
                               onClick={() => handleFgRemoveScan(barcode, skuId)}
-                              disabled={fgBusy}
+                              disabled={fgBusy || !fgQrValue}
                               style={{
                                 background: 'transparent',
                                 border: 'none',
@@ -2513,6 +2612,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                 onClick={() => {
                   stopFgCamera();
                   setFgPickingDoc(null);
+                  setFgQrValue('');
                 }}
               >
                 Lưu tạm & Đóng
@@ -2520,7 +2620,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
               <button
                 type="button"
                 className="primary"
-                disabled={fgBusy || (fgPickingDoc.totalScannedQty || 0) === 0}
+                disabled={fgBusy || !fgQrValue || (fgPickingDoc.totalScannedQty || 0) === 0}
                 onClick={handleFgConfirmOutbound}
                 style={{
                   display: 'inline-flex',

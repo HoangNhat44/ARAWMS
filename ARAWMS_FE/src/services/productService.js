@@ -22,9 +22,12 @@ export const productService = {
   // UC-065 - Phiếu xuất thành phẩm: xem, quét barcode, gỡ mã quét nhầm, xác nhận xuất
   outboundDocuments: () => api.get('/products/bulk/outbound-documents'),
   outboundDocumentDetail: (id) => api.get(`/products/bulk/outbound-documents/${id}`),
-  scanOutboundBarcode: (id, barcode) => api.post(`/products/bulk/outbound-documents/${id}/scan`, { barcode }),
-  removeOutboundScan: (id, barcode, skuId) => api.post(`/products/bulk/outbound-documents/${id}/remove-scan`, { barcode, skuId }),
-  confirmOutboundDispatch: (id) => api.post(`/products/bulk/outbound-documents/${id}/confirm`),
+  // UC-065 - QR lệnh xuất thành phẩm: quản lý lấy để in; nhân viên quét để mở lệnh, mọi thao tác soạn / xuất gửi kèm QR đã quét
+  outboundDocumentQr: (id) => api.get(`/products/bulk/outbound-documents/${id}/qr`),
+  openOutboundByQr: (qrValue) => api.post('/products/bulk/outbound-documents/open-by-qr', { qrValue }),
+  scanOutboundBarcode: (id, barcode, qrValue) => api.post(`/products/bulk/outbound-documents/${id}/scan`, { barcode, qrValue }),
+  removeOutboundScan: (id, barcode, skuId, qrValue) => api.post(`/products/bulk/outbound-documents/${id}/remove-scan`, { barcode, skuId, qrValue }),
+  confirmOutboundDispatch: (id, qrValue) => api.post(`/products/bulk/outbound-documents/${id}/confirm`, { qrValue }),
   // UC-061 - Phân bổ vị trí cho phiếu nhập thành phẩm đang chờ
   pendingReceipts: () => api.get('/products/bulk/documents/pending-allocation'),
   receiptDetail: (id) => api.get(`/products/bulk/documents/${id}`),
