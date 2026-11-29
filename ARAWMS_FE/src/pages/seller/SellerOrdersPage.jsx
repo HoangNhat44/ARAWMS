@@ -276,17 +276,37 @@ const SellerOrdersPage = () => {
   };
 
   /**
-   * Lọc theo kênh (Đa kênh: Shopee, TikTok, Facebook, POS, Excel)
+   * Lọc theo kênh (tách bạch từng kênh: Shopee, TikTok, Facebook, POS, Excel tổng hợp — đồng bộ 100% với BE)
    */
   const filteredOrders = useMemo(() => {
     return orders.filter((ord) => {
       if (channelFilter === 'POS') {
-        return ord.orderType === 'POS_DIRECT' || ord.channel === 'POS_OFFLINE';
+        return (
+          ord.orderType === 'POS_DIRECT' ||
+          ord.channel === 'POS_OFFLINE' ||
+          ord.sourceDetails?.sourceType === 'POS'
+        );
       }
-      if (channelFilter === 'SHOPEE') return ord.channel === 'SHOPEE' || ord.sourceDetails?.sourceType === 'SHOPEE_STORE';
-      if (channelFilter === 'TIKTOK') return ord.channel === 'TIKTOK' || ord.sourceDetails?.sourceType === 'TIKTOK_SHOP';
-      if (channelFilter === 'FACEBOOK') return ord.channel === 'FACEBOOK' || ord.channel === 'FACEBOOK_MESSENGER' || ord.sourceDetails?.sourceType === 'FANPAGE';
-      if (channelFilter === 'EXCEL_IMPORT') return ord.channel === 'EXCEL_IMPORT' || ord.importStatus !== 'NONE' || ord.sourceDetails?.sourceType === 'EXCEL_CUSTOM';
+      if (channelFilter === 'SHOPEE') {
+        return ord.channel === 'SHOPEE' || ord.sourceDetails?.sourceType === 'SHOPEE_STORE';
+      }
+      if (channelFilter === 'TIKTOK') {
+        return ord.channel === 'TIKTOK' || ord.sourceDetails?.sourceType === 'TIKTOK_SHOP';
+      }
+      if (channelFilter === 'FACEBOOK') {
+        const isNonFb =
+          ord.orderType === 'POS_DIRECT' ||
+          ['POS_OFFLINE', 'SHOPEE', 'TIKTOK', 'EXCEL_IMPORT', 'ZALO', 'HOTLINE', 'DIRECT_OTHER'].includes(ord.channel) ||
+          ['POS', 'SHOPEE_STORE', 'TIKTOK_SHOP', 'EXCEL_CUSTOM'].includes(ord.sourceDetails?.sourceType);
+        return (
+          !isNonFb &&
+          (['FACEBOOK', 'FACEBOOK_MESSENGER'].includes(ord.channel) ||
+            ord.sourceDetails?.sourceType === 'FANPAGE')
+        );
+      }
+      if (channelFilter === 'EXCEL_IMPORT') {
+        return ord.channel === 'EXCEL_IMPORT' || ord.sourceDetails?.sourceType === 'EXCEL_CUSTOM';
+      }
       return true;
     });
   }, [orders, channelFilter]);
@@ -614,7 +634,7 @@ const SellerOrdersPage = () => {
         {PANCAKE_STATUSES.map((st) => {
           const count = statusCounts[st.countKey] !== undefined ? statusCounts[st.countKey] : 0;
           const isActive = statusFilter === st.key;
-          const isZero = count === 0 && st.key !== 'ALL';
+          const isZero = count === 0 && st.countKey !== 'ALL';
           return (
             <button
               key={st.key}
