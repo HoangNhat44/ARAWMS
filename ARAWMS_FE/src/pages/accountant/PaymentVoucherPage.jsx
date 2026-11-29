@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   FileText,
   Plus,
@@ -34,6 +34,8 @@ import {
 } from 'lucide-react';
 import accountantProcurementApi from '../../services/accountantProcurementApi.js';
 import { validatePaymentVoucherForm } from '../../utils/procurementValidation.js';
+import AccountantRefundRequestsPanel from '../../components/accountant/AccountantRefundRequestsPanel.jsx';
+import './paymentVoucher.css';
 
 // Trạng thái phiếu chi (Ngắn gọn, chuẩn nghiệp vụ, chống tràn chữ)
 const VOUCHER_STATUS_CONFIG = {
@@ -76,6 +78,7 @@ const CATEGORY_LABELS = {
   OPERATIONAL_EXPENSE: 'Chi phí vận hành',
 };
 
+// Trả về cấu hình nhãn và màu sắc badge trạng thái của phiếu thu/chi (DRAFT, CONFIRMED, PAID, CANCELLED)
 const getVoucherStatusBadge = (voucher) => {
   const isCashIn = voucher.flowType === 'CASH_IN';
   if (voucher.status === 'PAID') {
@@ -118,9 +121,11 @@ const getVoucherStatusBadge = (voucher) => {
   };
 };
 
+// Định dạng số tiền sang đơn vị tiền tệ VND
 const formatVnd = (amount) =>
   Number(amount || 0).toLocaleString('vi-VN') + ' đ';
 
+// Định dạng ngày sang dd/mm/yyyy
 const formatDate = (val) => {
   if (!val) return '—';
   try {
@@ -131,6 +136,7 @@ const formatDate = (val) => {
   }
 };
 
+// Định dạng ngày giờ sang dd/mm/yyyy hh:mm
 const formatDateTime = (val) => {
   if (!val) return '—';
   try {
@@ -146,6 +152,7 @@ const formatDateTime = (val) => {
 /**
  * Nén ảnh tự động trên trình duyệt trước khi chuyển sang Base64
  */
+// Nén ảnh chứng từ thanh toán trên trình duyệt (Canvas -> JPEG Base64) để giảm dung lượng khi đính kèm
 const compressImage = (file, maxWidth = 1600, quality = 0.82) => {
   return new Promise((resolve) => {
     const reader = new FileReader();
@@ -176,6 +183,7 @@ const compressImage = (file, maxWidth = 1600, quality = 0.82) => {
 /**
  * Lấy danh sách các đợt thanh toán hợp đồng (Bao gồm Đặt cọc và các Đợt paymentSchedule)
  */
+// Trích xuất danh sách các đợt thanh toán (đặt cọc + từng đợt) của một hợp đồng nhà cung cấp
 const getContractInstallments = (contract) => {
   if (!contract) return [];
   const list = [];
@@ -223,6 +231,7 @@ const getContractInstallments = (contract) => {
 /**
  * Lấy Map các đợt đã có phiếu chi (CONFIRMED/PAID/DRAFT) cho hợp đồng
  */
+// Quét danh sách phiếu chi hiện có để tìm các đợt thanh toán của hợp đồng đã được lập phiếu (chống chi trùng đợt)
 const getPaidInstallmentsForContract = (contractId, voucherList) => {
   const map = new Map();
   if (!contractId || !Array.isArray(voucherList)) return map;
@@ -255,14 +264,37 @@ const getPaidInstallmentsForContract = (contractId, voucherList) => {
 
 // UC: Lập phiếu chi tiền mặt & ngân hàng (Accountant tự duyệt & giải ngân)
 const PaymentVoucherPage = () => {
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const preselectedSupplierId = searchParams.get('supplierId') || '';
   const preselectedContractId = searchParams.get('contractId') || '';
+  const returnTo = searchParams.get('returnTo') || '';
+  const tabParam = searchParams.get('tab') || '';
+  const rmaIdParam = searchParams.get('rmaId') || '';
+  const shouldReturnToDebts = returnTo === 'debts' || Boolean(preselectedSupplierId);
 
-  // Tab: 'VOUCHER_LIST' | 'CREATE_VOUCHER'
+  // Tab: 'VOUCHER_LIST' | 'CREATE_VOUCHER' | 'REFUND_REQUESTS'
   const [activeTab, setActiveTab] = useState(
-    preselectedSupplierId || preselectedContractId ? 'CREATE_VOUCHER' : 'VOUCHER_LIST'
+    tabParam === 'refund_requests' || rmaIdParam
+      ? 'REFUND_REQUESTS'
+      : preselectedSupplierId || preselectedContractId || returnTo === 'debts'
+      ? 'CREATE_VOUCHER'
+      : 'VOUCHER_LIST'
   );
+  const [pendingRefundCount, setPendingRefundCount] = useState(0);
+
+  useEffect(() => {
+    if (tabParam === 'refund_requests' || rmaIdParam) {
+      setActiveTab('REFUND_REQUESTS');
+    }
+  }, [tabParam, rmaIdParam]);
+
+  useEffect(() => {
+    accountantProcurementApi
+      .getRmaRefundRequests({ status: 'PENDING_ACCOUNTANT' })
+      .then((list) => setPendingRefundCount(Array.isArray(list) ? list.length : 0))
+      .catch(() => {});
+  }, []);
 
   const [vouchers, setVouchers] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -329,6 +361,7 @@ const PaymentVoucherPage = () => {
   const [formErrors, setFormErrors] = useState({});
 
   // 1. Tải dữ liệu ban đầu
+  // [UC-112] View Cash Flow History - Tải danh sách lịch sử phiếu thu/chi và danh mục liên quan
   const loadData = async () => {
     try {
       setLoading(true);
@@ -416,6 +449,7 @@ const PaymentVoucherPage = () => {
   }, []);
 
   // 2. Điền thông tin nhà cung ứng vào form khi được chọn
+  // Tự động điền thông tin người nhận, số tài khoản ngân hàng và công nợ của nhà cung cấp vào form phiếu chi
   const applySupplierToForm = (supplier, contractId = '') => {
     if (!supplier) return;
     setVoucherForm((prev) => ({
@@ -440,6 +474,7 @@ const PaymentVoucherPage = () => {
     }));
   };
 
+  // Cập nhật tổng số tiền và lý do chi trên form dựa trên danh sách các đợt thanh toán hợp đồng đã chọn
   const updateFormWithSelectedInstallments = (contract, selectedNums) => {
     if (!contract) return;
     const contractId = contract._id || contract.id;
@@ -480,6 +515,7 @@ const PaymentVoucherPage = () => {
     }));
   };
 
+  // [UC-113] Xử lý khi kế toán chọn Nhà cung cấp trong form lập phiếu chi (tự động lọc hợp đồng ACTIVE liên quan)
   const handleSelectSupplier = (supplierId) => {
     const found = suppliers.find((s) => (s._id || s.id) === supplierId);
     setFormErrors((prev) => {
@@ -514,6 +550,7 @@ const PaymentVoucherPage = () => {
     }
   };
 
+  // [UC-113] Xử lý khi kế toán chọn Hợp đồng cụ thể (tự động chọn đợt thanh toán chưa trả tiếp theo)
   const handleContractChange = (contractId) => {
     setFormErrors((prev) => {
       const next = { ...prev };
@@ -583,6 +620,7 @@ const PaymentVoucherPage = () => {
     }
   };
 
+  // [UC-113] Chọn/bỏ chọn một đợt thanh toán trong hợp đồng (hỗ trợ chế độ đơn đợt và gom nhiều đợt tuần tự)
   const handleToggleInstallment = (inst, instIdx) => {
     if (!selectedContract) return;
     const instList = currentContractInstallments;
@@ -648,6 +686,7 @@ const PaymentVoucherPage = () => {
     updateFormWithSelectedInstallments(selectedContract, newSelectedNums);
   };
 
+  // Chuyển chế độ chọn đợt thanh toán giữa thanh toán đơn đợt (SINGLE) và gộp nhiều đợt (MULTI)
   const handleSwitchInstallmentMode = (mode) => {
     setInstallmentMode(mode);
     setFormErrors((prev) => {
@@ -679,6 +718,7 @@ const PaymentVoucherPage = () => {
     }
   };
 
+  // [UC-113] Create Cash Flow Voucher - Mở form lập mới phiếu thu (CASH_IN) hoặc phiếu chi (CASH_OUT)
   const handleOpenCreateVoucher = (targetFlow = 'CASH_OUT') => {
     setFormErrors({});
     setFeedback(null);
@@ -750,11 +790,13 @@ const PaymentVoucherPage = () => {
     setActiveTab('CREATE_VOUCHER');
   };
 
+  // Chuyển loại chứng từ đang lập giữa Phiếu chi (CASH_OUT) và Phiếu thu (CASH_IN) và đặt lại hạng mục mặc định
   const switchFormFlowType = (targetFlow) => {
     if (voucherForm.flowType === targetFlow) return;
     handleOpenCreateVoucher(targetFlow);
   };
 
+  // Cập nhật hạng mục thu/chi và tự động thiết lập loại đối tượng thụ hưởng tương ứng
   const handleCategoryChange = (catCode) => {
     setFormErrors((prev) => {
       const next = { ...prev };
@@ -827,6 +869,7 @@ const PaymentVoucherPage = () => {
   };
 
   // 3. Tải và nén ảnh chứng từ đính kèm
+  // Đọc, nén và đính kèm ảnh chứng từ thanh toán (hóa đơn/ủy nhiệm chi) vào phiếu thu/chi
   const handlePhotoUpload = async (e) => {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
@@ -878,6 +921,7 @@ const PaymentVoucherPage = () => {
     e.target.value = '';
   };
 
+  // Xóa một ảnh chứng từ đính kèm khỏi danh sách trên form
   const handleRemovePhoto = (photoIdx) => {
     setVoucherForm((prev) => ({
       ...prev,
@@ -886,6 +930,7 @@ const PaymentVoucherPage = () => {
   };
 
   // 4. Lưu phiếu thu / chi (Mặc định CONFIRMED sẵn sàng thu/chi tiền)
+  // [UC-113] Create Cash Flow Voucher - Lưu phiếu thu/chi mới (nháp, duyệt hoặc chi tiền ngay)
   const handleSubmitVoucher = async (targetStatus = 'CONFIRMED', andDisburseImmediately = false) => {
     const isCashIn = voucherForm.flowType === 'CASH_IN';
     const submissionForm = {
@@ -963,6 +1008,7 @@ const PaymentVoucherPage = () => {
   };
 
   // 5. Thao tác Xác nhận duyệt phiếu (DRAFT -> CONFIRMED)
+  // [UC-113] Create Cash Flow Voucher - Xác nhận duyệt phiếu chi (DRAFT -> CONFIRMED)
   const handleConfirmVoucher = async (voucher) => {
     const voucherId = voucher._id || voucher.id;
     try {
@@ -988,6 +1034,7 @@ const PaymentVoucherPage = () => {
   };
 
   // 6. Thao tác Thực chi tiền (CONFIRMED -> PAID)
+  // [UC-113] Mở modal xác nhận chi tiền thực tế (nhập mã giao dịch/ngày chi) cho phiếu ở trạng thái CONFIRMED
   const handleOpenDisbursementModal = (voucher) => {
     setDisbursementModalVoucher(voucher);
     setDisbursementForm({
@@ -996,6 +1043,7 @@ const PaymentVoucherPage = () => {
     });
   };
 
+  // [UC-113] Create Cash Flow Voucher - Xác nhận giải ngân / chi tiền thực tế (CONFIRMED -> PAID)
   const handleExecutePaymentSubmit = async (e) => {
     e.preventDefault();
     if (!disbursementModalVoucher) return;
@@ -1009,6 +1057,10 @@ const PaymentVoucherPage = () => {
         text: res.message || `Đã xác nhận chi tiền thành công cho phiếu chi [${disbursementModalVoucher.voucherCode}].`,
       });
       setDisbursementModalVoucher(null);
+      if (shouldReturnToDebts) {
+        navigate('/accountant/supplier-debts');
+        return;
+      }
       await loadData();
       if (selectedVoucherForDetail?._id === voucherId) {
         setSelectedVoucherForDetail(res.data);
@@ -1025,11 +1077,13 @@ const PaymentVoucherPage = () => {
   };
 
   // 7. Thao tác Hủy phiếu chi
+  // [UC-113] Mở modal nhập lý do hủy cho phiếu thu/chi chưa thanh toán
   const handleOpenCancelModal = (voucher) => {
     setCancelModalVoucher(voucher);
     setCancellationReason('');
   };
 
+  // [UC-113] Create Cash Flow Voucher - Hủy phiếu chi chưa thanh toán
   const handleCancelVoucherSubmit = async (e) => {
     e.preventDefault();
     if (!cancelModalVoucher) return;
@@ -1178,16 +1232,13 @@ const PaymentVoucherPage = () => {
   }, [voucherForm.contractId, vouchers]);
 
   return (
-    <div className="wms-page-container">
+    <div className="wms-page-container ara-pv-page">
       {/* Header Banner */}
       <section className="wms-page-header">
         <div>
-          <h1 className="wms-page-title">Quản lý Chứng từ Dòng tiền & Phiếu Thu / Chi (Cash Flow Vouchers)</h1>
-          <p className="wms-page-subtitle">
-            Theo dõi dòng tiền vào (Thu COD đối soát từ GHN) & dòng tiền ra (Chi trả NCC, cước phí, hoàn tiền khách), hạch toán quỹ tiền mặt và ngân hàng
-          </p>
+          <h1 className="wms-page-title">Quản lý Chứng từ Dòng tiền & Phiếu Thu / Chi</h1>
         </div>
-        <div className="wms-header-actions" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+        <div className="wms-header-actions ara-pv-header-actions">
           <button
             type="button"
             className="wms-btn wms-btn-default"
@@ -1297,7 +1348,33 @@ const PaymentVoucherPage = () => {
           <ArrowDownRight size={16} color="#15803D" />
           <span>Biểu mẫu Lập Phiếu Thu Mới</span>
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'REFUND_REQUESTS'}
+          className={`wms-tab-btn ${activeTab === 'REFUND_REQUESTS' ? 'active' : ''}`}
+          onClick={() => setActiveTab('REFUND_REQUESTS')}
+        >
+          <RotateCcw size={16} color="#8A6A46" />
+          <span>
+            Yêu cầu hoàn tiền bán hàng
+            {pendingRefundCount > 0 ? ` (${pendingRefundCount})` : ''}
+          </span>
+        </button>
       </div>
+
+      {/* ========================================================================= */}
+      {/* TAB 3: YÊU CẦU TẠO PHIẾU CHI HOÀN TIỀN TỪ SELLER (RMA)                   */}
+      {/* ========================================================================= */}
+      {activeTab === 'REFUND_REQUESTS' && (
+        <AccountantRefundRequestsPanel
+          initialRmaId={rmaIdParam}
+          onPendingCountChange={setPendingRefundCount}
+          onRefundApproved={() => {
+            loadData();
+          }}
+        />
+      )}
 
       {/* ========================================================================= */}
       {/* TAB 1: DANH SÁCH CHỨNG TỪ DÒNG TIỀN (THU & CHI)                          */}
@@ -1305,148 +1382,66 @@ const PaymentVoucherPage = () => {
       {activeTab === 'VOUCHER_LIST' && (
         <>
           {/* BĂNG THỐNG KÊ KPI DÒNG TIỀN (ARA EDITORIAL STANDARD) */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-              gap: '14px',
-              marginBottom: '16px',
-            }}
-          >
+          <div className="ara-pv-kpi-grid">
             {/* Card 1: Tổng thu */}
-            <div
-              style={{
-                background: '#fff',
-                border: '1px solid #e2e8f0',
-                borderRadius: '8px',
-                padding: '14px 18px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '14px',
-                boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
-              }}
-            >
-              <div
-                style={{
-                  width: '42px',
-                  height: '42px',
-                  borderRadius: '8px',
-                  background: '#dcfce7',
-                  color: '#15803d',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
+            <div className="ara-pv-kpi-card">
+              <div className="ara-pv-kpi-icon" style={{ background: '#dcfce7', color: '#15803d' }}>
                 <ArrowDownLeft size={22} />
               </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: '11.5px', color: '#64748b', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                  Tổng tiền đã thu (CASH-IN)
-                </div>
-                <div style={{ fontSize: '18px', fontWeight: 700, color: '#15803d', marginTop: '2px' }}>
+              <div className="ara-pv-kpi-body">
+                <div className="ara-pv-kpi-label">Tổng tiền đã thu</div>
+                <div className="ara-pv-kpi-value" style={{ color: '#15803d' }}>
                   +{formatVnd(kpiStats.totalCashIn)}
                 </div>
-                <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '1px' }}>
+                <div className="ara-pv-kpi-sub">
                   {kpiStats.cashInCount} phiếu (Gồm thu COD đối soát GHN)
                 </div>
               </div>
             </div>
 
             {/* Card 2: Tổng chi */}
-            <div
-              style={{
-                background: '#fff',
-                border: '1px solid #e2e8f0',
-                borderRadius: '8px',
-                padding: '14px 18px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '14px',
-                boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
-              }}
-            >
-              <div
-                style={{
-                  width: '42px',
-                  height: '42px',
-                  borderRadius: '8px',
-                  background: '#fee2e2',
-                  color: '#b91c1c',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
+            <div className="ara-pv-kpi-card">
+              <div className="ara-pv-kpi-icon" style={{ background: '#fee2e2', color: '#b91c1c' }}>
                 <ArrowUpRight size={22} />
               </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: '11.5px', color: '#64748b', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                  Tổng tiền đã chi (CASH-OUT)
-                </div>
-                <div style={{ fontSize: '18px', fontWeight: 700, color: '#b91c1c', marginTop: '2px' }}>
+              <div className="ara-pv-kpi-body">
+                <div className="ara-pv-kpi-label">Tổng tiền đã chi</div>
+                <div className="ara-pv-kpi-value" style={{ color: '#b91c1c' }}>
                   -{formatVnd(kpiStats.totalCashOut)}
                 </div>
-                <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '1px' }}>
+                <div className="ara-pv-kpi-sub">
                   {kpiStats.cashOutCount} phiếu (Chi trả NCC, cước phí...)
                 </div>
               </div>
             </div>
 
             {/* Card 3: Dòng tiền thuần */}
-            <div
-              style={{
-                background: '#fff',
-                border: '1px solid #e2e8f0',
-                borderRadius: '8px',
-                padding: '14px 18px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '14px',
-                boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
-              }}
-            >
+            <div className="ara-pv-kpi-card">
               <div
+                className="ara-pv-kpi-icon"
                 style={{
-                  width: '42px',
-                  height: '42px',
-                  borderRadius: '8px',
                   background: kpiStats.netCashFlow >= 0 ? '#f0fdf4' : '#fff7ed',
                   color: kpiStats.netCashFlow >= 0 ? '#16a34a' : '#c2410c',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
                 }}
               >
                 {kpiStats.netCashFlow >= 0 ? <TrendingUp size={22} /> : <TrendingDown size={22} />}
               </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: '11.5px', color: '#64748b', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                  Dòng tiền thuần (Net Cash Flow)
-                </div>
+              <div className="ara-pv-kpi-body">
+                <div className="ara-pv-kpi-label">Dòng tiền thuần</div>
                 <div
-                  style={{
-                    fontSize: '18px',
-                    fontWeight: 700,
-                    color: kpiStats.netCashFlow >= 0 ? '#15803d' : '#b91c1c',
-                    marginTop: '2px',
-                  }}
+                  className="ara-pv-kpi-value"
+                  style={{ color: kpiStats.netCashFlow >= 0 ? '#15803d' : '#b91c1c' }}
                 >
                   {kpiStats.netCashFlow >= 0 ? '+' : ''}
                   {formatVnd(kpiStats.netCashFlow)}
                 </div>
-                <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '1px' }}>
-                  Chênh lệch Thu - Chi thực tế
-                </div>
+                <div className="ara-pv-kpi-sub">Chênh lệch Thu - Chi thực tế</div>
               </div>
             </div>
           </div>
 
           {/* Quick Flow Filter Pills */}
-          <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', flexWrap: 'wrap' }}>
+          <div className="ara-pv-quick-pills">
             <button
               type="button"
               className={`wms-btn wms-btn-sm ${flowTypeFilter === 'ALL' ? 'wms-btn-primary' : 'wms-btn-default'}`}
@@ -1486,8 +1481,8 @@ const PaymentVoucherPage = () => {
           </div>
 
           {/* Bộ lọc Filter Bar */}
-          <section className="wms-filter-bar">
-            <div className="wms-filter-group">
+          <section className="ara-pv-filter-bar">
+            <div className="ara-pv-filter-grid">
               <div className="wms-filter-field search-wide">
                 <label htmlFor="pv-search" className="wms-label">
                   Tìm kiếm Mã phiếu / Người nhận / ĐVVC / Lý do
@@ -1594,16 +1589,16 @@ const PaymentVoucherPage = () => {
           </section>
 
           {/* Bảng danh sách Phiếu Thu/Chi - Chống tràn ngang tuyệt đối */}
-          <section className="wms-table-card">
-            <div className="wms-table-scroll no-horizontal-scroll">
-              <table className="wms-table wms-table-responsive-fit">
+          <section className="ara-pv-table-card">
+            <div className="ara-pv-table-wrap">
+              <table className="ara-pv-table">
                 <colgroup>
-                  <col style={{ width: '15%' }} />
-                  <col style={{ width: '17%' }} />
-                  <col style={{ width: '20%' }} />
-                  <col style={{ width: '15%' }} />
-                  <col style={{ width: '13%' }} />
-                  <col style={{ width: '20%' }} />
+                  <col style={{ width: '16%' }} />
+                  <col style={{ width: '19%' }} />
+                  <col style={{ width: '21%' }} />
+                  <col style={{ width: '14%' }} />
+                  <col style={{ width: '12%' }} />
+                  <col style={{ width: '18%' }} />
                 </colgroup>
                 <thead>
                   <tr>
@@ -1638,7 +1633,7 @@ const PaymentVoucherPage = () => {
                           onClick={() => setSelectedVoucherForDetail(v)}
                           title="Nhấn vào hàng để xem hồ sơ chi tiết và chứng từ đính kèm"
                         >
-                          <td>
+                          <td data-label="Mã chứng từ & Ngày">
                             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                               <span className="wms-code-pill">{v.voucherCode}</span>
                               {isCashIn ? (
@@ -1686,14 +1681,14 @@ const PaymentVoucherPage = () => {
                               {formatDate(v.voucherDate)}
                             </div>
                           </td>
-                          <td>
+                          <td data-label="Hạng mục & Hình thức">
                             <div style={{ fontWeight: 600 }}>{catName}</div>
                             <div className="wms-helper-text" style={{ fontSize: '11px' }}>
                               {v.paymentMethod === 'BANK_TRANSFER'
                                 ? 'Chuyển khoản NH'
                                 : v.paymentMethod === 'COD_BALANCE_OFFSET'
-                                ? 'Bù trừ COD tự động'
-                                : 'Tiền mặt tại quỹ'}
+                                  ? 'Bù trừ COD tự động'
+                                  : 'Tiền mặt tại quỹ'}
                             </div>
                             {(v.contractId || v.installmentLabel) && (
                               <div style={{ marginTop: '2px' }}>
@@ -1731,7 +1726,7 @@ const PaymentVoucherPage = () => {
                               </div>
                             )}
                           </td>
-                          <td>
+                          <td data-label="Đối tác giao dịch">
                             <div>
                               <strong>
                                 {v.carrierId?.carrierName ||
@@ -1744,31 +1739,30 @@ const PaymentVoucherPage = () => {
                               {v.carrierId
                                 ? `ĐVVC: ${v.carrierId?.carrierCode || 'GHN'} • Hotline: ${v.carrierId?.hotline || v.recipient?.phone || '1900 636677'}`
                                 : v.recipient?.phone || v.supplierId?.phone
-                                ? `SĐT: ${v.recipient?.phone || v.supplierId?.phone}`
-                                : v.supplierId?.supplierCode
-                                ? `Mã: ${v.supplierId.supplierCode}`
-                                : v.category === 'CARRIER_COD_PAYOUT'
-                                ? 'Đối tác vận chuyển đối soát'
-                                : 'Vãng lai'}
+                                  ? `SĐT: ${v.recipient?.phone || v.supplierId?.phone}`
+                                  : v.supplierId?.supplierCode
+                                    ? `Mã: ${v.supplierId.supplierCode}`
+                                    : v.category === 'CARRIER_COD_PAYOUT'
+                                      ? 'Đối tác vận chuyển đối soát'
+                                      : 'Vãng lai'}
                             </div>
                           </td>
                           <td
-                            className="wms-td-number"
+                            data-label="Số tiền phát sinh"
+                            className="wms-td-number ara-pv-amount-cell"
                             style={{
-                              fontWeight: 700,
-                              fontSize: '13.5px',
                               color: isCashIn ? '#15803d' : '#b91c1c',
                             }}
                           >
                             {isCashIn ? `+${formatVnd(v.amount)}` : `-${formatVnd(v.amount)}`}
                           </td>
-                          <td>
+                          <td data-label="Trạng thái">
                             <span className={`wms-status-badge ${cfg.cls}`} style={cfg.style}>
                               {cfg.label}
                             </span>
                           </td>
-                          <td>
-                            <div className="wms-action-cell" onClick={(e) => e.stopPropagation()} style={{ gap: '6px', justifyContent: 'flex-end' }}>
+                          <td data-label="Thao tác">
+                            <div className="ara-pv-actions-cell" onClick={(e) => e.stopPropagation()}>
                               {v.status !== 'PAID' && v.status !== 'CANCELLED' ? (
                                 <>
                                   {!isCashIn && (
@@ -1909,7 +1903,7 @@ const PaymentVoucherPage = () => {
                 onClick={() => switchFormFlowType('CASH_OUT')}
               >
                 <ArrowUpRight size={15} color={voucherForm.flowType === 'CASH_OUT' ? '#FFFFFF' : '#DC2626'} />
-                <span>Phiếu Chi Tiền (CASH_OUT)</span>
+                <span>Phiếu Chi Tiền</span>
               </button>
               <button
                 type="button"
@@ -1926,7 +1920,7 @@ const PaymentVoucherPage = () => {
                 onClick={() => switchFormFlowType('CASH_IN')}
               >
                 <ArrowDownRight size={15} color={voucherForm.flowType === 'CASH_IN' ? '#FFFFFF' : '#16A34A'} />
-                <span>Phiếu Thu Tiền (CASH_IN)</span>
+                <span>Phiếu Thu Tiền</span>
               </button>
             </div>
 
@@ -1959,7 +1953,7 @@ const PaymentVoucherPage = () => {
             <div className="wms-form-grid-3">
               <div className="wms-form-group">
                 <label htmlFor="pv-cat-select" className="wms-label required">
-                  {voucherForm.flowType === 'CASH_IN' ? 'Hạng mục thu tiền (Revenue Category)' : 'Hạng mục chi phí (Expense Category)'}
+                  {voucherForm.flowType === 'CASH_IN' ? 'Hạng mục thu tiền' : 'Hạng mục chi phí'}
                 </label>
                 <select
                   id="pv-cat-select"
@@ -2124,7 +2118,7 @@ const PaymentVoucherPage = () => {
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Truck size={18} color="#15803D" />
                 <span style={{ fontSize: '13px', color: '#166534', fontWeight: 600 }}>
-                  Thu tiền COD từ Giao Hàng Nhanh (GHN) — Tiền chuyển khoản về tài khoản nhận của Shop
+                  Thu tiền COD từ Giao Hàng Nhanh (GHN) — Tiền chuyển khoản về tài khoản nhận của Cửa hàng
                 </span>
               </div>
               <button
@@ -2149,7 +2143,7 @@ const PaymentVoucherPage = () => {
                 }}
                 style={{ backgroundColor: '#FFFFFF', borderColor: '#86EFAC', color: '#15803D', fontWeight: 600 }}
               >
-                ⚡ Tự động nạp thông tin GHN & Tài khoản Shop
+                ⚡ Tự động nạp thông tin GHN & Tài khoản Cửa hàng
               </button>
             </div>
           )}
@@ -2310,7 +2304,7 @@ const PaymentVoucherPage = () => {
                       id="pv-bank-holder"
                       type="text"
                       className={`wms-input ${formErrors.accountHolder ? 'wms-input-error' : ''}`}
-                      placeholder="ARA STORE CO., LTD..."
+                      placeholder="CÔNG TY TNHH ARA STORE..."
                       value={voucherForm.bankInfo.accountHolder}
                       onChange={(e) => {
                         setFormErrors((prev) => {
@@ -2502,10 +2496,10 @@ const PaymentVoucherPage = () => {
                                   border: isSelected
                                     ? '2px solid var(--wms-accent, #16a34a)'
                                     : isPaid
-                                    ? '1px dashed #cbd5e1'
-                                    : !canSelect
-                                    ? '1px dashed #e2e8f0'
-                                    : '1px solid #cbd5e1',
+                                      ? '1px dashed #cbd5e1'
+                                      : !canSelect
+                                        ? '1px dashed #e2e8f0'
+                                        : '1px solid #cbd5e1',
                                   borderRadius: '8px',
                                   padding: '12px 14px',
                                   background: isPaid ? '#f1f5f9' : isSelected ? '#f0fdf4' : !canSelect ? '#f8fafc' : '#fff',
@@ -2529,7 +2523,7 @@ const PaymentVoucherPage = () => {
                                       type="checkbox"
                                       checked={isPaid || isSelected}
                                       disabled={isPaid || !canSelect}
-                                      onChange={() => {}}
+                                      onChange={() => { }}
                                       style={{ cursor: isPaid || !canSelect ? 'not-allowed' : 'pointer' }}
                                     />
                                     <span
@@ -2696,10 +2690,10 @@ const PaymentVoucherPage = () => {
                     fontWeight: 700,
                     background:
                       voucherForm.flowType === 'CASH_OUT' &&
-                      voucherForm.category === 'SUPPLIER_PAYMENT' &&
-                      Boolean(voucherForm.contractId) &&
-                      installmentMode === 'INSTALLMENT' &&
-                      selectedInstallmentNumbers.length > 0
+                        voucherForm.category === 'SUPPLIER_PAYMENT' &&
+                        Boolean(voucherForm.contractId) &&
+                        installmentMode === 'INSTALLMENT' &&
+                        selectedInstallmentNumbers.length > 0
                         ? '#f8fafc'
                         : '#fff',
                   }}
@@ -2780,7 +2774,7 @@ const PaymentVoucherPage = () => {
                     <strong>Nhấn để chọn ảnh chứng từ</strong> hoặc kéo thả vào đây
                   </div>
                   <div className="wms-helper-text">
-                    Hỗ trợ file PNG, JPG, JPEG, WEBP. Ảnh tự động nén tối ưu dung lượng.
+                    Hỗ trợ tệp PNG, JPG, JPEG, WEBP. Ảnh tự động nén tối ưu dung lượng.
                   </div>
                 </label>
               </div>
@@ -2835,8 +2829,8 @@ const PaymentVoucherPage = () => {
                 {submitting
                   ? 'Đang tạo phiếu...'
                   : voucherForm.flowType === 'CASH_IN'
-                  ? 'Lập Phiếu Thu'
-                  : 'Lập Phiếu Chi'}
+                    ? 'Lập Phiếu Thu'
+                    : 'Lập Phiếu Chi'}
               </span>
             </button>
 
@@ -2865,8 +2859,8 @@ const PaymentVoucherPage = () => {
                 {submitting
                   ? 'Đang xử lý...'
                   : voucherForm.flowType === 'CASH_IN'
-                  ? 'Lập Phiếu & Xác nhận Đã Thu tiền ngay'
-                  : 'Lập Phiếu & Chi tiền ngay'}
+                    ? 'Lập Phiếu & Xác nhận Đã Thu tiền ngay'
+                    : 'Lập Phiếu & Chi tiền ngay'}
               </span>
             </button>
           </div>
@@ -2953,8 +2947,8 @@ const PaymentVoucherPage = () => {
                       {selectedVoucherForDetail.paymentMethod === 'BANK_TRANSFER'
                         ? 'Chuyển khoản Ngân hàng (UNC)'
                         : selectedVoucherForDetail.paymentMethod === 'COD_BALANCE_OFFSET'
-                        ? 'Bù trừ tiền COD đối soát'
-                        : 'Tiền mặt tại quỹ'}
+                          ? 'Bù trừ tiền COD đối soát'
+                          : 'Tiền mặt tại quỹ'}
                     </span>
                   </div>
 
@@ -3334,8 +3328,8 @@ const PaymentVoucherPage = () => {
                     {submitting
                       ? 'Đang xử lý...'
                       : disbursementModalVoucher.flowType === 'CASH_IN'
-                      ? 'Xác nhận Đã Thu tiền'
-                      : 'Xác nhận Đã Chi tiền'}
+                        ? 'Xác nhận Đã Thu tiền'
+                        : 'Xác nhận Đã Chi tiền'}
                   </span>
                 </button>
               </div>

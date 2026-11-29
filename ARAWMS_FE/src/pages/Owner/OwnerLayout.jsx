@@ -7,7 +7,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Alert, Avatar, Button, Dropdown, Grid, Result, Tooltip } from 'antd';
-import { BarChart3, ClipboardCheck, FileText, History, Layers, LogOut, Menu as MenuIcon, Package, Settings, Users, User as UserIcon, ChevronLeft, ChevronRight, AlertTriangle } from 'lucide-react';
+import { BarChart3, ClipboardCheck, FileText, History, Layers, LogOut, Menu as MenuIcon, Package, Settings, Users, User as UserIcon, ChevronLeft, ChevronRight, AlertTriangle, Wallet } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { ResourceState } from './OwnerUI';
 import OwnerHeaderTools from './OwnerHeaderTools';
@@ -17,7 +17,7 @@ import '../../styles/owner.css';
 // Một đường dẫn cho một màn hình; chức năng chi tiết giữ cùng mục điều hướng với danh sách cha.
 const groups = [
   // Nguyễn Ngọc Huy-HE171157, 2-11-2026: Phản hồi 1/6/8 - Các nghiệp vụ chính hiện đầy đủ, nhân sự/thu chi ở dưới.
-  { title: 'Điều hành kinh doanh', items: [['dashboard', 'Tổng quan', BarChart3], ['purchases', 'Nhập hàng và công nợ', Package], ['plan-deviations', 'Sai lệch kế hoạch', AlertTriangle], ['bi', 'Báo cáo bán hàng', Layers], ['products', 'Danh mục sản phẩm', Package]] },
+  { title: 'Điều hành kinh doanh', items: [['dashboard', 'Tổng quan', BarChart3], ['purchases', 'Nhập hàng và công nợ', Package], ['plan-deviations', 'Sai lệch kế hoạch', AlertTriangle], ['bi', 'Báo cáo bán hàng', Layers], ['cash-flow-report', 'Báo cáo dòng tiền', Wallet], ['products', 'Danh mục sản phẩm', Package]] },
   { title: 'Tồn kho và kiểm kê', items: [['material-valuation', 'Tồn kho nguyên liệu', Package], ['asset-valuation', 'Tồn kho thành phẩm', Layers], ['stock-adjustments', 'Báo cáo kiểm kê', ClipboardCheck]] },
   // Nguyễn Ngọc Huy-HE171157, 2-11-2026: Phản hồi bổ sung - Quản lý và nhân sự là nhóm cuối cùng.
   { title: 'Công nợ và cài đặt', items: [['payables', 'Lập phiếu chi trả nợ', FileText], ['settings/integrations', 'Kết nối dịch vụ', Settings], ['settings/fabric', 'Thu hồi vải dư', Settings], ['settings/inventory', 'Mức tồn tối thiểu', Settings], ['settings/returns', 'Chính sách đổi trả', Settings]] },
@@ -26,8 +26,8 @@ const groups = [
 const pageTitles = Object.fromEntries(groups.flatMap((g) => g.items.map(([path, title]) => [`/owner/${path}`, title])));
 /** Suy ra tiêu đề cho đường dẫn chi tiết động dựa trên loại bản ghi và cấu trúc URL. */
 const detailTitle = (path) => path.startsWith('/owner/deviations') || path.startsWith('/owner/inbound-plans') || path.startsWith('/owner/plans/') || path.startsWith('/owner/plan-deviations/') ? 'Chi tiết sai lệch KCS' : path === '/owner/plan-deviations' ? 'Sai lệch kế hoạch' : /^\/owner\/contracts\/[^/]+\/materials\/[^/]+$/.test(path) ? 'Quy cách nguyên liệu' : /^\/owner\/contracts\/[^/]+\/plans\/[^/]+$/.test(path) ? 'Chi tiết kế hoạch nhập' : path.startsWith('/owner/contracts/') ? 'Chi tiết hợp đồng' : path.endsWith('/permissions') ? 'Phân quyền nhân viên' : path === '/owner/employees/new' ? 'Tạo nhân viên'
-  : path.startsWith('/owner/manager-reports/') ? 'Chi tiết báo cáo' : path.startsWith('/owner/production/') ? 'Chi tiết sản xuất'
-    : path.startsWith('/owner/samples/') ? 'Chi tiết mẫu sản phẩm' : path.startsWith('/owner/stock-adjustments/') ? 'Duyệt báo cáo kiểm kê'
+  : path.startsWith('/owner/manager-reports/') ? 'Chi tiết báo cáo'
+    : path.startsWith('/owner/stock-adjustments/') ? 'Duyệt báo cáo kiểm kê'
       : path.startsWith('/owner/settings/') ? 'Cấu hình vận hành' : path === '/owner/account' ? 'Tài khoản của tôi' : 'Khu vực chủ cửa hàng';
 
 /** Kiểm tra người dùng thuộc vai trò Owner rồi dựng không gian làm việc dành cho chủ cửa hàng. */

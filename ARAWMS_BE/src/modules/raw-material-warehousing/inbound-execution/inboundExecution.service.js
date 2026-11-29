@@ -2,7 +2,7 @@
  * File: inboundExecution.service.js
  * Author: Duy Anh
  * Date: 2026-10-26
- * Description: Implements supplier material receipt drafts and confirmation. Validates plan balances, inspection totals, physical rolls and lots, storage allocations, and idempotent inventory updates.
+ * Mô tả: UC-061, UC-062 - Xử lý phiếu nhập nguyên phụ liệu nháp và xác nhận nhập kho. Kiểm tra số còn lại của kế hoạch, tổng kiểm hàng, cuộn và lô thật, phân bổ vị trí và cập nhật tồn kho chống trùng.
  */
 import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
@@ -17,19 +17,21 @@ import SupplierContract from '../../../models/SupplierContract.model.js';
 import WarehouseLocation from '../../../models/WarehouseLocation.model.js';
 import InventoryTransaction from '../../../models/InventoryTransaction.model.js';
 import User from '../../../models/User.model.js';
-import { scheduleBarcodeImages } from '../../../common/services/barcodeImageStorage.js';
+import { code128DataUrl } from '../../../common/services/codeImageRenderer.js';
 import { claimRawMaterialBarcode, nextRawMaterialBarcode } from '../../../common/services/rawMaterialBarcode.js';
 import { isFractionalMaterialUnit, isValidMaterialUnit, normalizeMaterialUnit } from '../../../common/constants/materialUnits.js';
 import { canAccessLocation, locationScopeFilter } from '../../../common/services/warehouseAccess.js';
 
 const allowedPlanStatuses = ['SCHEDULED', 'IN_INSPECTION', 'VERIFIED_MATCHED', 'DEVIATION_REPORTED'];
+// Các hàm tiện ích: làm tròn, so sánh số lượng, chuyển id thành chuỗi
 const round = (value) => Math.round((Number(value) + Number.EPSILON) * 1000) / 1000;
 const same = (a, b) => Math.abs(round(a) - round(b)) < 0.001;
 const id = (value) => String(value || '');
 const editableReceiptStatuses = ['DRAFT', 'WAITING_QC', 'READY_TO_CONFIRM'];
 
-/** Carries expected business validation failures to the HTTP layer. */
+/** Lỗi nghiệp vụ dự kiến, được chuyển lên tầng HTTP để trả về client. */
 export class ReceiptError extends Error {
+  // Tạo lỗi kèm mã lỗi và HTTP status
   constructor(message, code, status = 400) {
     super(message);
     this.code = code;
@@ -37,11 +39,12 @@ export class ReceiptError extends Error {
   }
 }
 
+// Ném lỗi nghiệp vụ khi điều kiện không thỏa
 const requireValue = (condition, message, code, status) => {
   if (!condition) throw new ReceiptError(message, code, status);
 };
 
-/** Enforces quantity precision by the material's stock unit. */
+/** Bắt buộc độ chính xác số lượng theo đơn vị tồn của nguyên phụ liệu. */
 const quantity = (value, unit, field) => {
   const number = Number(value);
   const precision = isFractionalMaterialUnit(unit) ? 3 : 0;
@@ -51,26 +54,27 @@ const quantity = (value, unit, field) => {
   return round(number);
 };
 
-/** Restricts assigned warehouse staff to their configured locations when assignments exist. */
+/** Giới hạn nhân viên kho được giao trong các vị trí đã cấu hình (nếu có phân công). */
 const accessible = (location, user) => canAccessLocation(location, user);
-/** Putaway uses the whole raw-material warehouse: managers and staff may shelve on any raw shelf. */
+/** Xếp kệ dùng toàn bộ kho nguyên phụ liệu: quản lý và nhân viên có thể xếp lên bất kỳ kệ nào của kho này. */
 const warehouseRoles = ['WAREHOUSE_MANAGER', 'WAREHOUSE_STAFF'];
 const putawayAccessible = (location, user) => warehouseRoles.includes(user.roleCode) ||
   user.roles?.some((role) => warehouseRoles.includes(role)) || accessible(location, user);
 
-/** Returns real suppliers and usable receiving/quarantine locations for the form. */
+/** Trả về nhà cung cấp thật và các vị trí nhận hàng / cách ly dùng được cho form. */
 export async function getReceiptOptions(user) {
-  // Published rack names and bin locations are read from warehouse_locations only.
+  // Tên kệ và vị trí ô đã công bố chỉ được đọc từ warehouse_locations.
+  // UC-051 - Trả kèm trạng thái và cờ khóa kiểm kê để form nhập lại vải thừa lọc được vị trí nhận hợp lệ
   const [suppliers, locations] = await Promise.all([
     Supplier.find({ isActive: true, isDeleted: { $ne: true } }).select('supplierCode supplierName').sort({ supplierName: 1 }).lean(),
     WarehouseLocation.find({ warehouseType: { $in: ['RAW_MATERIAL', 'DEFECT_QUARANTINE'] }, status: 'ACTIVE',
-      isFrozenForStocktake: false, isDeleted: { $ne: true } }).select('locationCode barcode warehouseType zoneCode rackCode rackName shelfCode floorNo binNo layoutBin displayName maxCapacity currentOccupancy plannedReservedQty capacityUnit').sort({ zoneCode: 1, rackCode: 1, floorNo: 1, binNo: 1, shelfCode: 1 }).lean(),
+      isFrozenForStocktake: false, isDeleted: { $ne: true } }).select('locationCode barcode warehouseType status isFrozenForStocktake zoneCode rackCode rackName shelfCode floorNo binNo layoutBin displayName maxCapacity currentOccupancy plannedReservedQty capacityUnit').sort({ zoneCode: 1, rackCode: 1, floorNo: 1, binNo: 1, shelfCode: 1 }).lean(),
   ]);
   return { suppliers, locations: locations.filter((location) => accessible(location, user))
     .map((location) => ({ ...location, rackName: location.rackName || location.rackCode })) };
 }
 
-/** Creates a shelf in the raw-material or defect area for receipt allocations. */
+/** Tạo kệ trong khu nguyên phụ liệu hoặc khu hàng lỗi để phân bổ cho phiếu nhập. */
 export async function createReceiptLocation(input, user) {
   const locationCode = String(input.locationCode || '').trim().toUpperCase();
   const zoneCode = String(input.zoneCode || '').trim().toUpperCase();
@@ -91,7 +95,7 @@ export async function createReceiptLocation(input, user) {
   return location;
 }
 
-/** Calculates remaining receipt quantity from committed, approved units in the plan. */
+/** Tính số lượng còn phải nhận từ các số lượng đã ghi và đã duyệt trong kế hoạch. */
 const planLines = async (plan) => {
   const materialIds = [...new Set(plan.expectedItems.map((item) => id(item.rawMaterialId)))];
   const materials = await RawMaterial.find({ _id: { $in: materialIds } })
@@ -108,7 +112,7 @@ const planLines = async (plan) => {
   });
 };
 
-/** Lists plans with a positive remaining quantity for the selected supplier. */
+/** UC-044 - Liệt kê các kế hoạch còn số lượng phải nhận của nhà cung cấp đã chọn. */
 export async function getEligibleInboundPlans(supplierId) {
   requireValue(mongoose.isValidObjectId(supplierId), 'Nhà cung cấp không hợp lệ', 'INVALID_SUPPLIER');
   const plans = await MaterialInboundPlan.find({ supplierId, status: { $in: allowedPlanStatuses }, isDeleted: { $ne: true } })
@@ -122,7 +126,7 @@ export async function getEligibleInboundPlans(supplierId) {
   return result;
 }
 
-/** Returns a plan's actual lines and backend-calculated remaining quantities. */
+/** UC-044 - Trả về các dòng thực tế của kế hoạch và số lượng còn lại do backend tính. */
 export async function getInboundPlanDetails(planId, includeDeleted = false) {
   requireValue(mongoose.isValidObjectId(planId), 'Kế hoạch không hợp lệ', 'INVALID_PLAN');
   const plan = await MaterialInboundPlan.findOne({ _id: planId,
@@ -134,7 +138,7 @@ export async function getInboundPlanDetails(planId, includeDeleted = false) {
     scheduledDeliveryDate: plan.scheduledDeliveryDate, status: plan.status, lines: await planLines(plan) };
 }
 
-/** Lists recent supplier receipt drafts and confirmed tickets without creating test data. */
+/** UC-063 - Liệt kê các phiếu nhập nháp và đã xác nhận gần đây, không tạo dữ liệu thử. */
 export async function listMaterialReceipts(user) {
   return MaterialTicket.find({ ticketType: 'INBOUND_FROM_PLAN', isDeleted: { $ne: true },
     ...locationScopeFilter('receivingLocationId', user) })
@@ -142,7 +146,7 @@ export async function listMaterialReceipts(user) {
     .sort({ createdAt: -1 }).limit(50).lean();
 }
 
-/** Loads one receipt with the source plan used to display and edit its lines. */
+/** UC-063 - Tải một phiếu nhập kèm kế hoạch nguồn để hiển thị và sửa các dòng. */
 export async function getMaterialReceipt(receiptId, user) {
   requireValue(mongoose.isValidObjectId(receiptId), 'Mã phiếu không hợp lệ', 'INVALID_RECEIPT');
   const receipt = await MaterialTicket.findOne({ _id: receiptId,
@@ -154,7 +158,7 @@ export async function getMaterialReceipt(receiptId, user) {
   if (receipt.inboundPlanId && !receipt.deliveryBatchId) {
     try { plan = await getInboundPlanDetails(receipt.inboundPlanId, true); }
     catch (error) {
-      // Historical completed tickets may reference a plan that was removed later.
+      // Phiếu đã hoàn tất từ trước có thể trỏ tới kế hoạch đã bị xóa sau đó.
       if (error.code !== 'PLAN_NOT_FOUND' || !['COMPLETED', 'CANCELLED'].includes(receipt.status)) throw error;
     }
   }
@@ -163,7 +167,7 @@ export async function getMaterialReceipt(receiptId, user) {
     .select('supplierName supplierCode').lean() : null };
 }
 
-/** Creates a plan-bound draft; the supplier delivery code is unique per supplier. */
+/** Tạo phiếu nháp gắn kế hoạch; mã chứng từ giao của nhà cung cấp là duy nhất theo nhà cung cấp. */
 export async function createMaterialReceiptDraft(input, user) {
   requireValue(mongoose.isValidObjectId(input.inboundPlanId), 'Cần chọn kế hoạch nhập', 'PLAN_REQUIRED');
   const plan = await getInboundPlanDetails(input.inboundPlanId);
@@ -187,9 +191,9 @@ export async function createMaterialReceiptDraft(input, user) {
   return receipt;
 }
 
-/** Validates the delivery identity, receiving location, and one line per planned material.
- * Accepted amounts cannot exceed the plan remainder; physical roll/lot IDs must be
- * unique before the draft is stored. Material identity always comes from the plan.
+/** Kiểm tra định danh chứng từ giao, vị trí nhận hàng và mỗi nguyên phụ liệu trong kế hoạch chỉ một dòng.
+ * Số lượng đạt không vượt quá số còn lại của kế hoạch; mã cuộn/lô thật phải
+ * duy nhất trước khi lưu nháp. Thông tin nguyên phụ liệu luôn lấy từ kế hoạch.
  */
 function applyDraft(receipt, input, plan, user) {
   const deliveryCode = String(input.supplierDeliveryCode || '').trim().toUpperCase();
@@ -282,7 +286,7 @@ function applyDraft(receipt, input, plan, user) {
   requireValue(accessible({ _id: input.receivingLocationId }, user), 'Bạn không được sử dụng vị trí kho này', 'LOCATION_FORBIDDEN', 403);
 }
 
-/** Replaces editable draft data only when the client still has its latest version. */
+/** Chỉ thay thế dữ liệu nháp khi client vẫn giữ version mới nhất. */
 export async function updateMaterialReceiptDraft(receiptId, input, user) {
   const { receipt: current, plan } = await getMaterialReceipt(receiptId, user);
   requireValue(editableReceiptStatuses.includes(current.status), 'Phiếu không còn ở trạng thái nháp', 'RECEIPT_LOCKED', 409);
@@ -302,7 +306,7 @@ export async function updateMaterialReceiptDraft(receiptId, input, user) {
   return update;
 }
 
-/** Cancels only an unconfirmed draft while retaining it for audit and duplicate-delivery checks. */
+/** Chỉ hủy phiếu nháp chưa xác nhận, vẫn giữ lại để kiểm toán và kiểm tra chứng từ giao trùng. */
 export async function cancelMaterialReceipt(receiptId, input, user) {
   const { receipt, supplier } = await getMaterialReceipt(receiptId, user);
   requireValue(editableReceiptStatuses.includes(receipt.status), 'Chỉ được hủy phiếu chưa xác nhận', 'RECEIPT_LOCKED', 409);
@@ -313,16 +317,15 @@ export async function cancelMaterialReceipt(receiptId, input, user) {
   return cancelled;
 }
 
-/** Returns stable barcodes from confirmed roll and accessory-lot records for printing. */
+/** UC-057 - Trả về barcode cố định của các cuộn và lô phụ liệu đã xác nhận để in tem. */
 export async function getMaterialReceiptLabels(receiptId, user) {
   const { receipt, supplier } = await getMaterialReceipt(receiptId, user);
   requireValue(receipt.status === 'COMPLETED', 'Chỉ in tem cho phiếu đã xác nhận', 'RECEIPT_NOT_CONFIRMED', 409);
   const [rolls, lots] = await Promise.all([
     FabricRoll.find({ $or: [{ inboundTicketId: receiptId }, { returnReceiptIds: receiptId }] })
-      .select('rollBarcode barcodeImageUrl rawMaterialId supplierId supplierNameSnapshot clientLineId supplierRollCode initialLengthMeters currentLengthMeters measuredWidthCm supplierLotCode unitCostPerMeter fifoInboundTimestamp status locationId inboundTicketId returnReceiptIds').lean(),
-    MaterialStockLot.find({ inboundTicketId: receiptId }).select('lotBarcode barcodeImageUrl rawMaterialId supplierId supplierNameSnapshot clientLineId initialQty currentQty unitCost quality status allocations supplierLotCode fifoInboundTimestamp').lean(),
+      .select('rollBarcode rawMaterialId supplierId supplierNameSnapshot clientLineId supplierRollCode initialLengthMeters currentLengthMeters measuredWidthCm supplierLotCode unitCostPerMeter fifoInboundTimestamp status locationId inboundTicketId returnReceiptIds').lean(),
+    MaterialStockLot.find({ inboundTicketId: receiptId }).select('lotBarcode rawMaterialId supplierId supplierNameSnapshot clientLineId initialQty currentQty unitCost quality status allocations supplierLotCode fifoInboundTimestamp').lean(),
   ]);
-  if ([...rolls, ...lots].some((item) => !item.barcodeImageUrl)) scheduleBarcodeImages('RAW_MATERIAL', receiptId);
   const materialIds = [...new Set([...rolls, ...lots].map((item) => id(item.rawMaterialId)))];
   const locationIds = [...new Set([...rolls.map((item) => id(item.locationId)),
     ...lots.flatMap((lot) => lot.allocations.map((item) => id(item.locationId)))])];
@@ -342,7 +345,7 @@ export async function getMaterialReceiptLabels(receiptId, user) {
       quantity: id(roll.inboundTicketId) === id(receiptId) ? roll.initialLengthMeters :
         receipt.receiptLines[0]?.acceptedQty || 0,
       remainingQuantity: roll.currentLengthMeters, unitCost: roll.unitCostPerMeter,
-      imageUrl: roll.barcodeImageUrl || null,
+      imageUrl: code128DataUrl(roll.rollBarcode),
       materialName: byMaterial.get(id(roll.rawMaterialId))?.materialName, materialCode: byMaterial.get(id(roll.rawMaterialId))?.materialCode,
       color: byMaterial.get(id(roll.rawMaterialId))?.color, unit: 'METER', widthCm: roll.measuredWidthCm,
       supplierLotCode: roll.supplierLotCode, lotOrRollCode: roll.supplierRollCode || roll.supplierLotCode || roll.rollBarcode,
@@ -359,7 +362,7 @@ export async function getMaterialReceiptLabels(receiptId, user) {
       receiptCode: receipt.ticketCode, supplierName: lot.supplierNameSnapshot || bySupplier.get(id(lot.supplierId)) || supplier?.supplierName || receipt.purchaseSourceName || 'Chưa xác định',
       supplierId: id(lot.supplierId), rawMaterialId: id(lot.rawMaterialId), quantity: lot.initialQty,
       remainingQuantity: lot.currentQty, unitCost: lot.unitCost,
-      imageUrl: lot.barcodeImageUrl || null,
+      imageUrl: code128DataUrl(lot.lotBarcode),
       materialName: byMaterial.get(id(lot.rawMaterialId))?.materialName, materialCode: byMaterial.get(id(lot.rawMaterialId))?.materialCode,
       color: byMaterial.get(id(lot.rawMaterialId))?.color,
       widthCm: byMaterial.get(id(lot.rawMaterialId))?.widthCm, gsm: byMaterial.get(id(lot.rawMaterialId))?.gsm,
@@ -378,9 +381,9 @@ export async function getMaterialReceiptLabels(receiptId, user) {
   return { labels, total: labels.length, ready: labels.filter((item) => item.imageUrl).length };
 }
 
-/** Confirms a scanned accepted roll or lot allocation at its planned shelf exactly once.
- * Rejects a barcode from another receipt, a wrong location, or an amount above the
- * remaining allocation; rolls must be put away whole while lots may be split.
+/** UC-064 - Xác nhận một cuộn hoặc lô đạt đã quét được xếp đúng kệ dự kiến, đúng một lần.
+ * Từ chối barcode của phiếu khác, sai vị trí hoặc số lượng vượt quá phần
+ * phân bổ còn lại; cuộn vải phải xếp nguyên cuộn còn lô có thể chia nhỏ.
  */
 export async function confirmMaterialPutaway(receiptId, input, user) {
   requireValue(mongoose.isValidObjectId(receiptId), 'Mã phiếu không hợp lệ', 'INVALID_RECEIPT');
@@ -422,7 +425,7 @@ export async function confirmMaterialPutaway(receiptId, input, user) {
       let amount;
       let materialId;
       let plannedDestination = false;
-      // Both conditions must apply; two `$or` keys in one object would silently drop the barcode filter.
+      // Cả hai điều kiện đều phải áp dụng; hai khóa `$or` trong một object sẽ âm thầm bỏ mất điều kiện barcode.
       const matchingRoll = await FabricRoll.findOne({ $and: [
         { $or: [{ rollBarcode: barcode }, { supplierRollCode: barcode }, { supplierLotCode: barcode }] },
         { $or: [{ inboundTicketId: receiptId }, { pendingReturnReceiptId: receiptId }] },
@@ -474,7 +477,7 @@ export async function confirmMaterialPutaway(receiptId, input, user) {
       requireValue(stockMaterial, 'Không tìm thấy nguyên phụ liệu', 'MATERIAL_UNAVAILABLE', 409);
       requireValue((!location.capacityUnit || location.capacityUnit === stockMaterial.unit || !location.currentOccupancy),
       'Đơn vị sức chứa của kệ không khớp nguyên phụ liệu', 'LOCATION_UNIT_MISMATCH', 409);
-      // Author: Duy Anh. Planned bins become physically occupied only after the matching barcode scan succeeds.
+      // Author: Duy Anh. Ô dự kiến chỉ thực sự bị chiếm chỗ sau khi quét đúng barcode thành công.
       const canDeductReserved = plannedDestination && (location.plannedReservedQty || 0) >= amount;
       await WarehouseLocation.updateOne({ _id: location._id },
         { $inc: { plannedReservedQty: canDeductReserved ? -amount : 0, currentOccupancy: amount },
@@ -487,7 +490,9 @@ export async function confirmMaterialPutaway(receiptId, input, user) {
         await RawMaterial.updateOne({ _id: materialId },
           { $inc: { pendingPutawayQty: -decr } }, { session });
       }
-      receipt.putawayEvents.push({ key, barcode, locationBarcode, locationId: location._id, quantity: amount, at: new Date() });
+      // UC-064 - Ghi lần xếp cuộn / lô lên kệ kèm nhân viên thực hiện (byUserId) để thống kê theo nhân viên ở dashboard
+      receipt.putawayEvents.push({ key, barcode, locationBarcode, locationId: location._id, quantity: amount, at: new Date(),
+        byUserId: user._id });
       await receipt.save({ session });
       if (receipt.ticketType === 'INBOUND_FROM_REMNANT' && receipt.remnantRequestId) {
         const request = await RemnantRecoveryRequest.findById(receipt.remnantRequestId).session(session);
@@ -505,7 +510,7 @@ export async function confirmMaterialPutaway(receiptId, input, user) {
   } finally { await session.endSession(); }
 }
 
-/** Links a rejected physical object to its original receipt before supplier handover. */
+/** Gắn cuộn/lô bị loại với phiếu nhập gốc trước khi bàn giao trả nhà cung cấp. */
 export async function requestMaterialSupplierReturn(receiptId, input, user) {
   const { receipt } = await getMaterialReceipt(receiptId, user);
   requireValue(receipt.status === 'COMPLETED', 'Phiếu chưa xác nhận', 'RECEIPT_NOT_CONFIRMED', 409);
@@ -528,7 +533,7 @@ export async function requestMaterialSupplierReturn(receiptId, input, user) {
   return { supplierReturn: updated.supplierReturns.find((item) => item.objectBarcode === barcode), alreadyRequested: false };
 }
 
-/** Removes a rejected object from quarantine only after the supplier handover is recorded. */
+/** Chỉ đưa cuộn/lô bị loại ra khỏi khu cách ly sau khi đã ghi nhận bàn giao cho nhà cung cấp. */
 export async function confirmMaterialSupplierReturn(receiptId, input, user) {
   requireValue(mongoose.isValidObjectId(receiptId), 'Mã phiếu không hợp lệ', 'INVALID_RECEIPT');
   const barcode = String(input.objectBarcode || '').trim().toUpperCase();
@@ -588,9 +593,9 @@ export async function confirmMaterialSupplierReturn(receiptId, input, user) {
   } finally { await session.endSession(); }
 }
 
-/** Checks inspection totals, quality decisions, and every declared roll or lot.
- * Accepted and rejected objects must sum to their line totals, use the right
- * warehouse area and stock unit, and fit the destination location capacity.
+/** Kiểm tra tổng kiểm hàng, quyết định chất lượng và từng cuộn hoặc lô đã khai báo.
+ * Cuộn/lô đạt và bị loại phải cộng đúng bằng tổng của dòng, đúng khu kho
+ * và đơn vị tồn, và vừa sức chứa của vị trí đích.
  */
 function validateForConfirmation(receipt, plan, locations, user) {
   const byMaterial = new Map(plan.lines.map((line) => [line.rawMaterialId, line]));
@@ -660,7 +665,7 @@ function validateForConfirmation(receipt, plan, locations, user) {
   return { occupancy, locationUnits, objects };
 }
 
-/** Confirms once in a MongoDB transaction, including stock, lots, ledger, and plan progress. */
+/** UC-062 - Xác nhận nhập kho một lần trong transaction MongoDB, gồm tồn kho, lô, sổ kho và tiến độ kế hoạch. */
 export async function confirmMaterialReceipt(receiptId, input, user) {
   requireValue(mongoose.isValidObjectId(receiptId), 'Mã phiếu không hợp lệ', 'INVALID_RECEIPT');
   const key = String(input.idempotencyKey || '').trim();
@@ -795,7 +800,6 @@ export async function confirmMaterialReceipt(receiptId, input, user) {
       await receipt.save({ session });
       confirmed = receipt;
     });
-    scheduleBarcodeImages('RAW_MATERIAL', String(confirmed._id));
     return confirmed;
   } finally {
     await session.endSession();

@@ -3,7 +3,7 @@
  * @title        : Chat Routing Service
  * @author       : Nguyễn Quang Huy
  * @createdDate  : 2026-10-27
- * @lastModified : 2026-10-27
+ * @lastModified : 2026-11-14
  * @description  : Thuật toán tự động phân bổ phiên chat từ khách hàng mới tới Seller
  *                 đang trực tuyến và có tải công việc thấp nhất (UC-69, Chat Routing).
  * @module       : Conversational Commerce / Chat Routing
@@ -99,6 +99,11 @@ export const processInboundWebhookMessage = async (messagingEvent, entryPageId =
     return null;
   }
 
+  // Bỏ qua nếu người gửi chính là Page (tránh vòng lặp sự kiện webhook)
+  if (senderPsid === recipientPageId || ENV.FB.PAGES[senderPsid]) {
+    return null;
+  }
+
   const messageText = messageData.text || '';
   const attachments = (messageData.attachments || []).map((att) => ({
     type: att.type,
@@ -106,6 +111,15 @@ export const processInboundWebhookMessage = async (messagingEvent, entryPageId =
   }));
   const fbMessageId = messageData.mid;
   const sentAt = messagingEvent.timestamp ? new Date(messagingEvent.timestamp) : new Date();
+
+  // Chống nhận trùng lặp tin nhắn từ Meta Webhook (Meta retries cùng fbMessageId / mid)
+  if (fbMessageId) {
+    const existingMsg = await ChatMessage.findOne({ fbMessageId });
+    if (existingMsg) {
+      console.log(`🛡️ [Deduplication Webhook] Bỏ qua tin nhắn trùng lặp từ Meta: mid ${fbMessageId}`);
+      return existingMsg;
+    }
+  }
 
   // 1. Tìm hoặc tạo Customer theo facebookPsid
   let customer = await Customer.findOne({ facebookPsid: senderPsid });
@@ -197,19 +211,35 @@ export const processInboundWebhookMessage = async (messagingEvent, entryPageId =
     console.warn('⚠️ Lỗi phát socket chatRouting:', err.message);
   }
 
-  // 5. [Phase 2: Two-way Order Confirmation] Nhận diện tin nhắn xác nhận chốt đơn từ khách
+  // 5. [Phase 2: Two-way Order Confirmation & Inquiry Replies]
   try {
-    const isConfirmPayload = messagingEvent.postback?.payload?.startsWith('CONFIRM_ORDER_')
-      || messageData.quick_reply?.payload?.startsWith('CONFIRM_ORDER_');
+    const rawPayload = messagingEvent.postback?.payload || messageData.quick_reply?.payload || '';
+    const isConfirmPayload = rawPayload.startsWith('CONFIRM_ORDER_');
+    const isEditPayload = rawPayload.startsWith('EDIT_ORDER_');
+    const isCancelConfirmPayload = rawPayload.startsWith('CANCEL_ORDER_');
+    const isKeepOrderPayload = rawPayload.startsWith('KEEP_ORDER_');
 
-    const confirmKeywordsRegex = /\b(ok|oke|oki|okie|chốt|chot|chốt đơn|chot don|xác nhận|xac nhan|confirm|đồng ý|dong y|đúng rồi|dung roi|giao đi|giao di)\b/i;
-    const isConfirmKeyword = messageText && confirmKeywordsRegex.test(messageText.trim());
+    // Chuẩn hóa tiếng Việt không dấu để tránh lỗi \b với ký tự Unicode có dấu trong JS RegExp
+    const normalizedText = String(messageText || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd')
+      .toLowerCase()
+      .trim();
+
+    const confirmKeywordsRegex = /(?:^|[\s.,!?:;]|👍|✅|❤️)(ok|oke|oki|okie|chot|chot don|xac nhan|confirm|dong y|dung roi|giao di)(?=$|[\s.,!?:;]|👍|✅|❤️)/iu;
+    const cancelNegationRegex = /(?:^|[\s.,!?:;]|❌)(huy|huy don|khong lay|khong mua|bo don|cancel)(?=$|[\s.,!?:;]|❌)/iu;
+    const isConfirmKeyword =
+      Boolean(normalizedText) &&
+      !isCancelConfirmPayload &&
+      !isEditPayload &&
+      !cancelNegationRegex.test(normalizedText) &&
+      confirmKeywordsRegex.test(normalizedText);
 
     if (isConfirmPayload || isConfirmKeyword) {
       let targetOrder = null;
       if (isConfirmPayload) {
-        const payloadStr = messagingEvent.postback?.payload || messageData.quick_reply?.payload;
-        const targetOrderId = payloadStr.replace('CONFIRM_ORDER_', '').trim();
+        const targetOrderId = rawPayload.replace('CONFIRM_ORDER_', '').trim();
         targetOrder = await SalesOrder.findOne({ _id: targetOrderId, status: 'PENDING' });
       }
 
@@ -227,6 +257,23 @@ export const processInboundWebhookMessage = async (messagingEvent, entryPageId =
           assignedSeller || { _id: targetOrder.sellerId }
         );
       }
+    } else if (isEditPayload) {
+      const updatedTags = Array.from(new Set([...(conversation.tags || []), 'Cần sửa đơn']));
+      conversation.tags = updatedTags;
+      await conversation.save();
+      const populatedConv = await ChatConversation.findById(conversation._id).populate('customerId').lean();
+      emitConversationUpdated(populatedConv || conversation);
+    } else if (isCancelConfirmPayload) {
+      const updatedTags = Array.from(new Set([...(conversation.tags || []), 'Khách xác nhận hủy']));
+      conversation.tags = updatedTags;
+      await conversation.save();
+      const populatedConv = await ChatConversation.findById(conversation._id).populate('customerId').lean();
+      emitConversationUpdated(populatedConv || conversation);
+    } else if (isKeepOrderPayload) {
+      conversation.tags = (conversation.tags || []).filter((t) => t !== 'Khách xác nhận hủy');
+      await conversation.save();
+      const populatedConv = await ChatConversation.findById(conversation._id).populate('customerId').lean();
+      emitConversationUpdated(populatedConv || conversation);
     }
   } catch (confirmErr) {
     console.error('⚠️ [Auto-Confirm Error]:', confirmErr.message);

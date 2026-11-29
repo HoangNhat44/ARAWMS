@@ -1,7 +1,15 @@
 /*
- * Người thực hiện: Nguyễn Ngọc Huy-HE171157
- * Ngày thực hiện: 30-10-2026
- * Report 3 — UC-070, UC-073, UC-075. Tạo báo cáo chênh lệch và ghi nhận quyết định của Owner.
+ * Người thực hiện: Nguyễn Ngọc Huy-HE171157 | Ngày: 30-10-2026 | OWNER-EXT-06; [BR: GBR-21]/[BR: GBR-22]
+ * ====================================================================================================================================
+ * [BẢNG TRA CỨU NGUỒN GỐC SỐ LIỆU & CÔNG THỨC - BE: PHÊ DUYỆT KIỂM KÊ OWNER (stockAdjustment.service.js)]
+ * ====================================================================================================================================
+ * | STT | Trường trả về / Bộ lọc       | Màn hình FE hiển thị                     | Nguồn DB (Collection.field)                       | Nghiệp vụ / Công thức / BR                        |
+ * |-----|------------------------------|------------------------------------------|---------------------------------------------------|---------------------------------------------------|
+ * | 1   | items[] (phiên kiểm kê)      | Bảng StockAdjustmentPage.jsx             | stocktake_sessions (lọc sessionCode, kho, status) | Trạng thái: FROZEN/VARIANCE_REVIEW/APPROVED_*     |
+ * | 2   | varianceQty (từng dòng)      | Cột Chênh lệch (StocktakeDetail)         | stocktake_records.{actualScannedQty,snapshotQty}  | actualScannedQty - systemSnapshotQty              |
+ * | 3   | summary.absoluteQuantity/Val | 2 thẻ KPI tổng chênh lệch tuyệt đối      | stockAdjustment.validation.js:varianceSummary     | [BR: GBR-22] Σ|varianceQty| & Σ(|var|*unitCost)   |
+ * | 4   | thresholds (ngưỡng nhỏ)      | Đối chiếu thẩm quyền duyệt               | system_settings.minorStocktakeVarianceLimitQty/Val| Vượt ngưỡng hoặc có tồn lâu -> Owner phải duyệt   |
+ * ====================================================================================================================================
  */
 import { createHash } from 'node:crypto';
 import StocktakeSession from '../../../models/StocktakeSession.model.js';
@@ -18,7 +26,6 @@ import { httpError } from '../../../common/utils/httpError.js';
 import { validateApproval, varianceSummary, assertApprovalAllowed } from './stockAdjustment.validation.js';
 const active = { isDeleted: { $ne: true } };
 
-/** Lọc phiên theo mã, trạng thái và loại kho. Trả một trang kết quả cùng tổng số phiên thỏa bộ lọc. */
 export const listStocktakes = async (query) => {
   const { filter, page, limit } = readQuery(query, { fields: ['sessionCode'],
     statuses: ['FROZEN_COUNTING', 'VARIANCE_REVIEW', 'APPROVED_PENDING_ADJUSTMENT', 'APPROVED_COMPLETED', 'CANCELLED'], extra: ['warehouseType'] });
@@ -31,8 +38,8 @@ export const listStocktakes = async (query) => {
   return { items, total, page, limit };
 };
 
-/** Ghép dòng kiểm đếm với đơn giá, tính chênh lệch và tạo dấu băm của báo cáo. session được truyền khi đọc trong giao dịch duyệt. */
-const reportData = async (id, session = null) => {
+// requireCost=false: chỉ để xem báo cáo; dòng thiếu đơn giá vẫn hiện, summary = null và không được duyệt.
+export const reportData = async (id, session = null, { requireCost = true } = {}) => {
   const stocktake = await StocktakeSession.findOne({ _id: id, ...active }).session(session);
   if (!stocktake) throw httpError(404, 'Không tìm thấy phiên kiểm kê.');
   const records = await StocktakeRecord.find({ sessionId: id, ...active }).sort({ _id: 1 }).session(session);
@@ -58,24 +65,20 @@ const reportData = async (id, session = null) => {
       systemSnapshotQty: record.systemSnapshotQty, actualScannedQty: record.actualScannedQty,
       varianceQty: record.actualScannedQty - record.systemSnapshotQty, unitCost: record.unitCostSnapshot ?? fallback,
       costBasis: record.unitCostSnapshot === undefined ? 'CURRENT_MASTER_COST' : 'SNAPSHOT',
-      scannedAt: record.scannedAt, isAgingThresholdExceeded: record.isAgingThresholdExceeded, agingDaysAtCount: record.agingDaysAtCount };
+      scannedAt: record.scannedAt, damagedQty: record.damagedQty || 0,
+      isAgingThresholdExceeded: record.isAgingThresholdExceeded, agingDaysAtCount: record.agingDaysAtCount };
   });
   // Thiếu giá không được thay bằng 0 vì có thể làm chênh lệch lớn bị phân loại thành nhỏ.
-  if (rows.some((row) => typeof row.unitCost !== 'number' || !Number.isFinite(row.unitCost))) throw httpError(409, 'Có dòng thiếu đơn giá. Cần bổ sung dữ liệu kiểm kê trước khi duyệt.');
+  const missingCost = rows.some((row) => typeof row.unitCost !== 'number' || !Number.isFinite(row.unitCost));
+  if (missingCost && requireCost) throw httpError(409, 'Có dòng thiếu đơn giá. Cần bổ sung dữ liệu kiểm kê trước khi duyệt.');
   const config = settings || new SystemSetting();
-  const summary = varianceSummary(rows, config, stocktake.approvalInfo?.agingStockActionPlan);
-  // Dấu băm phát hiện thay đổi tập dòng kể từ lúc Owner mở báo cáo.
+  const summary = missingCost ? null : varianceSummary(rows, config, stocktake.approvalInfo?.agingStockActionPlan);
   const reportHash = createHash('sha256').update(JSON.stringify(rows)).digest('hex');
-  return { stocktake, records: rows, summary, reportHash, thresholds: {
+  return { stocktake, records: rows, summary, missingCost, reportHash, thresholds: {
     quantity: config.minorStocktakeVarianceLimitQty, value: config.minorStocktakeVarianceLimitValue } };
 };
-/** Kiểm tra mã phiên từ route rồi tải báo cáo chi tiết có yêu cầu đầy đủ đơn giá. */
 export const stocktakeDetail = async (id) => { objectId(id); return reportData(id); };
 
-/**
- * Đọc lại báo cáo trong giao dịch, kiểm tra bản đã xem và lưu quyết định. Ghi lý do, người duyệt và nhật ký trong cùng giao dịch.
- * @param {import('express').Request} req Yêu cầu chứa mã phiên, dữ liệu xác nhận và danh tính Owner.
- */
 export const approveStocktake = async (req) => {
   objectId(req.params.id); const input = validateApproval(req.body);
   return ownerTransaction(async (session) => {
@@ -85,7 +88,7 @@ export const approveStocktake = async (req) => {
     // Chặn dữ liệu bất thường đã ghi điều chỉnh nhưng vẫn ở trạng thái chưa duyệt, cần đối soát trước.
     if (await InventoryTransaction.exists({ referenceId: stocktake._id, transactionType: 'STOCKTAKE_ADJUSTMENT', ...active }).session(session)) throw httpError(409, 'Phiên đã có bút toán điều chỉnh. Cần đối soát trước khi duyệt.');
     const before = { status: stocktake.status, approvalInfo: stocktake.approvalInfo };
-    // [BR: GBR-21] Chuyển sang chờ điều chỉnh. Phiên chỉ hoàn tất sau bước xử lý điều chỉnh tồn kho.
+    // [BR: GBR-21]: Duyệt không đồng nghĩa đã ghi sổ; chỉ khi Manager hoàn tất phiếu điều chỉnh mới được đóng phiên (Completed).
     stocktake.status = 'APPROVED_PENDING_ADJUSTMENT'; stocktake.approvalRevision = input.expectedVersion + 1;
     stocktake.approvalInfo = { approvalLevelRequired: 'MAJOR_OWNER', approvedByUserId: req.user._id, approvedAt: new Date(),
       adjustmentReason: input.adjustmentReason, agingStockActionPlan: input.agingStockActionPlan,

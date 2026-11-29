@@ -57,7 +57,7 @@ export const getRedFlagDiscrepancies = async (req, res, next) => {
 
 /**
  * POST /api/financial/cod-reconciliation/disputes/:itemId
- * Xử lý khiếu nại / giải quyết cờ đỏ
+ * Xử lý & chốt điều chỉnh sai lệch COD
  */
 export const resolveDispute = async (req, res, next) => {
   try {
@@ -70,28 +70,7 @@ export const resolveDispute = async (req, res, next) => {
     );
     return res.status(200).json({
       success: true,
-      message: 'Cập nhật tiến độ xử lý khiếu nại đối soát thành công!',
-      data: result,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-/**
- * POST /api/financial/cod-reconciliation/disputes/:itemId/simulate-feedback
- * Mô phỏng phản hồi từ Hãng vận chuyển GHN (Sandbox Webhook Simulator)
- */
-export const simulateGhnDisputeFeedback = async (req, res, next) => {
-  try {
-    const { itemId } = req.params;
-    const result = await codReconciliationService.simulateGhnDisputeFeedback(
-      itemId,
-      req.body
-    );
-    return res.status(200).json({
-      success: true,
-      message: 'Mô phỏng phản hồi từ GHN thành công!',
+      message: 'Xử lý sai lệch đối soát COD thành công!',
       data: result,
     });
   } catch (error) {

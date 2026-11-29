@@ -3,7 +3,7 @@
  * @title        : Seller Chat Workspace Page (Bootstrap / React-Bootstrap)
  * @author       : Nguyễn Quang Huy
  * @createdDate  : 2026-10-27
- * @lastModified : 2026-10-28
+ * @lastModified : 2026-11-14
  * @description  : Màn hình bán hàng đa kênh 3 cột co giãn linh hoạt (Resizable 3-Pane)
  *                 theo chuẩn trải nghiệm Pancake, bao gồm Danh sách hội thoại (Pane 1),
  *                 Khung chat kèm Quick Tag Bar (Pane 2) và Bảng tác nghiệp tạo đơn/CRM (Pane 3).
@@ -14,6 +14,7 @@
  */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Nav, Button, Badge, Stack, Offcanvas } from 'react-bootstrap';
 import ConversationList from '../../components/seller/ConversationList';
 import ChatBox from '../../components/seller/ChatBox';
@@ -26,7 +27,7 @@ import OrderDetailModal from '../../components/seller/OrderDetailModal';
 import { sellerService } from '../../services/sellerService';
 import { getSocket } from '../../services/socketService';
 import { useToast } from '../../context/ToastContext';
-import { Icon } from '../../components/seller/SellerUi';
+import { Icon, Avatar } from '../../components/seller/SellerUi';
 
 // Bộ đệm in-memory lưu trữ danh sách hội thoại để chuyển trang tức thì (0ms) thay vì chờ tải lại từ đầu
 let memoryConversations = [];
@@ -35,18 +36,34 @@ let memoryTags = [];
 let memoryFetchTime = 0;
 
 /**
- * Trang chính Không gian làm việc bán hàng (Seller Chat Workspace) của Seller.
+ * ====================================================================================================================================
+ * [BẢNG TRA CỨU NGUỒN GỐC SỐ LIỆU, BỘ LỌC & HÀM XỬ LÝ - MÀN HÌNH 3: HỘI THOẠI & CSKH (SELLER CHAT WORKSPACE)]
+ * ====================================================================================================================================
+ * | STT | Khu vực / Mục trên UI              | Hàm FE & Trường hiển thị                           | API, Hàm BE & Nguồn DB (Collection.field)                           | Nghiệp vụ / Công thức / Điều kiện                 |
+ * |-----|------------------------------------|----------------------------------------------------|---------------------------------------------------------------------|---------------------------------------------------|
+ * | 1   | Pane 1: Danh sách hội thoại        | fetchAllData() -> conversations[] (ConversationList)| GET /api/conversations -> chatInterface.service.js:getConversations | Lọc chat_conversations theo Seller, sort mới nhất |
+ * | 2   | Pane 1: Bộ lọc tìm kiếm & Tag      | searchTerm, activeFilterTag -> filteredConversations| GET /api/conversations/tags/list -> tagManagement.service.js (tags) | Lọc client trên conversations[] & allTags[]       |
+ * | 3   | Pane 1: Số tin chưa đọc (badge đỏ) | conv.unreadCount (reset về 0 trong handleSelect...) | PATCH /api/conversations/:id/read -> chat_conversations.unreadCount | +1 khi khách nhắn (chatRouting); 0 khi Seller mở  |
+ * | 4   | Pane 2: Luồng tin nhắn & Thẻ đơn   | ChatBox -> fetchMessages() -> messages[]           | GET /api/conversations/:id/messages -> chat_messages[]              | Phân loại thẻ tự động qua getOrderNotification... |
+ * | 5   | Pane 2: Gắn/Tạo/Xóa thẻ nhanh      | handleToggleTag / handleCreateTag / DeleteTag      | POST/DELETE /api/conversations/:id/tags & /tags/create (tags)       | Đồng bộ 2 chiều tags giữa conversation & customer |
+ * | 6   | Pane 2: Gửi chữ / Tệp / Ctrl+V ảnh | handleSendMessage / handlePaste / appendChatFiles  | POST /api/conversations/:id/messages & /attachments (chat_messages) | Hỗ trợ tối đa 5 tệp × 8MB + Meta Send API + Socket|
+ * | 7   | Pane 3 - Tab Hồ sơ (CRM)           | CustomerProfilePanel (totalOrders, totalSpent, ...) | GET/PUT /api/conversations/customers/:id -> customers               | Xem/sửa SĐT, địa chỉ, tags, KPI đơn & chi tiêu    |
+ * | 8   | Pane 3 - Tab Tạo đơn (QuickOrder)  | QuickOrderPanel (stockFilter, subtotal, total, ...) | GET /api/conversations/inventory/sku-lookup & POST /api/orders      | Lọc Tất cả/Còn hàng/Hết hàng, giữ chỗ [BR: GBR-10]|
+ * | 9   | Pane 3 - Tab Đơn cũ (History)      | CustomerOrderHistory (orders[], historyRefreshKey) | GET /api/conversations/customers/:id/purchase-history (sales_orders)| Chốt đơn PENDING / Mở chi tiết / Tạo Đổi-Trả RMA  |
+ * ====================================================================================================================================
  *
  * @component
  * @returns {JSX.Element} Toàn bộ giao diện 3-pane bán hàng phong cách Pancake.
  */
 const SellerChatPage = () => {
   const { showSuccess } = useToast();
+  const [searchParams] = useSearchParams();
   // Khởi tạo ngay từ cache bộ nhớ nếu đã từng tải trước đó trong phiên làm việc
   const [conversations, setConversations] = useState(memoryConversations);
   const [selectedConversation, setSelectedConversation] = useState(memorySelectedConv || memoryConversations[0] || null);
   const [loading, setLoading] = useState(memoryConversations.length === 0);
   const [activeTab, setActiveTab] = useState('order'); // 'crm' | 'order' | 'history'
+  const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
   const [activeFilterTag, setActiveFilterTag] = useState('');
   const [allTags, setAllTags] = useState(memoryTags);
 
@@ -68,7 +85,8 @@ const SellerChatPage = () => {
   // Responsive viewport states (International standard: Mobile < 768, Tablet 768-1199, Desktop >= 1200)
   const [windowWidth, setWindowWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1280);
   const [mobileView, setMobileView] = useState('list'); // 'list' | 'chat'
-  const [pane3Visible, setPane3Visible] = useState(true); // Desktop toggle
+  const [pane1Visible, setPane1Visible] = useState(true); // Desktop toggle danh sách hội thoại
+  const [pane3Visible, setPane3Visible] = useState(true); // Desktop toggle panel chốt đơn
   const [offcanvasOpen, setOffcanvasOpen] = useState(false); // Tablet & Mobile drawer
 
   useEffect(() => {
@@ -77,9 +95,29 @@ const SellerChatPage = () => {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
+  // Đảm bảo không bao giờ bị cuộn lệch viewport khi chuyển trang
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    if (containerRef.current) {
+      containerRef.current.scrollTop = 0;
+    }
+  }, []);
+
   const isMobile = windowWidth < 768;
   const isTablet = windowWidth >= 768 && windowWidth < 1200;
   const isDesktop = windowWidth >= 1200;
+
+  // Tự động chọn hội thoại nếu chuyển từ trang Quản lý khách hàng (?conversationId=...)
+  useEffect(() => {
+    const targetConvId = searchParams.get('conversationId');
+    if (!targetConvId || conversations.length === 0) return;
+    const matched = conversations.find((c) => String(c._id) === String(targetConvId));
+    if (matched && String(selectedConversation?._id) !== String(matched._id)) {
+      handleSelectConversation(matched);
+    }
+  }, [searchParams, conversations]);
 
   // Toggle right panel (CRM / Quick Order / History)
   const handleToggleRightPanel = () => {
@@ -108,7 +146,7 @@ const SellerChatPage = () => {
   };
 
   useEffect(() => {
-    fetchAllData();
+    void fetchAllData();
 
     // Kết nối Socket.io và tham gia phòng Seller Workspace
     const socket = getSocket();
@@ -153,7 +191,7 @@ const SellerChatPage = () => {
 
     // Đồng bộ nền dự phòng (45s một lần phòng khi ngắt kết nối mạng)
     const interval = setInterval(() => {
-      fetchAllData(true);
+      void fetchAllData(true);
     }, 45000);
 
     return () => {
@@ -258,7 +296,7 @@ const SellerChatPage = () => {
     });
 
     // Đồng bộ lại ngầm từ server
-    fetchAllData(true);
+    void fetchAllData(true);
   };
 
   const handleOpenRma = (order) => {
@@ -317,20 +355,15 @@ const SellerChatPage = () => {
       <div className="d-flex flex-column h-100 bg-white">
         {/* Customer Mini Summary Ribbon (Mentor 4.3.1: Thông tin chính dễ quan sát, không phải lật tab) */}
         {cust && (
-          <div className="p-2 border-bottom bg-light d-flex align-items-center justify-content-between flex-shrink-0">
+          <div className="px-3 py-2 border-bottom bg-white d-flex align-items-center justify-content-between flex-shrink-0" style={{ borderColor: 'var(--wms-border, #C8B9A6)' }}>
             <div className="d-flex align-items-center gap-2 overflow-hidden">
-              <div
-                className="rounded-circle bg-dark text-warning d-flex align-items-center justify-content-center fw-bold"
-                style={{ width: 32, height: 32, fontSize: 13, flexShrink: 0 }}
-              >
-                {(cust.fullName || 'K').charAt(0).toUpperCase()}
-              </div>
+              <Avatar name={cust.fullName} size={36} />
               <div className="text-truncate">
-                <div className="fw-bold text-dark text-truncate" style={{ fontSize: '0.82rem' }}>
+                <div className="fw-bold text-truncate" style={{ fontSize: '0.84rem', color: 'var(--wms-text-primary, #141210)' }}>
                   {cust.fullName || 'Khách hàng'}
                 </div>
-                <div className="text-muted" style={{ fontSize: '0.72rem' }}>
-                  {cust.phone || 'Chưa có SĐT'} {cust.tier ? `· ${cust.tier}` : ''}
+                <div className="small text-truncate" style={{ fontSize: '0.74rem', color: 'var(--wms-text-secondary, #574F46)' }}>
+                  {cust.phone || 'Chưa có SĐT'}{cust.tier ? ` · Hạng ${cust.tier}` : ''}
                 </div>
               </div>
             </div>
@@ -338,16 +371,15 @@ const SellerChatPage = () => {
             <div className="d-flex gap-1 flex-shrink-0">
               <Button
                 size="sm"
-                variant="outline-dark"
-                className="py-0 px-2 small d-flex align-items-center gap-1"
-                style={{ fontSize: '0.72rem' }}
+                className="py-1 px-2.5 small d-flex align-items-center gap-1 btn-wms-default rounded-pill"
+                style={{ fontSize: '0.74rem' }}
                 onClick={() => {
                   setSelectedOrderForRma(null);
                   setRmaModalOpen(true);
                 }}
                 title="Tạo phiếu Đổi / Trả hàng"
               >
-                <Icon name="arrow-counterclockwise" /> Đổi/Trả
+                <Icon name="arrow-counterclockwise" /> Đổi / Trả
               </Button>
             </div>
           </div>
@@ -382,14 +414,19 @@ const SellerChatPage = () => {
             <QuickOrderPanel
               customer={selectedConversation?.customerId}
               conversationId={selectedConversation?._id}
-              onOrderCreated={() => setActiveTab('history')}
+              onOrderCreated={() => {
+                setHistoryRefreshKey((k) => k + 1);
+                setActiveTab('history');
+              }}
             />
           )}
           {activeTab === 'history' && (
             <CustomerOrderHistory
               customerId={selectedConversation?.customerId?._id}
+              refreshKey={historyRefreshKey}
               onRequestRma={handleOpenRma}
               onViewDetail={handleOpenOrderDetail}
+              onOrderConfirmed={() => setHistoryRefreshKey((k) => k + 1)}
             />
           )}
         </div>
@@ -401,20 +438,30 @@ const SellerChatPage = () => {
     <div
       ref={containerRef}
       className="d-flex flex-column h-100 w-100 seller-workspace"
-      style={{ height: 'calc(100vh - 52px)', overflow: 'hidden', backgroundColor: 'var(--wms-bg-app, #E8DFD3)' }}
+      style={{
+        height: '100%',
+        maxHeight: '100%',
+        overflow: 'hidden',
+        minHeight: 0,
+        flex: '1 1 0%',
+        backgroundColor: 'var(--wms-bg-app, #E8DFD3)',
+      }}
     >
-      {/* ===== Header Bar (Enterprise Solid Surface) ===== */}
-      <div className={`ara-seller-header px-3 py-2 ${isMobile && mobileView === 'chat' ? 'd-none' : 'd-flex'} align-items-center justify-content-between flex-shrink-0`}>
+      {/* ===== Header Bar (Standardized Enterprise Solid Surface) ===== */}
+      <div
+        className={`ara-seller-header px-3 py-2 ${isMobile && mobileView === 'chat' ? 'd-none' : 'd-flex'} align-items-center justify-content-between flex-shrink-0`}
+        style={{ minHeight: '44px', backgroundColor: 'var(--wms-bg-subtle, #F3EDE4)', borderColor: 'var(--wms-border, #C8B9A6)' }}
+      >
         <Stack direction="horizontal" gap={2} className="align-items-center">
-          <span className="fw-bold fs-6" style={{ color: 'var(--wms-text-primary, #141210)', letterSpacing: '0.01em' }}>
-            Hội Thoại & Bán Hàng
+          <span className="fw-bold fs-6" style={{ color: 'var(--wms-text-primary, #141210)' }}>
+            Hội thoại & CSKH
           </span>
         </Stack>
 
         <Stack direction="horizontal" gap={2}>
           <Button
             size="sm"
-            className="btn-wms-accent d-flex align-items-center gap-1"
+            className="btn-wms-accent d-flex align-items-center gap-1 rounded px-3"
             onClick={() => {
               setActiveTab('order');
               setQuickOrderModalOpen(true);
@@ -426,13 +473,16 @@ const SellerChatPage = () => {
       </div>
 
       {/* ===== Responsive Workspace Layout Container ===== */}
-      <div className="d-flex flex-grow-1 overflow-hidden p-0 p-md-2 gap-0" style={{ backgroundColor: 'var(--wms-bg-app, #E8DFD3)' }}>
+      <div
+        className="d-flex flex-grow-1 overflow-hidden p-0 p-md-2 gap-0"
+        style={{ minHeight: 0, flex: '1 1 0%', backgroundColor: 'var(--wms-bg-app, #E8DFD3)' }}
+      >
         <div
-          className="d-flex flex-grow-1 border-0 border-md rounded-0 rounded-md bg-white overflow-hidden"
-          style={{ borderColor: 'var(--wms-border, #C8B9A6)' }}
+          className="d-flex flex-grow-1 h-100 border-0 border-md rounded-0 rounded-3 bg-white overflow-hidden shadow-sm"
+          style={{ borderColor: 'var(--wms-border, #C8B9A6)', minHeight: 0, height: '100%' }}
         >
           {/* ===== PANE 1: Conversation List ===== */}
-          {(!isMobile || mobileView === 'list') && (
+          {(isMobile ? mobileView === 'list' : pane1Visible) && (
             <div
               className={`d-flex flex-column h-100 overflow-hidden bg-white ${isMobile ? 'w-100' : ''}`}
               style={!isMobile ? { width: isTablet ? 280 : pane1W, minWidth: 220, maxWidth: 420, flexShrink: 0 } : {}}
@@ -449,11 +499,13 @@ const SellerChatPage = () => {
             </div>
           )}
 
-          {/* Splitter Left (Desktop Only) */}
-          {isDesktop && (
-            <div
-              className="ara-pane-splitter border-start border-end"
+          {/* Splitter Left (Desktop Only when pane1 is visible) */}
+          {isDesktop && pane1Visible && (
+            <button
+              type="button"
+              className="ara-pane-splitter border-start border-end p-0 border-top-0 border-bottom-0"
               onMouseDown={(e) => startDrag('left', e)}
+              aria-label="Kéo để thay đổi chiều rộng danh sách hội thoại"
               title="Kéo để thay đổi chiều rộng"
             />
           )}
@@ -471,7 +523,11 @@ const SellerChatPage = () => {
                   if (!isDesktop) setOffcanvasOpen(true);
                   else setPane3Visible(true);
                 }}
-                onBackToList={() => setMobileView('list')}
+                onBackToList={() => {
+                  if (isMobile) setMobileView('list');
+                  else setPane1Visible((prev) => !prev);
+                }}
+                isLeftPanelOpen={isMobile ? mobileView === 'list' : pane1Visible}
                 onToggleRightPanel={handleToggleRightPanel}
                 isRightPanelOpen={isDesktop ? pane3Visible : offcanvasOpen}
               />
@@ -480,9 +536,11 @@ const SellerChatPage = () => {
 
           {/* Splitter Right (Desktop Only when pane3 is visible) */}
           {isDesktop && pane3Visible && (
-            <div
-              className="ara-pane-splitter border-start border-end"
+            <button
+              type="button"
+              className="ara-pane-splitter border-start border-end p-0 border-top-0 border-bottom-0"
               onMouseDown={(e) => startDrag('right', e)}
+              aria-label="Kéo để thay đổi chiều rộng bảng tác nghiệp"
               title="Kéo để thay đổi chiều rộng"
             />
           )}
@@ -551,7 +609,10 @@ const SellerChatPage = () => {
         isOpen={orderDetailOpen}
         order={selectedOrderDetail}
         onClose={() => setOrderDetailOpen(false)}
-        onStatusUpdated={(updatedOrder) => setSelectedOrderDetail(updatedOrder)}
+        onStatusUpdated={(updatedOrder) => {
+          setSelectedOrderDetail(updatedOrder);
+          setHistoryRefreshKey((k) => k + 1);
+        }}
         onOpenRma={handleOpenRma}
       />
     </div>

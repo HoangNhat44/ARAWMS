@@ -2,7 +2,7 @@
  * File: allocation.service.js
  * Author: Duy Anh
  * Date: 2026-10-27
- * Description: Reserves receipt quantities and storage capacity for planned putaway.
+ * Mô tả: UC-061 - Phân bổ vị trí nhập kho: giữ số lượng của phiếu nhập và sức chứa ô kệ cho kế hoạch xếp hàng.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
@@ -13,14 +13,16 @@ import ProductUnit from '../../../models/ProductUnit.js';
 import Sku from '../../../models/Sku.model.js';
 import SystemLog from '../../../models/SystemLog.model.js';
 
+// Các hàm tiện ích: chuyển id thành chuỗi, ném lỗi nghiệp vụ, tạo hash các dòng phân bổ
 const id = (value) => String(value || '');
 const fail = (code, message, status = 409) => { throw Object.assign(new Error(message), { code, status }); };
 export const fingerprint = (lines) => createHash('sha256').update(JSON.stringify(lines.map((line) =>
   [id(line.skuId), id(line.targetLocationId), Number(line.allocatedQuantity)]).sort())).digest('hex');
-/** Only unplaced and unwaived units consume a destination bin's reservation. */
+/** Chỉ những sản phẩm chưa xếp và chưa được miễn mới chiếm chỗ đã giữ của ô đích. */
 export const remainingQuantity = (line) => Math.max(0, Number(line.allocatedQuantity || 0) -
   Number(line.placedQuantity || 0) - Number(line.shortageQuantity || 0));
 
+// Đọc và kiểm tra các dòng phân bổ (SKU, ô đích, số lượng) từ dữ liệu gửi lên
 export function parseLines(input) {
   if (!Array.isArray(input) || !input.length || input.length > 100) fail('INVALID_LINES', 'Cần từ 1 đến 100 dòng phân bổ', 400);
   const lines = input.map((line) => ({ lineId: line.lineId || new mongoose.Types.ObjectId(),
@@ -33,7 +35,7 @@ export function parseLines(input) {
   return lines;
 }
 
-/** Reserves inbound destinations inside the receipt transaction using the existing plan rules. */
+/** Giữ chỗ ô đích ngay trong transaction của phiếu nhập, theo cùng quy tắc kế hoạch hiện có. */
 export async function confirmReceiptAllocation(user, receiptId, input, session, idempotencyKey = '') {
   if (!input?.length) return null;
   const lines = parseLines(input);
@@ -49,6 +51,7 @@ export async function confirmReceiptAllocation(user, receiptId, input, session, 
   return allocation;
 }
 
+// UC-061 - Lấy các nguồn hàng cần xếp và các ô có thể phân bổ
 export async function allocationOptions() {
   const [receipts, locations, skus, staging] = await Promise.all([
     FinishedGoodsBulkDocument.find({ direction: 'IN', isDeleted: { $ne: true } })
@@ -78,7 +81,7 @@ export async function allocationOptions() {
     locations, skus };
 }
 
-/** Counts only units still at legacy receiving locations as putaway source. */
+/** Chỉ tính các sản phẩm còn ở vị trí nhận hàng cũ là nguồn cần xếp. */
 async function sourceQuantities(receiptId, session) {
   const receipt = await FinishedGoodsBulkDocument.findOne({ _id: receiptId, direction: 'IN',
     isDeleted: { $ne: true } }).session(session);
@@ -91,7 +94,7 @@ async function sourceQuantities(receiptId, session) {
   return { receipt, quantities: new Map(units.map((item) => [id(item._id), item.quantity])) };
 }
 
-/** Validates the current source and bins inside the same transaction as counter updates. */
+/** Kiểm tra nguồn hàng và ô kệ ngay trong cùng transaction với việc cập nhật bộ đếm. */
 async function checkReservation(sourceId, lines, excludeAllocationId, session) {
   const { receipt, quantities } = await sourceQuantities(sourceId, session);
   const prior = await PutawayAllocation.find({ sourceReceiptId: sourceId, status: 'CONFIRMED',
@@ -152,6 +155,7 @@ async function checkReservation(sourceId, lines, excludeAllocationId, session) {
   return { receipt, oldByBin, newByBin };
 }
 
+// Cập nhật bộ đếm số lượng đã giữ chỗ của ô cũ / ô mới khi phân bổ thay đổi
 async function moveCounters(receipt, oldByBin, newByBin, session) {
   const allIds = new Set([...oldByBin.keys(), ...newByBin.keys()]);
   for (const binId of allIds) {
@@ -163,12 +167,13 @@ async function moveCounters(receipt, oldByBin, newByBin, session) {
     { $inc: { plannedReservedQty: delta } }, { session });
     if (!result.modifiedCount) fail('BIN_CAPACITY', 'Sức chứa ô đã thay đổi');
   }
-  // A write to the shared source document makes concurrent confirmations conflict.
+  // Ghi vào tài liệu nguồn dùng chung để các lần xác nhận song song bị xung đột (tránh giữ chỗ trùng).
   const lock = await FinishedGoodsBulkDocument.updateOne({ _id: receipt._id },
     { $inc: { putawayReservationEpoch: 1 } }, { session });
   if (!lock.modifiedCount) fail('SOURCE_CHANGED', 'Nguồn hàng đã thay đổi');
 }
 
+// Ghi nhật ký hệ thống cho thao tác phân bổ
 const log = (user, action, allocation, before, after, session) => SystemLog.create([{
   actorId: user._id, actorRole: user.roleCode, majorFeature: 'WAREHOUSE_PUTAWAY_PLAN',
   subFeature: 'FINISHED_GOODS', action, targetCollection: 'putaway_allocations',
@@ -176,10 +181,12 @@ const log = (user, action, allocation, before, after, session) => SystemLog.crea
   beforeSnapshot: before, afterSnapshot: after,
 }], { session });
 
+// UC-061 - Danh sách kế hoạch phân bổ
 export async function listAllocations() {
   return PutawayAllocation.find().sort({ createdAt: -1 }).limit(100).lean();
 }
 
+// UC-061 - Tạo kế hoạch phân bổ nháp
 export async function createAllocation(user, input) {
   if (!mongoose.isValidObjectId(input.sourceReceiptId)) fail('INVALID_SOURCE', 'Nguồn hàng không hợp lệ', 400);
   const lines = parseLines(input.lines);
@@ -192,6 +199,7 @@ export async function createAllocation(user, input) {
   return allocation;
 }
 
+// UC-061 - Cập nhật kế hoạch phân bổ
 export async function updateAllocation(user, allocationId, input) {
   const allocation = await PutawayAllocation.findById(allocationId);
   if (!allocation) fail('ALLOCATION_NOT_FOUND', 'Không tìm thấy phân bổ', 404);
@@ -230,6 +238,7 @@ export async function updateAllocation(user, allocationId, input) {
   } finally { await session.endSession(); }
 }
 
+// UC-061 - Xác nhận phân bổ (giữ chỗ ô kệ, tạo việc xếp hàng cho nhân viên)
 export async function confirmAllocation(user, allocationId, input) {
   const key = String(input.idempotencyKey || '').trim();
   if (!key || key.length > 100) fail('IDEMPOTENCY_REQUIRED', 'Cần khóa chống gửi trùng', 400);
@@ -262,6 +271,7 @@ export async function confirmAllocation(user, allocationId, input) {
   } finally { await session.endSession(); }
 }
 
+// UC-061 - Hủy kế hoạch phân bổ và trả lại chỗ đã giữ
 export async function cancelAllocation(user, allocationId, input) {
   const reason = String(input.reason || '').trim();
   if (!reason) fail('REASON_REQUIRED', 'Cần ghi lý do hủy', 400);
@@ -295,6 +305,7 @@ export async function cancelAllocation(user, allocationId, input) {
   } finally { await session.endSession(); }
 }
 
+// UC-022 - Xem mức chứa hiện tại của một ô
 export async function binOccupancy(binId) {
   const bin = await WarehouseLocation.findOne({ _id: binId, layoutBin: true,
     isDeleted: { $ne: true } }).lean();
@@ -323,4 +334,13 @@ export async function binOccupancy(binId) {
       ? Math.max(0, bin.maxCapacity - actual - reserved) : null,
     units: actualReliable ? units : [], planned,
     calculatedAt: new Date() };
+}
+
+/** 50 thay đổi gần nhất của một kế hoạch phân bổ. */
+export async function getAllocationHistory(allocationId) {
+  const allocation = await PutawayAllocation.findById(allocationId).select('_id').lean();
+  if (!allocation) throw Object.assign(new Error('Không tìm thấy phân bổ'), { code: 'ALLOCATION_NOT_FOUND', status: 404 });
+  const history = await SystemLog.find({ targetId: allocation._id })
+    .select('action actorId createdAt beforeSnapshot afterSnapshot').sort({ createdAt: -1 }).limit(50).lean();
+  return { history };
 }

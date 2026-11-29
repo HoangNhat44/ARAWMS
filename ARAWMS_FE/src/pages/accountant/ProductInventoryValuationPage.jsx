@@ -40,6 +40,7 @@ import accountantProcurementApi from '../../services/accountantProcurementApi.js
 import './productInventoryValuation.css';
 
 // Formatter tiền tệ VNĐ
+// Định dạng giá trị tiền tệ sang đơn vị VND
 const formatVND = (val) => {
   if (val === undefined || val === null || isNaN(val)) return '0 ₫';
   return new Intl.NumberFormat('vi-VN', {
@@ -50,9 +51,18 @@ const formatVND = (val) => {
 };
 
 // Formatter số lượng
+// Định dạng số lượng có dấu phân cách hàng nghìn
 const formatNumber = (val) => {
   if (val === undefined || val === null || isNaN(val)) return '0';
   return new Intl.NumberFormat('vi-VN').format(val);
+};
+
+// Xác định màu hiển thị số lượng: 0 -> đỏ, < 5 -> vàng, >= 5 -> xanh (đồng bộ semantic palette Kế toán)
+const getStockQtyColor = (val) => {
+  const num = Number(val || 0);
+  if (num <= 0) return 'var(--wms-danger, #A62626)';
+  if (num < 5) return 'var(--wms-warning, #B45309)';
+  return 'var(--wms-success, #1E6B47)';
 };
 
 export default function ProductInventoryValuationPage() {
@@ -79,6 +89,7 @@ export default function ProductInventoryValuationPage() {
   const [exportingExcel, setExportingExcel] = useState(false);
 
   // 1. Tải Summary & Categories
+  // [UC-109] View Total Inventory Valuation - Tải tổng hợp giá trị định giá tồn kho thành phẩm & danh mục lọc
   const fetchSummaryAndCategories = useCallback(async () => {
     try {
       setLoadingSummary(true);
@@ -96,6 +107,7 @@ export default function ProductInventoryValuationPage() {
   }, []);
 
   // 2. Tải danh sách sản phẩm theo bộ lọc & phân trang
+  // [UC-109] View Total Inventory Valuation - Tải danh sách định giá tồn kho chi tiết theo từng SKU
   const fetchProductList = useCallback(
     async (targetPage = 1) => {
       try {
@@ -136,12 +148,14 @@ export default function ProductInventoryValuationPage() {
   }, [selectedCategory, selectedSize, stockStatus, sortBy]);
 
   // Debounced Search Handle
+  // [UC-109] Thực thi tìm kiếm sản phẩm theo từ khóa và đặt lại phân trang về trang 1
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     fetchProductList(1);
   };
 
   // Copy helper
+  // Sao chép mã SKU/barcode vào clipboard và hiện phản hồi ngắn
   const handleCopy = (text) => {
     if (!text) return;
     navigator.clipboard.writeText(text);
@@ -150,6 +164,7 @@ export default function ProductInventoryValuationPage() {
   };
 
   // 3. Xuất file Excel báo cáo định giá tài sản tồn kho
+  // [UC-109] View Total Inventory Valuation - Xuất báo cáo Excel định giá tồn kho thành phẩm
   const handleExportExcel = async () => {
     try {
       setExportingExcel(true);
@@ -194,11 +209,11 @@ export default function ProductInventoryValuationPage() {
       const headers = [
         'STT',
         'Mã SKU',
-        'Mã Vạch Barcode',
+        'Mã Vạch',
         'Tên Sản Phẩm',
         'Danh Mục',
         'Màu Sắc',
-        'Size',
+        'Kích Cỡ',
         'Tồn Kho Vật Lý',
         'Đã Giữ Chỗ Đơn',
         'Cách Ly / Lỗi KCS',
@@ -241,7 +256,7 @@ export default function ProductInventoryValuationPage() {
           item.size,
           item.onHandQty,
           item.reservedQty,
-          item.defectQuarantineQty,
+          item.defectQty,
           item.availableQty,
           item.unitCogs,
           item.totalAssetValue,
@@ -251,8 +266,8 @@ export default function ProductInventoryValuationPage() {
           item.stockStatus === 'OUT_OF_STOCK'
             ? 'Hết hàng'
             : item.stockStatus === 'LOW_STOCK'
-            ? 'Chạm đáy an toàn'
-            : 'Đủ tồn kho',
+              ? 'Chạm đáy an toàn'
+              : 'Đủ tồn kho',
         ]);
 
         row.height = 20;
@@ -371,7 +386,7 @@ export default function ProductInventoryValuationPage() {
       window.URL.revokeObjectURL(url);
     } catch (err) {
       console.error('Lỗi khi xuất file Excel:', err);
-      alert('Có lỗi xảy ra khi tạo file Excel: ' + err.message);
+      alert('Có lỗi xảy ra khi tạo tệp Excel: ' + err.message);
     } finally {
       setExportingExcel(false);
     }
@@ -385,12 +400,10 @@ export default function ProductInventoryValuationPage() {
       <div className="ara-piv-header">
         <div className="ara-piv-title-box">
           <h2 className="ara-piv-title">
-            <Boxes size={22} color="#0284c7" />
+            <Boxes size={22} color="var(--wms-accent, #8A6A46)" />
             Định Giá Tồn Kho Sản Phẩm Thành Phẩm
           </h2>
-          <p className="ara-piv-subtitle">
-            UC 10 · Kiểm soát giá vốn hàng bán (COGS), giá trị tồn kho khả dụng bán, hàng giữ chỗ, hàng cách ly KCS và doanh thu bán lẻ dự phóng.
-          </p>
+
         </div>
 
         <div className="ara-piv-actions">
@@ -413,7 +426,7 @@ export default function ProductInventoryValuationPage() {
             className="ara-piv-btn ara-piv-btn-success"
             onClick={handleExportExcel}
             disabled={exportingExcel || products.length === 0}
-            title="Xuất bảng định giá ra file Excel (.xlsx)"
+            title="Xuất bảng định giá ra tệp Excel (.xlsx)"
           >
             <FileSpreadsheet size={15} />
             <span>{exportingExcel ? 'Đang tạo Excel...' : 'Xuất Excel'}</span>
@@ -421,79 +434,77 @@ export default function ProductInventoryValuationPage() {
         </div>
       </div>
 
-      {/* 2. Top Metric Cards */}
+      {/* 2. Top Metric Cards (4 thẻ tổng quan đồng bộ với các cột bảng) */}
       <div className="ara-piv-metrics-grid">
-        {/* Card 1: Tổng giá trị tài sản kho */}
+        {/* Card 1: Tổng giá trị tồn */}
         <div className="ara-piv-metric-card">
           <div className="ara-piv-metric-header">
-            <span className="ara-piv-metric-label">Tổng giá trị tồn kho (COGS)</span>
+            <span className="ara-piv-metric-label">Tổng giá trị tồn</span>
             <div className="ara-piv-metric-icon blue">
               <Boxes size={18} />
             </div>
           </div>
           <div className="ara-piv-metric-value">{formatVND(summary.totalAssetValue)}</div>
           <div className="ara-piv-metric-subtext">
-            <span>Gồm tồn vật lý + hàng cách ly</span>
+            <span>
+              {formatNumber(summary.totalSkuCount)} SKU • {formatNumber(summary.totalOnHandQty)} tồn vật lý
+            </span>
           </div>
         </div>
 
-        {/* Card 2: Giá trị tồn kho sẵn sàng bán */}
+        {/* Card 2: Giá trị bán lẻ dự phóng */}
         <div className="ara-piv-metric-card">
           <div className="ara-piv-metric-header">
-            <span className="ara-piv-metric-label">Giá trị sẵn sàng bán</span>
+            <span className="ara-piv-metric-label">Giá trị bán lẻ dự phóng</span>
             <div className="ara-piv-metric-icon green">
-              <ShieldCheck size={18} />
-            </div>
-          </div>
-          <div className="ara-piv-metric-value">{formatVND(summary.totalOnHandValue)}</div>
-          <div className="ara-piv-metric-subtext">
-            <span>{formatNumber(summary.totalOnHandQty)} sản phẩm trong kho</span>
-          </div>
-        </div>
-
-        {/* Card 3: Hàng cách ly / Lỗi KCS */}
-        <div className="ara-piv-metric-card">
-          <div className="ara-piv-metric-header">
-            <span className="ara-piv-metric-label">Hàng cách ly / Lỗi KCS</span>
-            <div className="ara-piv-metric-icon rose">
-              <AlertTriangle size={18} />
-            </div>
-          </div>
-          <div className="ara-piv-metric-value" style={{ color: summary.totalQuarantineValue > 0 ? '#dc2626' : undefined }}>
-            {formatVND(summary.totalQuarantineValue)}
-          </div>
-          <div className="ara-piv-metric-subtext">
-            <span>{formatNumber(summary.totalQuarantineQty)} chiếc đang cách ly</span>
-          </div>
-        </div>
-
-        {/* Card 4: Giá trị đã giữ chỗ đơn hàng */}
-        <div className="ara-piv-metric-card">
-          <div className="ara-piv-metric-header">
-            <span className="ara-piv-metric-label">Đã giữ chỗ đơn bán</span>
-            <div className="ara-piv-metric-icon amber">
-              <Package size={18} />
-            </div>
-          </div>
-          <div className="ara-piv-metric-value">{formatVND(summary.totalReservedValue)}</div>
-          <div className="ara-piv-metric-subtext">
-            <span>{formatNumber(summary.totalReservedQty)} chiếc đang chờ đóng gói</span>
-          </div>
-        </div>
-
-        {/* Card 5: Doanh thu bán lẻ dự phóng & Biên LN */}
-        <div className="ara-piv-metric-card">
-          <div className="ara-piv-metric-header">
-            <span className="ara-piv-metric-label">Bán lẻ dự phóng & Biên LN</span>
-            <div className="ara-piv-metric-icon purple">
               <TrendingUp size={18} />
             </div>
           </div>
-          <div className="ara-piv-metric-value">{formatVND(summary.totalRetailPotentialValue)}</div>
+          <div className="ara-piv-metric-value" style={{ color: 'var(--wms-success, #1E6B47)' }}>
+            {formatVND(summary.totalRetailPotentialValue)}
+          </div>
           <div className="ara-piv-metric-subtext">
-            <span style={{ color: '#16a34a', fontWeight: 600 }}>
-              LN gộp: {formatVND(summary.estimatedGrossProfit)} ({summary.overallMarginPercent}%)
-            </span>
+            <span>{formatNumber(summary.totalAvailableQty ?? summary.totalOnHandQty)} sản phẩm khả dụng</span>
+          </div>
+        </div>
+
+        {/* Card 3: Chạm đáy an toàn */}
+        <div
+          className="ara-piv-metric-card is-clickable"
+          onClick={() => setStockStatus(stockStatus === 'LOW_STOCK' ? 'ALL' : 'LOW_STOCK')}
+          title="Bấm để lọc danh sách SKU chạm đáy an toàn"
+        >
+          <div className="ara-piv-metric-header">
+            <span className="ara-piv-metric-label">Chạm đáy an toàn</span>
+            <div className="ara-piv-metric-icon amber">
+              <AlertTriangle size={18} />
+            </div>
+          </div>
+          <div className="ara-piv-metric-value" style={{ color: 'var(--wms-warning, #B45309)' }}>
+            {formatNumber(summary.lowStockCount || 0)} SKU
+          </div>
+          <div className="ara-piv-metric-subtext">
+            <span>Tồn thấp dưới ngưỡng an toàn</span>
+          </div>
+        </div>
+
+        {/* Card 4: Hết hàng */}
+        <div
+          className="ara-piv-metric-card is-clickable"
+          onClick={() => setStockStatus(stockStatus === 'OUT_OF_STOCK' ? 'ALL' : 'OUT_OF_STOCK')}
+          title="Bấm để lọc danh sách SKU hết hàng"
+        >
+          <div className="ara-piv-metric-header">
+            <span className="ara-piv-metric-label">Hết hàng</span>
+            <div className="ara-piv-metric-icon rose">
+              <Package size={18} />
+            </div>
+          </div>
+          <div className="ara-piv-metric-value" style={{ color: 'var(--wms-danger, #A62626)' }}>
+            {formatNumber(summary.outOfStockCount || 0)} SKU
+          </div>
+          <div className="ara-piv-metric-subtext">
+            <span>Tồn vật lý bằng 0</span>
           </div>
         </div>
       </div>
@@ -503,12 +514,9 @@ export default function ProductInventoryValuationPage() {
         <div className="ara-piv-cat-card">
           <div className="ara-piv-cat-header">
             <div className="ara-piv-cat-title">
-              <Layers size={16} color="#0284c7" />
+              <Layers size={16} color="var(--wms-accent, #8A6A46)" />
               <span>Cơ cấu tỷ trọng giá trị theo danh mục sản phẩm:</span>
             </div>
-            <span style={{ fontSize: 12, color: '#64748b' }}>
-              Bấm vào danh mục để lọc nhanh bảng chi tiết
-            </span>
           </div>
 
           <div className="ara-piv-cat-items">
@@ -546,7 +554,7 @@ export default function ProductInventoryValuationPage() {
             <input
               type="search"
               className="ara-piv-search-input"
-              placeholder="Tìm kiếm mã SKU, barcode, tên sản phẩm, màu sắc..."
+              placeholder="Tìm kiếm mã SKU, mã vạch, tên sản phẩm, màu sắc..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
@@ -572,10 +580,10 @@ export default function ProductInventoryValuationPage() {
             value={selectedSize}
             onChange={(e) => setSelectedSize(e.target.value)}
           >
-            <option value="ALL">Tất cả size</option>
+            <option value="ALL">Tất cả kích cỡ</option>
             {['XS', 'S', 'M', 'L', 'XL', 'XXL', 'FREESIZE'].map((s) => (
               <option key={s} value={s}>
-                Size {s}
+                Cỡ {s === 'FREESIZE' ? 'Freesize' : s}
               </option>
             ))}
           </select>
@@ -586,12 +594,10 @@ export default function ProductInventoryValuationPage() {
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
           >
-            <option value="TOTAL_VALUE_DESC">Giá trị vốn: Cao → Thấp</option>
-            <option value="TOTAL_VALUE_ASC">Giá trị vốn: Thấp → Cao</option>
-            <option value="ON_HAND_DESC">Tồn kho: Nhiều → Ít</option>
-            <option value="ON_HAND_ASC">Tồn kho: Ít → Nhiều</option>
-            <option value="COGS_DESC">Giá vốn (COGS): Cao → Thấp</option>
-            <option value="COGS_ASC">Giá vốn (COGS): Thấp → Cao</option>
+            <option value="TOTAL_VALUE_DESC">Tổng giá trị tồn: Cao → Thấp</option>
+            <option value="TOTAL_VALUE_ASC">Tổng giá trị tồn: Thấp → Cao</option>
+            <option value="ON_HAND_DESC">Tồn vật lý: Nhiều → Ít</option>
+            <option value="ON_HAND_ASC">Tồn vật lý: Ít → Nhiều</option>
             <option value="NAME_ASC">Tên sản phẩm: A → Z</option>
           </select>
 
@@ -634,13 +640,6 @@ export default function ProductInventoryValuationPage() {
           >
             Hết hàng ({summary.outOfStockCount || 0})
           </button>
-          <button
-            type="button"
-            className={`ara-piv-tab-btn ${stockStatus === 'QUARANTINE' ? 'active' : ''}`}
-            onClick={() => setStockStatus('QUARANTINE')}
-          >
-            Có hàng cách ly ({summary.quarantineItemCount || 0})
-          </button>
         </div>
       </div>
 
@@ -648,35 +647,39 @@ export default function ProductInventoryValuationPage() {
       <div className="ara-piv-table-card">
         <div className="ara-piv-table-responsive">
           <table className="ara-piv-table">
+            <colgroup>
+              <col style={{ width: '5%' }} />
+              <col style={{ width: '17%' }} />
+              <col style={{ width: '25%' }} />
+              <col style={{ width: '7%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '12%' }} />
+              <col style={{ width: '14%' }} />
+            </colgroup>
             <thead>
               <tr>
-                <th style={{ width: 45, textAlign: 'center' }}>STT</th>
-                <th>Mã SKU / Barcode</th>
-                <th>Tên sản phẩm & Màu</th>
-                <th style={{ textAlign: 'center' }}>Size</th>
+                <th style={{ textAlign: 'center' }}>STT</th>
+                <th>Mã SKU / Mã vạch</th>
+                <th>Tên sản phẩm</th>
+                <th style={{ textAlign: 'center' }}>Kích cỡ</th>
                 <th className="ara-piv-table-num">Tồn vật lý</th>
-                <th className="ara-piv-table-num">Giữ chỗ</th>
-                <th className="ara-piv-table-num">Cách ly</th>
                 <th className="ara-piv-table-num">Khả dụng</th>
-                <th className="ara-piv-table-num">Giá vốn (COGS)</th>
                 <th className="ara-piv-table-num">Giá bán lẻ</th>
-                <th className="ara-piv-table-num">Tổng giá trị tồn (COGS)</th>
-                <th className="ara-piv-table-num">Biên LN (%)</th>
-                <th style={{ textAlign: 'center' }}>Trạng thái</th>
-                <th style={{ textAlign: 'center', width: 60 }}>Chi tiết</th>
+                <th className="ara-piv-table-num">Tổng giá trị tồn</th>
               </tr>
             </thead>
             <tbody>
               {loadingList ? (
                 <tr>
-                  <td colSpan="14" style={{ textAlign: 'center', padding: '40px 0', color: '#64748b' }}>
+                  <td colSpan="8" style={{ textAlign: 'center', padding: '40px 0', color: '#64748b' }}>
                     <RefreshCw size={24} className="spin" style={{ margin: '0 auto 10px', display: 'block' }} />
                     <span>Đang tải danh sách định giá tồn kho...</span>
                   </td>
                 </tr>
               ) : products.length === 0 ? (
                 <tr>
-                  <td colSpan="14" style={{ textAlign: 'center', padding: '48px 0', color: '#94a3b8' }}>
+                  <td colSpan="8" style={{ textAlign: 'center', padding: '48px 0', color: '#94a3b8' }}>
                     <Package size={36} style={{ margin: '0 auto 10px', color: '#cbd5e1', display: 'block' }} />
                     <p style={{ fontWeight: 600, color: '#475569', margin: 0 }}>Không tìm thấy phân loại SKU nào phù hợp</p>
                     <small>Vui lòng thử điều chỉnh lại từ khóa tìm kiếm hoặc bộ lọc danh mục.</small>
@@ -684,41 +687,27 @@ export default function ProductInventoryValuationPage() {
                 </tr>
               ) : (
                 products.map((item, idx) => {
-                  const isLow = item.onHandQty > 0 && item.onHandQty <= item.safetyStockThreshold;
-                  const isOut = item.onHandQty === 0;
-                  const hasQuarantine = item.defectQuarantineQty > 0;
-
                   return (
                     <tr key={item._id}>
-                      <td style={{ textAlign: 'center', color: '#94a3b8', fontSize: 12 }}>
+                      <td data-label="STT" style={{ textAlign: 'center', color: '#94a3b8', fontSize: 12 }}>
                         {(pagination.page - 1) * pagination.limit + idx + 1}
                       </td>
 
                       {/* Mã SKU & Barcode */}
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span className="ara-piv-sku-code">{item.skuCode}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopy(item.skuCode)}
-                            title="Sao chép mã SKU"
-                            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: '#94a3b8' }}
-                          >
-                            {copiedCode === item.skuCode ? <Check size={12} color="#16a34a" /> : <Copy size={12} />}
-                          </button>
-                        </div>
+                      <td data-label="Mã SKU / Mã vạch">
+                        <span className="ara-piv-sku-code">{item.skuCode}</span>
                         {item.skuBarcode && item.skuBarcode !== item.skuCode && (
                           <div className="ara-piv-sku-barcode">BC: {item.skuBarcode}</div>
                         )}
                       </td>
 
-                      {/* Tên sản phẩm, màu & danh mục */}
-                      <td>
+                      {/* Tên sản phẩm */}
+                      <td data-label="Tên sản phẩm">
                         <div className="ara-piv-product-name" title={item.product?.productName || item.styleName}>
                           {item.product?.productName || item.styleName}
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3 }}>
-                          <span style={{ fontSize: 11.5, color: '#64748b' }}>Màu: <strong>{item.color}</strong></span>
+                        <div className="ara-piv-product-meta">
+                          {item.color && <span>Màu: <strong>{item.color}</strong></span>}
                           {item.product?.category && (
                             <span className="ara-piv-badge ara-piv-badge-category">
                               {item.product.category}
@@ -728,90 +717,36 @@ export default function ProductInventoryValuationPage() {
                       </td>
 
                       {/* Size */}
-                      <td style={{ textAlign: 'center' }}>
+                      <td data-label="Kích cỡ" style={{ textAlign: 'center' }}>
                         <span className="ara-piv-badge ara-piv-badge-size">{item.size}</span>
                       </td>
 
                       {/* Tồn vật lý */}
-                      <td className="ara-piv-table-num" style={{ fontWeight: 600 }}>
+                      <td
+                        data-label="Tồn vật lý"
+                        className="ara-piv-table-num"
+                        style={{ color: getStockQtyColor(item.onHandQty), fontWeight: 700 }}
+                      >
                         {formatNumber(item.onHandQty)}
                       </td>
 
-                      {/* Giữ chỗ */}
-                      <td className="ara-piv-table-num" style={{ color: item.reservedQty > 0 ? '#d97706' : '#94a3b8' }}>
-                        {formatNumber(item.reservedQty)}
-                      </td>
-
-                      {/* Cách ly / Lỗi KCS */}
+                      {/* Khả dụng */}
                       <td
+                        data-label="Khả dụng"
                         className="ara-piv-table-num"
-                        style={{
-                          color: hasQuarantine ? '#dc2626' : '#94a3b8',
-                          fontWeight: hasQuarantine ? 700 : 'normal',
-                        }}
-                      >
-                        {formatNumber(item.defectQuarantineQty)}
-                      </td>
-
-                      {/* Khả dụng bán */}
-                      <td
-                        className="ara-piv-table-num"
-                        style={{
-                          color: item.availableQty > 0 ? '#16a34a' : '#94a3b8',
-                          fontWeight: 700,
-                        }}
+                        style={{ color: getStockQtyColor(item.availableQty), fontWeight: 700 }}
                       >
                         {formatNumber(item.availableQty)}
                       </td>
 
-                      {/* Đơn giá vốn COGS */}
-                      <td className="ara-piv-table-num" style={{ color: '#475569' }}>
-                        {formatVND(item.unitCogs)}
-                      </td>
-
                       {/* Giá bán lẻ */}
-                      <td className="ara-piv-table-num" style={{ color: '#0f172a' }}>
+                      <td data-label="Giá bán lẻ" className="ara-piv-table-num" style={{ color: 'var(--wms-text-primary, #141210)' }}>
                         {formatVND(item.retailPrice)}
                       </td>
 
-                      {/* Tổng giá trị vốn */}
-                      <td className="ara-piv-table-num ara-piv-val-bold" style={{ color: '#0284c7' }}>
+                      {/* Tổng giá trị tồn */}
+                      <td data-label="Tổng giá trị tồn" className="ara-piv-table-num ara-piv-val-bold" style={{ color: 'var(--wms-accent-hover, #6E5233)' }}>
                         {formatVND(item.totalAssetValue)}
-                      </td>
-
-                      {/* Biên lợi nhuận gộp */}
-                      <td
-                        className="ara-piv-table-num"
-                        style={{
-                          color: item.marginPercent >= 40 ? '#16a34a' : item.marginPercent > 0 ? '#d97706' : '#94a3b8',
-                          fontWeight: 600,
-                        }}
-                      >
-                        {item.marginPercent}%
-                      </td>
-
-                      {/* Trạng thái tồn */}
-                      <td style={{ textAlign: 'center' }}>
-                        {isOut ? (
-                          <span className="ara-piv-badge ara-piv-status-out">Hết hàng</span>
-                        ) : isLow ? (
-                          <span className="ara-piv-badge ara-piv-status-low">Chạm đáy ({item.safetyStockThreshold})</span>
-                        ) : (
-                          <span className="ara-piv-badge ara-piv-status-normal">Bình thường</span>
-                        )}
-                      </td>
-
-                      {/* Hành động */}
-                      <td style={{ textAlign: 'center' }}>
-                        <button
-                          type="button"
-                          className="ara-piv-btn"
-                          style={{ padding: '4px 8px' }}
-                          title="Xem chi tiết định giá phân loại này"
-                          onClick={() => setSelectedSku(item)}
-                        >
-                          <Eye size={14} color="#0284c7" />
-                        </button>
                       </td>
                     </tr>
                   );
@@ -893,13 +828,13 @@ export default function ProductInventoryValuationPage() {
                     SKU: {selectedSku.skuCode}
                   </span>
                   <span style={{ fontSize: 12, color: '#64748b' }}>
-                    Barcode: <strong>{selectedSku.skuBarcode || '—'}</strong>
+                    Mã vạch: <strong>{selectedSku.skuBarcode || '—'}</strong>
                   </span>
                   <span style={{ fontSize: 12, color: '#64748b' }}>
                     Màu: <strong>{selectedSku.color}</strong>
                   </span>
                   <span style={{ fontSize: 12, color: '#64748b' }}>
-                    Size: <strong>{selectedSku.size}</strong>
+                    Kích cỡ: <strong>{selectedSku.size}</strong>
                   </span>
                   {selectedSku.product?.category && (
                     <span className="ara-piv-badge ara-piv-badge-category">
@@ -973,7 +908,7 @@ export default function ProductInventoryValuationPage() {
                   <div style={{ background: '#fee2e2', padding: 8, borderRadius: 6 }}>
                     <div style={{ fontSize: 11, color: '#b91c1c' }}>Cách ly / Lỗi KCS</div>
                     <div style={{ fontSize: 18, fontWeight: 700, color: '#b91c1c' }}>
-                      {formatNumber(selectedSku.defectQuarantineQty)}
+                      {formatNumber(selectedSku.defectQty)}
                     </div>
                   </div>
                   <div style={{ background: '#dcfce7', padding: 8, borderRadius: 6 }}>

@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import accountantProcurementApi from '../../services/accountantProcurementApi';
+import { useRealtimeRefresh } from '../../hooks/useRealtimeRefresh';
 
 const ACTION_LABELS = {
   TERMINATE_CONTRACT: 'Chấm dứt hợp đồng mua bán',
@@ -64,6 +65,7 @@ const ContractDeviationPage = () => {
   });
   const [resolveErrors, setResolveErrors] = useState({});
 
+  // Kiểm tra một biên bản sai lệch đã được xử lý xong hay chưa (đã chấm dứt, đã thay thế hoặc đã có phương án giải quyết)
   const isItemResolved = (item) => {
     if (!item) return false;
     return (
@@ -76,6 +78,9 @@ const ContractDeviationPage = () => {
     );
   };
 
+  // Tự tải lại khi role khác thay đổi dữ liệu liên quan (không cần reload trang)
+  useRealtimeRefresh(['arawms-inbound-plan-realtime'], () => loadData());
+  // [UC-041] Tải danh sách toàn bộ sai lệch hợp đồng KCS từ server
   const loadData = async () => {
     try {
       setLoading(true);
@@ -170,6 +175,7 @@ const ContractDeviationPage = () => {
     return { total, unresolved, resolved };
   }, [deviations]);
 
+  // [UC-041] Report Contract Deviation - Mở modal xử lý sai lệch hợp đồng
   const handleOpenResolveModal = (item) => {
     setSelectedForResolve(item);
     setResolveErrors({});
@@ -181,12 +187,14 @@ const ContractDeviationPage = () => {
     });
   };
 
+  // [UC-039, UC-041] Chuyển hướng sang trang Khung hợp đồng để lập phiên bản phụ lục sửa đổi (v2, v3...)
   const handleNavigateToAmendContract = (contractId) => {
     if (!contractId) return;
     setSelectedForResolve(null);
     navigate(`/accountant/contracts?amendContractId=${contractId}`);
   };
 
+  // [UC-041] Report Contract Deviation - Xác nhận phương án giải quyết sai lệch (tạo phụ lục mới hoặc chấm dứt HĐ)
   const handleConfirmResolve = async (e) => {
     e.preventDefault();
     if (resolveOption === 'AMEND_NEW_VERSION') {
@@ -240,6 +248,7 @@ const ContractDeviationPage = () => {
     }
   };
 
+  // Định dạng chuỗi ngày sang dd/mm/yyyy theo chuẩn Việt Nam
   const formatDate = (dateString) => {
     if (!dateString) return '—';
     try {
@@ -255,6 +264,7 @@ const ContractDeviationPage = () => {
     }
   };
 
+  // Định dạng chuỗi thời gian sang dd/mm/yyyy hh:mm theo chuẩn Việt Nam
   const formatDateTime = (dateString) => {
     if (!dateString) return '—';
     try {
@@ -272,9 +282,6 @@ const ContractDeviationPage = () => {
       <section className="wms-page-header">
         <div>
           <h1 className="wms-page-title">Xử lý Sai lệch Hợp đồng Mua sắm</h1>
-          <p className="wms-page-subtitle">
-            Tiếp nhận cảnh báo từ Kỹ thuật viên may (Garment Technician) về các đợt giao nhận sai kế hoạch, thực hiện xử lý sai lệch và cập nhật trạng thái đã giải quyết.
-          </p>
         </div>
         <div className="wms-row-actions">
           <button
@@ -312,7 +319,7 @@ const ContractDeviationPage = () => {
         <div className="wms-kpi-card">
           <span className="wms-kpi-label">Tổng đợt giao sai kế hoạch</span>
           <span className="wms-kpi-value">{stats.total} đợt</span>
-          <span className="wms-kpi-meta">Được Garment Technician báo về</span>
+          <span className="wms-kpi-meta">Được Kỹ thuật viên may báo về</span>
         </div>
 
         <div className="wms-kpi-card">
@@ -409,7 +416,7 @@ const ContractDeviationPage = () => {
             <p className="wms-empty-title">Không có sai lệch nào</p>
             <p className="wms-empty-desc">
               {deviations.length === 0
-                ? 'Hiện chưa có đợt giao hàng nào bị Garment Technician ghi nhận sai kế hoạch.'
+                ? 'Hiện chưa có đợt giao hàng nào bị Kỹ thuật viên may ghi nhận sai kế hoạch.'
                 : 'Không tìm thấy đợt giao sai lệch phù hợp với bộ lọc hiện tại.'}
             </p>
           </div>
@@ -514,7 +521,7 @@ const ContractDeviationPage = () => {
                           className="wms-helper-text"
                           style={{ fontSize: '11px', marginTop: '2px' }}
                         >
-                          KTV kiểm tra: {verification?.verifiedByTechId?.fullName || 'Garment Technician'} •{' '}
+                          KTV kiểm tra: {verification?.verifiedByTechId?.fullName || 'Kỹ thuật viên may'} •{' '}
                           {formatDateTime(verification?.verifiedAt)}
                         </div>
                       </td>
@@ -644,7 +651,7 @@ const ContractDeviationPage = () => {
                     }}
                   >
                     <AlertTriangle size={15} />
-                    Nội dung Kỹ thuật viên may (Garment Technician) ghi nhận:
+                    Nội dung Kỹ thuật viên may ghi nhận:
                   </div>
                   <div style={{ fontSize: '13px', color: '#881337', lineHeight: 1.5 }}>
                     {selectedForResolve.technicianVerification?.deviationSummary ||
@@ -693,7 +700,7 @@ const ContractDeviationPage = () => {
                           }}
                         >
                           <GitBranch size={16} color={resolveOption === 'AMEND_NEW_VERSION' ? '#0284c7' : '#64748B'} />
-                          Tạo Version mới (v2)
+                          Tạo Phiên bản mới (v2)
                         </span>
                         <span
                           style={{
@@ -776,8 +783,8 @@ const ContractDeviationPage = () => {
                     <ul style={{ fontSize: '12px', color: '#475569', margin: 0, paddingLeft: '18px', lineHeight: 1.6 }}>
                       <li>Điều hướng sang màn hình Hợp đồng cung ứng với mã: <strong>{selectedForResolve.contractId?.contractCode || '—'}</strong>.</li>
                       <li>Cho phép điều chỉnh số đợt giao, ngày giao dự kiến và số lượng từng loại NVL.</li>
-                      <li>Sau khi lưu Hợp đồng v2 (ACTIVE), hệ thống sẽ <strong>tự động sinh Kế hoạch tiếp nhận v2</strong> (SCHEDULED) tương ứng.</li>
-                      <li>Bản Hợp đồng v1 chuyển sang <code>SUPERSEDED</code> và Kế hoạch v1 chuyển sang <code>RESOLVED_SUPERSEDED</code>.</li>
+                      <li>Sau khi lưu Hợp đồng v2 (Đang hiệu lực), hệ thống sẽ <strong>tự động sinh Kế hoạch tiếp nhận v2</strong> (Đã lên lịch) tương ứng.</li>
+                      <li>Bản Hợp đồng v1 chuyển sang <strong>Đã thay thế</strong> và Kế hoạch v1 chuyển sang <strong>Đã xử lý thay thế</strong>.</li>
                     </ul>
                   </div>
                 ) : (
@@ -909,7 +916,7 @@ const ContractDeviationPage = () => {
                     'Giao nhận không đúng kế hoạch.'}
                 </div>
                 <div style={{ fontSize: '11px', color: '#9F1239', marginTop: '4px' }}>
-                  Kiểm tra lúc: {formatDateTime(selectedForViewDetail.technicianVerification?.verifiedAt)} • KTV: {selectedForViewDetail.technicianVerification?.verifiedByTechId?.fullName || 'Garment Technician'}
+                  Kiểm tra lúc: {formatDateTime(selectedForViewDetail.technicianVerification?.verifiedAt)} • KTV: {selectedForViewDetail.technicianVerification?.verifiedByTechId?.fullName || 'Kỹ thuật viên may'}
                 </div>
               </div>
 
@@ -945,7 +952,7 @@ const ContractDeviationPage = () => {
                         ? 'Lập phụ lục & Tạo phiên bản mới (v2)'
                         : (selectedForViewDetail.contractId?.status === 'TERMINATED'
                             ? 'Chấm dứt hợp đồng mua bán'
-                            : selectedForViewDetail.deviationResolution?.actionTaken || 'Đã giải quyết sai lệch'))}
+                            : 'Đã giải quyết sai lệch'))}
                   </span>
                 </div>
 

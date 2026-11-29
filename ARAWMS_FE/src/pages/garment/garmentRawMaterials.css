@@ -1,0 +1,287 @@
+/* Responsive layout & modal alignment for /garment/raw-materials */
+
+.grm-page {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.grm-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 1.25rem;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+}
+
+.grm-header-actions {
+  display: flex;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.grm-tabs {
+  display: flex;
+  border-bottom: 2px solid var(--ara-border);
+  margin-bottom: 1.25rem;
+  gap: 1.25rem;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.grm-tabs button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.grm-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1.25rem;
+}
+
+.grm-toolbar {
+  background: #FFFFFF;
+  padding: 0.9rem 1.1rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--ara-border);
+  margin-bottom: 1.15rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.grm-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1 1 240px;
+  min-width: 200px;
+}
+
+.grm-filter-group {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.grm-table-card {
+  background: #FFFFFF;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--ara-border);
+  overflow: hidden;
+  box-shadow: var(--ara-shadow-sm);
+}
+
+.grm-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.grm-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.85rem;
+  table-layout: auto;
+}
+
+.grm-table th {
+  padding: 0.72rem 0.75rem;
+  background: var(--ara-bg-surface);
+  border-bottom: 1px solid var(--ara-border);
+  color: var(--ara-text-muted);
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.grm-table td {
+  padding: 0.72rem 0.75rem;
+  border-bottom: 1px solid var(--ara-border-subtle);
+  vertical-align: middle;
+}
+
+.grm-table .grm-nowrap {
+  white-space: nowrap;
+}
+
+.grm-table .grm-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  flex-wrap: nowrap;
+}
+
+/* Modal responsive grids & aligned fields */
+.grm-modal-dialog {
+  background: #FFFFFF;
+  border-radius: var(--radius-md);
+  width: 100%;
+  max-width: 780px;
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--ara-shadow-lg);
+  overflow: hidden;
+}
+
+.grm-modal-header {
+  padding: 1.1rem 1.4rem;
+  border-bottom: 1px solid var(--ara-border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  background: var(--ara-bg-surface);
+  flex-shrink: 0;
+}
+
+.grm-modal-body {
+  padding: 1.35rem 1.4rem;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.grm-modal-footer {
+  padding: 0.9rem 1.4rem;
+  border-top: 1px solid var(--ara-border);
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+  background: var(--ara-bg-surface);
+  flex-shrink: 0;
+}
+
+.grm-form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: end;
+  margin-bottom: 1rem;
+}
+
+.grm-form-grid-code-name {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 1rem;
+  align-items: end;
+}
+
+.grm-form-grid-specs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.95rem 1rem;
+  align-items: end;
+  margin-bottom: 1rem;
+}
+
+.grm-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.grm-label {
+  display: block;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ara-noir);
+  margin-bottom: 0.35rem;
+  line-height: 1.35;
+}
+
+.grm-input,
+.grm-select {
+  width: 100%;
+  height: 40px;
+  padding: 0 0.7rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ara-border);
+  font-size: 0.9rem;
+  box-sizing: border-box;
+  background: #FFFFFF;
+}
+
+.grm-input:disabled {
+  background: #F3F4F6;
+  color: #6B7280;
+  font-weight: 600;
+}
+
+.grm-radio-group {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  min-height: 40px;
+  padding: 0 0.25rem;
+}
+
+@media (max-width: 1200px) {
+  .grm-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .grm-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .grm-header-actions {
+    width: 100%;
+  }
+
+  .grm-header-actions button {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .grm-filter-group {
+    width: 100%;
+  }
+
+  .grm-filter-group select,
+  .grm-filter-group button {
+    flex: 1 1 140px;
+  }
+
+  .grm-modal-header,
+  .grm-modal-body,
+  .grm-modal-footer {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+}
+
+@media (max-width: 600px) {
+  .grm-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .grm-form-grid-2,
+  .grm-form-grid-code-name,
+  .grm-form-grid-specs {
+    grid-template-columns: 1fr;
+  }
+
+  .grm-modal-footer {
+    justify-content: stretch;
+  }
+
+  .grm-modal-footer button {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}

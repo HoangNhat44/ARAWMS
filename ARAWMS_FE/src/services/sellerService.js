@@ -3,7 +3,7 @@
  * @title        : Seller API Service Client
  * @author       : Nguyễn Quang Huy
  * @createdDate  : 2026-10-27
- * @lastModified : 2026-10-27
+ * @lastModified : 2026-11-14
  * @description  : Module kết nối và đóng gói toàn bộ các cuộc gọi API từ Front-end
  *                 cho phân hệ Seller (UC-69 đến UC-83), tích hợp Axios client.
  * @module       : Conversational Commerce / Seller Service
@@ -32,6 +32,8 @@ export const sellerService = {
   deleteCustomTag: (tagId) => api.delete(`/conversations/tags/${tagId}`),
 
   // === CRM CUSTOMER (UC-70, UC-71, UC-75, UC-76) ===
+  getCustomers: (params) => api.get('/conversations/customers', { params }),
+  getCustomerById: (id) => api.get(`/conversations/customers/${id}`),
   createCustomer: (data) => api.post('/conversations/customers', data),
   updateCustomer: (id, data) => api.put(`/conversations/customers/${id}`, data),
   getCustomerInteractionHistory: (customerId) => api.get(`/conversations/customers/${customerId}/interaction-history`),
@@ -46,12 +48,13 @@ export const sellerService = {
   createDirectOrder: (orderData) => api.post('/orders', orderData),
   createPosDirectOrder: (orderData) => api.post('/orders/pos-direct', orderData),
   updateOrderItems: (id, data) => api.put(`/orders/${id}/items`, data),
+  updateOrderRecipient: (id, data) => api.patch(`/orders/${id}/recipient`, data),
   confirmOrderReserve: (id) => api.post(`/orders/${id}/confirm`),
   sendOrderConfirmationReceipt: (id) => api.post(`/orders/${id}/send-confirmation`),
+  sendCancelConfirmationInquiry: (id, reason) => api.post(`/orders/${id}/send-cancel-inquiry`, { reason }),
   simulateCustomerConfirm: (id) => api.post(`/orders/${id}/simulate-confirm`),
   syncOrderWithGhn: (id) => api.post(`/orders/${id}/sync-ghn`),
   switchOrderGhnStatus: (id, ghnStatus) => api.post(`/orders/${id}/ghn-status`, { ghnStatus }),
-  updateOrderStatus: (id, data) => api.patch(`/orders/${id}/status`, data),
   cancelOrder: (id, cancelReason) => api.post(`/orders/${id}/cancel`, { cancelReason }),
 
   // === REVERSE LOGISTICS RMA (UC-82, UC-83 - GBR-11, GBR-12, GBR-13, GBR-23) ===
@@ -60,8 +63,7 @@ export const sellerService = {
   createReturnRequest: (data) => api.post('/returns/rma', data),
   createExchangeOrder: (rmaId, data) => api.post(`/returns/rma/${rmaId}/create-exchange-order`, data),
 
-  // === HOÀN TIỀN: Seller gửi yêu cầu -> Kế toán duyệt -> lập phiếu chi (GBR-14) ===
-  submitRefundRequest: (rmaId, data) => api.post(`/returns/rma/${rmaId}/refund-request`, data),
+  // === HOÀN TIỀN: Kế toán duyệt & lập phiếu chi (GBR-14) ===
   getRefundRequests: (params) => api.get('/returns/rma/refund-requests', { params }),
   approveRefundRequest: (rmaId, data) => api.post(`/returns/rma/${rmaId}/refund-approve`, data),
   rejectRefundRequest: (rmaId, data) => api.post(`/returns/rma/${rmaId}/refund-reject`, data),
@@ -72,7 +74,6 @@ export const sellerService = {
   previewExcelImport: (formData) => api.post('/orders/marketplace/preview-excel', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
   }),
-  autoProvisionSkus: (items) => api.post('/orders/marketplace/auto-provision-skus', { items }),
   processImportOrders: (data) => api.post('/orders/marketplace/process-orders', data),
   warehouseApproveOrder: (id) => api.post(`/orders/marketplace/${id}/warehouse-approve`),
   warehouseApproveOrdersBulk: (orderIds) => api.post('/orders/marketplace/warehouse-approve-bulk', { orderIds }),

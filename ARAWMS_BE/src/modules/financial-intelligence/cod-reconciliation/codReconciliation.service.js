@@ -6,7 +6,7 @@ import {
   CodReconciliationItem,
   User,
 } from '../../../models/index.js';
-import { ghnService } from '../../../services/ghn.service.js';
+import { ghnService } from '../../ghn/ghn.service.js';
 
 /**
  * Helper: Lấy userId của Kế toán
@@ -39,13 +39,15 @@ export const getCodOrdersList = async (filters = {}) => {
 
   // 3. Chỉ lấy các đơn đã bàn giao sang khâu vận chuyển:
   // - DELIVERED: Đã giao thành công (Đủ điều kiện đối soát tiền mặt)
-  // - RETURNED: Đã chuyển hoàn (Đủ điều kiện đối soát hàng hoàn)
-  // - HANDED_OVER_CARRIER: Đang trên đường giao (Chờ giao xong)
+  // - RETURNED / RETURN_COMPLETED: Đã chuyển hoàn về kho / đã KCS hàng hoàn đạt (Đủ điều kiện đối soát hàng hoàn)
+  // - HANDED_OVER_CARRIER: Đã bàn giao cho bên vận chuyển (Chờ giao xong)
+  // - CARRIER_PICKED_UP: Đã lấy hàng (Chờ giao xong)
   // LOẠI BỎ HOÀN TOÀN các trạng thái nội bộ kho chưa gửi hãng: PENDING, CONFIRMED_RESERVED, PICKING, PACKED, CANCELLED
   if (filters.shippingStatus && filters.shippingStatus !== 'ALL') {
-    query.status = filters.shippingStatus;
+    // "Đã chuyển hoàn" gồm cả đơn đã về kho (RETURNED) và đơn đã KCS đạt (RETURN_COMPLETED).
+    query.status = filters.shippingStatus === 'RETURNED' ? { $in: ['RETURNED', 'RETURN_COMPLETED'] } : filters.shippingStatus;
   } else {
-    query.status = { $in: ['DELIVERED', 'RETURNED', 'HANDED_OVER_CARRIER'] };
+    query.status = { $in: ['DELIVERED', 'RETURNED', 'RETURN_COMPLETED', 'HANDED_OVER_CARRIER', 'CARRIER_PICKED_UP'] };
   }
 
   // Tìm kiếm theo mã đơn hoặc mã vận đơn
@@ -122,7 +124,7 @@ export const executeAutomatedCodReconciliation = async (payload = {}, currentUse
   const orderFilter = {
     'financialSummary.expectedCodAmount': { $gt: 0 },
     'warehouseFulfillment.waybillCode': { $exists: true, $ne: '' },
-    status: { $in: ['DELIVERED', 'RETURNED'] },
+    status: { $in: ['DELIVERED', 'RETURNED', 'RETURN_COMPLETED'] },
   };
 
   if (payload.orderIds && Array.isArray(payload.orderIds) && payload.orderIds.length > 0) {
@@ -216,7 +218,7 @@ export const executeAutomatedCodReconciliation = async (payload = {}, currentUse
         carrierReportedCod = 450000; // Mock thu thiếu 50k
         ghnStatus = 'delivered';
         ghnStatusName = 'Giao thành công (Thiếu 50.000đ)';
-      } else if (waybillCode === 'LYFHBOOM' || order.status === 'RETURNED' || order.status === 'CANCELLED') {
+      } else if (waybillCode === 'LYFHBOOM' || order.status === 'RETURNED' || order.status === 'RETURN_COMPLETED' || order.status === 'CANCELLED') {
         carrierReportedCod = 0; // Hàng hoàn không thu được tiền COD
         ghnStatus = 'return';
         ghnStatusName = 'Chuyển hoàn';
@@ -299,7 +301,7 @@ export const executeAutomatedCodReconciliation = async (payload = {}, currentUse
   await batch.save();
 
   const deliveredCount = codOrders.filter((o) => o.status === 'DELIVERED').length;
-  const returnedCount = codOrders.filter((o) => o.status === 'RETURNED' || o.status === 'CANCELLED').length;
+  const returnedCount = codOrders.filter((o) => ['RETURNED', 'RETURN_COMPLETED', 'CANCELLED'].includes(o.status)).length;
 
   return {
     success: true,
@@ -396,56 +398,6 @@ export const resolveDispute = async (itemId, payload, currentUserId) => {
       'financialSummary.actualCodAmount': resolvedCodAmount,
     });
   }
-
-  return item;
-};
-
-/**
- * 4.1. Mô phỏng Phản hồi từ Hãng vận chuyển GHN (Sandbox Webhook Simulator)
- * Cho phép kế toán hoặc tester mô phỏng kết quả điều tra thực địa từ bưu cục GHN
- */
-export const simulateGhnDisputeFeedback = async (itemId, payload = {}) => {
-  const item = await CodReconciliationItem.findById(itemId);
-  if (!item) {
-    const err = new Error('Không tìm thấy bản ghi đối soát cờ đỏ');
-    err.statusCode = 404;
-    throw err;
-  }
-
-  // Phản hồi là kết luận điều tra độc lập từ phía GHN, shop không tự ý lựa chọn
-  let scenario = payload.scenario;
-  if (!scenario) {
-    const charSum = (item.waybillCode || item.orderCode || '')
-      .split('')
-      .reduce((acc, c) => acc + c.charCodeAt(0), 0);
-    scenario = charSum % 2 === 0 ? 'CARRIER_FAULT' : 'SHOP_FAULT';
-  }
-
-  let feedbackMessage = '';
-  let proposedParty = 'CARRIER_GHN';
-
-  const varianceFormatted = `${Number(Math.abs(item.varianceAmount || 0)).toLocaleString('vi-VN')} ₫`;
-
-  if (scenario === 'CARRIER_FAULT') {
-    proposedParty = 'CARRIER_GHN';
-    feedbackMessage =
-      payload.customMessage ||
-      `[GHN CSKH phản hồi]: Bưu cục GHN đã làm việc với bưu tá giao tuyến. Shipper xác nhận do sơ suất đã thu thiếu ${varianceFormatted} của người nhận. Bưu cục GHN chấp thuận khiếu nại và sẽ bồi hoàn đủ ${varianceFormatted} vào kỳ thanh toán COD kế tiếp.`;
-  } else if (scenario === 'SHOP_FAULT') {
-    proposedParty = 'ARA_STORE';
-    feedbackMessage =
-      payload.customMessage ||
-      `[GHN CSKH phản hồi]: Bưu cục GHN đã liên hệ người nhận đơn hàng. Người nhận cung cấp ảnh chụp tin nhắn xác nhận Shop đồng ý bớt ${varianceFormatted} do sản phẩm có lỗi nhỏ / thỏa thuận riêng, shipper thu ${Number(item.carrierReportedCod || 0).toLocaleString('vi-VN')} ₫ đúng theo yêu cầu của khách. GHN từ chối bồi hoàn, đề nghị Shop tự cân đối sổ sách.`;
-  } else {
-    proposedParty = payload.carrierProposedFaultParty || 'NONE';
-    feedbackMessage = payload.customMessage || `[GHN CSKH phản hồi]: Đã tiếp nhận và xử lý khiếu nại đơn hàng ${item.orderCode}.`;
-  }
-
-  item.carrierDisputeFeedback = feedbackMessage;
-  item.carrierDisputeFeedbackAt = new Date();
-  item.carrierProposedFaultParty = proposedParty;
-  item.redFlagStatus = 'CARRIER_FEEDBACK_RECEIVED';
-  await item.save();
 
   return item;
 };

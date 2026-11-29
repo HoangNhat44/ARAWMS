@@ -1,9 +1,9 @@
 /**
  * ============================================================================
- * @title        : ChatBox Component (Pancake-style Quick Tag Bar)
+ * @title        : ChatBox Component
  * @author       : Nguyễn Quang Huy
  * @createdDate  : 2026-10-27
- * @lastModified : 2026-10-28
+ * @lastModified : 2026-11-14
  * @description  : Khung chat nhắn tin trực tiếp với khách hàng Messenger (UC-72, UC-74),
  *                 tích hợp thanh nhãn màu gán tag 1 chạm (UC-73) và nút mở nhanh tạo đơn.
  *                 (Refactor 2026-10-28: giao diện chỉ dùng Bootstrap / React-Bootstrap.)
@@ -23,144 +23,292 @@ import { API_BASE_URL } from '../../utils/constants';
 import { useToast } from '../../context/ToastContext';
 import { Icon, Avatar, EmptyState, formatVnd } from './SellerUi';
 
+import {
+  getMediaUrl,
+  cleanChatMessageText,
+  classifyOrderReceiptMessage,
+  parseOrderReceiptDetails,
+  extractClipboardFiles,
+  normalizePastedFile,
+} from '../../utils/sellerChatUtils';
+export { getMediaUrl, cleanChatMessageText };
+
 /**
- * Hàm lấy URL tuyệt đối của ảnh/tệp đính kèm.
- * Nếu là URL ngoài (Facebook CDN) thì dùng trực tiếp; nếu là /uploads thì ghép origin Backend.
+ * Xác định siêu dữ liệu hiển thị thống nhất (Rich Interactive Card) cho toàn bộ tin nhắn tự động từ WMS/GHN.
+ * Dùng chung cho cả kiểm tra isOrderCard và component OrderReceiptCard để mọi loại thông báo tự động
+ * luôn có cùng 1 cấu trúc thẻ đồng nhất.
  */
-const getMediaUrl = (url) => {
-  if (!url) return '';
-  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('blob:') || url.startsWith('data:')) {
-    return url;
+const getOrderNotificationCardMeta = (rawText) => {
+  if (!rawText || typeof rawText !== 'string') return null;
+  const text = cleanChatMessageText(rawText);
+
+  if (text.includes('THÔNG TIN XÁC NHẬN ĐƠN HÀNG') || text.includes('PHIẾU XÁC NHẬN')) {
+    return {
+      kind: 'CONFIRM_REQUEST',
+      title: 'PHIẾU XÁC NHẬN ĐƠN HÀNG',
+      badgeText: 'CHỜ XÁC NHẬN',
+      iconName: 'receipt',
+      iconColor: 'var(--wms-primary, #8A6A46)',
+      badgeStyle: { backgroundColor: '#FFFBEB', color: '#D97706', border: '1px solid #FDE68A' },
+    };
   }
-  const serverOrigin = (API_BASE_URL || '').replace(/\/api\/?$/, '');
-  return `${serverOrigin}${url}`;
+  if (text.includes('XÁC NHẬN CHỐT ĐƠN THÀNH CÔNG')) {
+    return {
+      kind: 'CONFIRM_SUCCESS',
+      title: 'XÁC NHẬN CHỐT ĐƠN THÀNH CÔNG',
+      badgeText: 'ĐÃ CHỐT ĐƠN',
+      iconName: 'check-circle-fill',
+      iconColor: '#006C4A',
+      badgeStyle: { backgroundColor: '#ECFDF5', color: '#006C4A', border: '1px solid #A7F3D0' },
+    };
+  }
+  if (text.includes('XÁC NHẬN TRƯỚC KHI HỦY ĐƠN HÀNG')) {
+    return {
+      kind: 'CANCEL_INQUIRY',
+      title: 'HỎI XÁC NHẬN HỦY ĐƠN HÀNG',
+      badgeText: 'CHỜ PHẢN HỒI HỦY',
+      iconName: 'question-circle-fill',
+      iconColor: '#B45309',
+      badgeStyle: { backgroundColor: '#FFFBEB', color: '#B45309', border: '1px solid #FDE68A' },
+    };
+  }
+  if (text.includes('THÔNG BÁO HỦY ĐƠN HÀNG')) {
+    return {
+      kind: 'ORDER_CANCELLED',
+      title: 'THÔNG BÁO HỦY ĐƠN HÀNG',
+      badgeText: 'ĐÃ HỦY',
+      iconName: 'x-circle-fill',
+      iconColor: '#BA1A1A',
+      badgeStyle: { backgroundColor: '#FFDAD6', color: '#BA1A1A', border: '1px solid #FFB4AB' },
+    };
+  }
+  if (text.includes('ĐÃ ĐƯỢC ĐÓNG GÓI XONG')) {
+    return {
+      kind: 'PACKING_NOTICE',
+      title: 'ĐÃ ĐÓNG GÓI XONG KIỆN HÀNG',
+      badgeText: 'ĐÃ ĐÓNG GÓI',
+      iconName: 'box-seam',
+      iconColor: '#1D4ED8',
+      badgeStyle: { backgroundColor: '#EFF6FF', color: '#1D4ED8', border: '1px solid #BFDBFE' },
+    };
+  }
+  if (text.includes('ĐÃ TẠO VẬN ĐƠN')) {
+    return {
+      kind: 'GHN_READY',
+      title: 'ĐÃ TẠO VẬN ĐƠN GIAO HÀNG NHANH',
+      badgeText: 'CHỜ LẤY HÀNG',
+      iconName: 'truck',
+      iconColor: 'var(--wms-primary, #8A6A46)',
+      badgeStyle: { backgroundColor: '#ECFDF5', color: '#006C4A', border: '1px solid #A7F3D0' },
+    };
+  }
+  if (text.includes('BƯU TÁ GHN ĐANG ĐẾN KHO LẤY HÀNG')) {
+    return {
+      kind: 'GHN_PICKING',
+      title: 'BƯU TÁ GHN ĐANG ĐẾN KHO LẤY HÀNG',
+      badgeText: 'ĐANG LẤY HÀNG',
+      iconName: 'truck',
+      iconColor: '#1D4ED8',
+      badgeStyle: { backgroundColor: '#EFF6FF', color: '#1D4ED8', border: '1px solid #BFDBFE' },
+    };
+  }
+  if (text.includes('BƯU TÁ GHN ĐÃ LẤY HÀNG')) {
+    return {
+      kind: 'GHN_PICKED',
+      title: 'BƯU TÁ GHN ĐÃ LẤY HÀNG',
+      badgeText: 'ĐÃ LẤY HÀNG',
+      iconName: 'truck',
+      iconColor: '#1D4ED8',
+      badgeStyle: { backgroundColor: '#EFF6FF', color: '#1D4ED8', border: '1px solid #BFDBFE' },
+    };
+  }
+  if (text.includes('ĐƠN HÀNG ĐANG ĐƯỢC GIAO ĐẾN BẠN')) {
+    return {
+      kind: 'GHN_DELIVERING',
+      title: 'ĐƠN HÀNG ĐANG ĐƯỢC GIAO ĐẾN BẠN',
+      badgeText: 'ĐANG GIAO HÀNG',
+      iconName: 'truck',
+      iconColor: '#1D4ED8',
+      badgeStyle: { backgroundColor: '#EFF6FF', color: '#1D4ED8', border: '1px solid #BFDBFE' },
+    };
+  }
+  if (text.includes('ĐÃ GIAO THÀNH CÔNG')) {
+    return {
+      kind: 'GHN_DELIVERED',
+      title: 'GIAO HÀNG THÀNH CÔNG',
+      badgeText: 'ĐÃ GIAO THÀNH CÔNG',
+      iconName: 'check-circle-fill',
+      iconColor: '#006C4A',
+      badgeStyle: { backgroundColor: '#ECFDF5', color: '#006C4A', border: '1px solid #A7F3D0' },
+    };
+  }
+  if (text.includes('GIAO HÀNG CHƯA THÀNH CÔNG')) {
+    return {
+      kind: 'GHN_DELIVERY_FAIL',
+      title: 'GIAO HÀNG CHƯA THÀNH CÔNG',
+      badgeText: 'GIAO THẤT BẠI',
+      iconName: 'exclamation-triangle-fill',
+      iconColor: '#B45309',
+      badgeStyle: { backgroundColor: '#FFFBEB', color: '#B45309', border: '1px solid #FDE68A' },
+    };
+  }
+  if (text.includes('THÔNG BÁO CHUYỂN HOÀN ĐƠN HÀNG')) {
+    return {
+      kind: 'GHN_RETURN',
+      title: 'THÔNG BÁO CHUYỂN HOÀN ĐƠN HÀNG',
+      badgeText: 'CHUYỂN HOÀN',
+      iconName: 'arrow-counterclockwise',
+      iconColor: '#BA1A1A',
+      badgeStyle: { backgroundColor: '#FEF2F2', color: '#B91C1C', border: '1px solid #FECACA' },
+    };
+  }
+  if (text.includes('CẬP NHẬT TRẠNG THÁI VẬN ĐƠN')) {
+    return {
+      kind: 'GHN_UPDATE',
+      title: 'CẬP NHẬT TRẠNG THÁI VẬN ĐƠN',
+      badgeText: 'CẬP NHẬT GHN',
+      iconName: 'bell-fill',
+      iconColor: 'var(--wms-primary, #8A6A46)',
+      badgeStyle: { backgroundColor: 'var(--wms-primary-subtle, #EFE6DA)', color: 'var(--wms-accent-hover, #6E5233)', border: '1px solid var(--wms-accent-light, #D4B48C)' },
+    };
+  }
+
+  return null;
+};
+
+/** Trích xuất nội dung ghi chú sạch (bỏ dòng tiêu đề lặp, đường kẻ ━━━ và các trường đã hiển thị trên 4 ô metrics). */
+const extractCleanNotificationBody = (rawText, kind) => {
+  const cleaned = cleanChatMessageText(rawText);
+  const lines = cleaned
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => {
+      if (!line) return false;
+      if (/^[━─═-]{3,}$/.test(line)) return false;
+      return true;
+    });
+
+  // Bỏ dòng tiêu đề đầu tiên (vì đã hiển thị trên header thẻ)
+  const contentLines = lines.slice(1);
+
+  if (kind === 'CONFIRM_REQUEST') {
+    // Giữ lại Người nhận, SĐT, Địa chỉ, danh sách sản phẩm và lời nhắc xác nhận
+    return contentLines
+      .filter((line) => !/^(Mã đơn hàng|Tạm tính|Phí vận chuyển|TỔNG THU HỘ):/i.test(line))
+      .join('\n');
+  }
+
+  // Các loại thẻ khác (chốt đơn, vận đơn, hỏi hủy, hủy đơn, đóng gói, trạng thái GHN):
+  // Bỏ các dòng key-value đã hiển thị sẵn ở 4 ô metrics
+  const noteLines = contentLines.filter(
+    (line) => !/^(Mã đơn hàng|Mã vận đơn(?:\s*GHN)?|Trạng thái|Trạng thái mới nhất|Tổng thu hộ|Tổng tiền|Số tiền cần thanh toán|Đơn vị vận chuyển|Lý do(?:\s*dự kiến)?):/i.test(line)
+  );
+  return noteLines.join('\n');
 };
 
 /**
- * Làm sạch nội dung tin nhắn chat hiển thị:
- * - Loại bỏ các mã trạng thái kỹ thuật tiếng Anh trong ngoặc: (ready_to_pick), (picking), etc.
- * - Loại bỏ các mở ngoặc (GHN), (COD)
+ * Component hiển thị toàn bộ thông báo tự động (xác nhận đơn, chốt đơn, hỏi hủy, hủy đơn, đóng gói, trạng thái GHN)
+ * theo cùng 1 chuẩn thẻ Rich Interactive Card (AraWMS Haute Logistics).
  */
-export const cleanChatMessageText = (rawText) => {
-  if (!rawText) return '';
-  let str = String(rawText);
-  str = str.replace(/\s*\((ready_to_pick|picking|money_collect_picking|picked|storing|transporting|sorting|delivering|money_collect_delivering|delivered|delivery_fail|waiting_to_return|return|returned|cancel|exception|GHN|COD|TMĐT)\)/gi, '');
-  str = str.replace(/\s*\(GHN\)/gi, '');
-  str = str.replace(/\s*\(COD\)/gi, '');
-  return str;
-};
-
-/**
- * Component hiển thị thông báo chốt đơn / phiếu xác nhận theo dạng thẻ tương tác (Rich Interactive Receipt Card)
- * thay thế cho khối đen ASCII thô sơ theo tiêu chuẩn thiết kế eCommerce quốc tế (Shopify Polaris, Intercom, Pancake).
- */
-const OrderReceiptCard = ({ text, isSeller }) => {
-  const isConfirmSuccess = text.includes('XÁC NHẬN CHỐT ĐƠN THÀNH CÔNG');
-  const isConfirmationRequest = text.includes('THÔNG TIN XÁC NHẬN ĐƠN HÀNG') || text.includes('PHIẾU XÁC NHẬN');
-  const isPackingNotice = text.includes('ĐÃ ĐƯỢC ĐÓNG GÓI XONG');
-
-  if (!isConfirmSuccess && !isConfirmationRequest && !isPackingNotice) {
+const OrderReceiptCard = ({ text }) => {
+  const meta = getOrderNotificationCardMeta(text);
+  if (!meta) {
     return <div style={{ whiteSpace: 'pre-wrap' }}>{cleanChatMessageText(text)}</div>;
   }
 
-  // Làm sạch các ký tự gạch nối ASCII thô và bỏ mã kỹ thuật trong ngoặc
-  const lines = cleanChatMessageText(text)
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith('━━━━') && !l.startsWith('----'));
-
-  const headerTitle = isConfirmSuccess
-    ? 'Xác Nhận Chốt Đơn Thành Công'
-    : isConfirmationRequest
-    ? 'Phiếu Xác Nhận Đơn Hàng'
-    : 'Thông Báo Đóng Gói Đơn Hàng';
-
-  const accentColor = isConfirmSuccess ? 'var(--wms-success, #1E6B47)' : isConfirmationRequest ? 'var(--wms-accent, #8A6A46)' : 'var(--wms-info, #6E5233)';
+  const cleanedText = cleanChatMessageText(text);
+  const details = parseOrderReceiptDetails(cleanedText);
+  const orderCode = details.orderCode
+    ? (details.orderCode.startsWith('#') ? details.orderCode : `#${details.orderCode}`)
+    : '-';
+  const waybillCode = details.waybillCode || '-';
+  const codAmount = details.codAmount || '-';
+  const reasonMatch = cleanedText.match(/Lý do(?:\s*dự kiến)?:\s*(.+)/i);
+  const cancelReason = reasonMatch ? reasonMatch[1].trim() : null;
+  const isCancelKind = meta.kind === 'CANCEL_INQUIRY' || meta.kind === 'ORDER_CANCELLED';
+  const bodyNote = extractCleanNotificationBody(cleanedText, meta.kind);
 
   return (
-    <div
-      className="p-3 rounded bg-white text-dark shadow-sm text-start"
-      style={{
-        maxWidth: 380,
-        border: '1px solid var(--wms-border, #C8B9A6)',
-        borderLeft: `4px solid ${accentColor}`,
-        fontFamily: 'var(--wms-font)',
-      }}
-    >
-      {/* Header Card */}
-      <div className="d-flex align-items-center justify-content-between mb-2 pb-2 border-bottom" style={{ borderColor: 'var(--wms-border, #C8B9A6)' }}>
+    <div className="ara-order-receipt-card text-start my-1 shadow-sm">
+      {/* Header */}
+      <div className="receipt-header">
         <div className="d-flex align-items-center gap-2">
-          {isConfirmSuccess && <Icon name="check-circle-fill" className="fs-5" style={{ color: 'var(--wms-success, #1E6B47)' }} />}
-          {isConfirmationRequest && <Icon name="receipt" className="fs-5" style={{ color: 'var(--wms-accent, #8A6A46)' }} />}
-          {isPackingNotice && <Icon name="box-seam" className="fs-5" style={{ color: 'var(--wms-info, #6E5233)' }} />}
-          <div>
-            <div className="fw-bold small" style={{ color: 'var(--wms-text-primary, #141210)' }}>{headerTitle}</div>
-            <div className="text-secondary" style={{ fontSize: '11px' }}>AraStore WMS</div>
-          </div>
+          <Icon name={meta.iconName} className="fs-5" style={{ color: meta.iconColor }} />
+          <span className="fw-bold small" style={{ color: 'var(--wms-text-primary, #141210)', letterSpacing: '0.01em' }}>
+            {meta.title}
+          </span>
         </div>
         <span
-          className="badge rounded px-2 py-1"
-          style={
-            isConfirmSuccess
-              ? { backgroundColor: '#E3F5EC', color: '#1E6B47', border: '1px solid #86CFA8', fontSize: '11px' }
-              : isConfirmationRequest
-              ? { backgroundColor: '#FEF0C7', color: '#9A5B06', border: '1px solid #F5B95F', fontSize: '11px' }
-              : { backgroundColor: '#EFE6DA', color: '#6E5233', border: '1px solid #C8B9A6', fontSize: '11px' }
-          }
+          className="badge rounded-pill px-2.5 py-1"
+          style={{
+            ...meta.badgeStyle,
+            fontSize: '11px',
+            fontWeight: 600,
+          }}
         >
-          {isConfirmSuccess ? 'ĐÃ CHỐT' : isConfirmationRequest ? 'CHỜ XÁC NHẬN' : 'ĐÃ ĐÓNG GÓI'}
+          {meta.badgeText}
         </span>
       </div>
 
-      {/* Body content parsed cleanly */}
-      <div className="small lh-base" style={{ color: '#2B2825' }}>
-        {lines.map((line, idx) => {
-          if (line.startsWith('🎉') || line.startsWith('📋') || line.startsWith('📦')) {
-            return null;
-          }
-          if (line.includes('Mã đơn hàng:') || line.includes('Mã vận đơn:')) {
-            return (
-              <div key={idx} className="my-1 p-2 rounded bg-body-tertiary font-monospace fw-semibold small text-primary d-flex align-items-center justify-content-between">
-                <span>{line}</span>
-                <Icon name="check2" className="text-success" />
-              </div>
-            );
-          }
-          if (line.includes('TỔNG THU HỘ') || line.includes('Tổng thanh toán') || line.includes('TỔNG TIỀN')) {
-            return (
-              <div key={idx} className="my-2 pt-2 border-top d-flex align-items-center justify-content-between fw-bold text-danger fs-6">
-                <span>{line}</span>
-              </div>
-            );
-          }
-          if (line.startsWith('👉') || line.startsWith('Chúng tôi sẽ gửi') || line.startsWith('Cảm ơn quý khách')) {
-            return (
-              <div key={idx} className="mt-2 pt-2 border-top text-secondary small fst-italic">
-                {line}
-              </div>
-            );
-          }
-          return <div key={idx} className="py-0.5">{line}</div>;
-        })}
+      {/* 4-Box Key Metrics Grid (đồng nhất cho mọi tin nhắn tự động) */}
+      <div className="receipt-metrics-grid">
+        <div>
+          <div className="metric-label">MÃ ĐƠN HÀNG</div>
+          <div className="metric-value">{orderCode}</div>
+        </div>
+        <div>
+          <div className="metric-label">MÃ VẬN ĐƠN GHN</div>
+          <div className="metric-value font-monospace">{waybillCode}</div>
+        </div>
+        <div>
+          <div className="metric-label">{isCancelKind ? 'LÝ DO HỦY' : 'DỊCH VỤ CHUYỂN PHÁT'}</div>
+          <div className="metric-value" style={{ fontSize: '12.5px', fontWeight: 500 }}>
+            {isCancelKind ? (cancelReason || 'Khách đổi ý hủy đơn') : 'GHN Tiết kiệm (Dưới 1kg)'}
+          </div>
+        </div>
+        <div>
+          <div className="metric-label">TỔNG THU HỘ (COD)</div>
+          <div className="metric-value cod-highlight">{codAmount}</div>
+        </div>
+      </div>
+
+      {/* Note description */}
+      {bodyNote && (
+        <div
+          className="small lh-sm mb-2"
+          style={{
+            color: 'var(--wms-text-secondary, #514536)',
+            fontSize: '12px',
+            whiteSpace: 'pre-wrap',
+          }}
+        >
+          {bodyNote}
+        </div>
+      )}
+
+      {/* Footer line */}
+      <div className="d-flex align-items-center justify-content-between pt-2 border-top small" style={{ borderColor: 'var(--wms-border-subtle, #F0EDED)', fontSize: '11px', color: 'var(--wms-text-light, #837564)' }}>
+        <span>Hệ thống WMS</span>
+        <span className="d-flex align-items-center gap-1">
+          <Icon name="link-45deg" /> Tự động liên kết đơn
+        </span>
       </div>
     </div>
   );
 };
 
 /**
- * Component khung chat chính với khách hàng kèm Quick Tag Bar.
- *
- * @component
- * @param {Object} props - Thuộc tính truyền vào component.
- * @param {Object} props.conversation - Dữ liệu cuộc hội thoại đang mở.
- * @param {Function} [props.onTagAdded] - Callback thông báo khi gắn/hủy tag.
- * @param {Array<Object>} props.allTags - Danh sách tất cả thẻ tag từ DB.
- * @param {Function} [props.onTagsRefresh] - Callback làm mới danh sách thẻ tag.
- * @param {Function} [props.onOpenQuickOrder] - Callback chuyển sang tab tạo đơn nhanh.
- * @param {Function} [props.onBackToList] - Callback quay về danh sách hội thoại trên mobile.
- * @param {Function} [props.onToggleRightPanel] - Callback mở/đóng bảng tác nghiệp bên phải.
- * @param {boolean} [props.isRightPanelOpen] - Trạng thái bảng tác nghiệp đang mở.
- * @returns {JSX.Element} Khung chat hoàn chỉnh.
+ * ====================================================================================================================================
+ * [BẢNG TRA CỨU NGUỒN GỐC DỮ LIỆU, TRẠNG THÁI & HÀM XỬ LÝ - PANE 2: KHUNG CHAT KHÁCH HÀNG (UC-72, UC-73, UC-74)]
+ * ====================================================================================================================================
+ * | STT | Mục trên UI (Thẻ / Trạng thái / Ô nhập) | Hàm FE & Trường hiển thị                        | API, Hàm BE & Nguồn DB (Collection.field)                           | Nghiệp vụ / Công thức / Điều kiện                 |
+ * |-----|-----------------------------------------|-------------------------------------------------|---------------------------------------------------------------------|---------------------------------------------------|
+ * | 1   | Luồng tin nhắn & Realtime Socket        | fetchMessages(), socket 'new_message'           | GET /api/conversations/:id/messages -> chat_messages[]              | Chống trùng tin qua appendUniqueMessage()         |
+ * | 2   | Thẻ biên nhận đơn / GHN trong chat      | OrderReceiptCard <- getOrderNotificationCardMeta| notificationTemplate.service.js -> chat_messages.messageText        | Tách mã đơn/vận đơn/COD bằng parseOrderReceipt... |
+ * | 3   | Trạng thái gửi tin (Quá 24h / Đã gửi)   | m.deliveryStatus ('FAILED_24H_EXPIRED' | ...)   | chat_messages.deliveryStatus (Meta Send API error code 10/2018278)  | Cảnh báo khi khách không nhắn trong 24h Meta      |
+ * | 4   | Thanh gắn/tạo/xóa Tag nhanh (UC-73)     | handleToggleTag, handleCreateTag, DeleteTag     | POST/DELETE /api/conversations/:id/tags & /tags/create (tags)       | Chỉ xóa được tag tự tạo (!tag.isDefault)          |
+ * | 5   | Đính kèm / Ctrl+V dán ảnh / Kéo thả     | appendChatFiles, handlePaste, handleDrop        | POST /api/conversations/:id/attachments -> chatUpload.js (Multer)   | Tối đa 5 tệp × 8MB; tự chuẩn hóa tên ảnh dán      |
+ * ====================================================================================================================================
  */
 const ChatBox = ({
   conversation,
@@ -169,11 +317,20 @@ const ChatBox = ({
   onTagsRefresh,
   onOpenQuickOrder,
   onBackToList,
+  isLeftPanelOpen = true,
   onToggleRightPanel,
   isRightPanelOpen = false,
 }) => {
   const { showWarning, showError, showSuccess } = useToast();
   const [messages, setMessages] = useState([]);
+
+  const appendUniqueMessage = (prev, incoming) => {
+    if (!incoming) return prev;
+    const exists = prev.some(
+      (m) => (m._id && incoming._id && m._id === incoming._id) || (m.fbMessageId && incoming.fbMessageId && m.fbMessageId === incoming.fbMessageId)
+    );
+    return exists ? prev : [...prev, incoming];
+  };
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -181,20 +338,25 @@ const ChatBox = ({
   const [newTagName, setNewTagName] = useState('');
   const [newTagColor, setNewTagColor] = useState('#8B5CF6');
   const [creatingTag, setCreatingTag] = useState(false);
+  const [tagToDelete, setTagToDelete] = useState(null);
+  const [deletingTag, setDeletingTag] = useState(false);
 
-  // Tệp đính kèm người bán chọn gửi
+  // Tệp đính kèm người bán chọn gửi (tải từ máy, Ctrl+V dán ảnh, hoặc kéo thả)
   const [selectedFiles, setSelectedFiles] = useState([]);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [previewImage, setPreviewImage] = useState(null); // Modal phóng to ảnh
 
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
+  const selectedFilesRef = useRef([]);
+  selectedFilesRef.current = selectedFiles;
 
   const activeTags = conversation?.tags || [];
 
   useEffect(() => {
     if (!conversation?._id) return;
 
-    fetchMessages(conversation._id);
+    void fetchMessages(conversation._id);
 
     // Kết nối Socket.io và tham gia phòng hội thoại
     const socket = getSocket();
@@ -203,14 +365,7 @@ const ChatBox = ({
 
     const handleNewMessage = (newMsg) => {
       if (!newMsg || String(newMsg.conversationId) !== String(convId)) return;
-      setMessages((prev) => {
-        // Tránh trùng lặp tin nhắn nếu đã có trong mảng
-        const exists = prev.some(
-          (m) => (m._id && m._id === newMsg._id) || (m.fbMessageId && m.fbMessageId === newMsg.fbMessageId)
-        );
-        if (exists) return prev;
-        return [...prev, newMsg];
-      });
+      setMessages((prev) => appendUniqueMessage(prev, newMsg));
     };
 
     socket.on('new_message', handleNewMessage);
@@ -245,27 +400,92 @@ const ChatBox = ({
     }
   };
 
-  /** Xử lý chọn tệp từ máy tính - Cache Blob URL để tránh leak bộ nhớ */
-  const handleFileSelect = (e) => {
-    const rawFiles = Array.from(e.target.files || []);
-    if (!rawFiles.length) return;
-    if (selectedFiles.length + rawFiles.length > 5) {
+  /** Thêm danh sách tệp/ảnh vào khay đính kèm (dùng chung cho upload từ máy, Ctrl+V dán ảnh và kéo thả) */
+  const appendChatFiles = (rawFiles) => {
+    const incoming = Array.from(rawFiles || []).filter(Boolean);
+    if (!incoming.length) return false;
+    if (selectedFiles.length + incoming.length > 5) {
       showWarning('Chỉ được chọn tối đa 5 tệp mỗi lần', 'Giới hạn tệp');
-      return;
+      return false;
     }
-    // Giới hạn 25MB mỗi tệp
-    for (const f of rawFiles) {
-      if (f.size > 25 * 1024 * 1024) {
-        showWarning(`Tệp "${f.name}" vượt quá dung lượng 25MB cho phép`, 'Dung lượng tệp');
-        return;
+    // Giới hạn 8MB mỗi tệp (đồng bộ với Backend chatUpload.js)
+    const maxFileBytes = 8 * 1000 * 1000;
+    for (const f of incoming) {
+      if (f.size > maxFileBytes) {
+        showWarning(`Tệp "${f.name || 'ảnh dán'}" vượt quá dung lượng 8MB cho phép`, 'Dung lượng tệp');
+        return false;
       }
     }
-    const newItems = rawFiles.map((file) => ({
+    const newItems = incoming.map((file) => ({
       file,
-      previewUrl: file.type.startsWith('image/') ? URL.createObjectURL(file) : null,
+      previewUrl: file.type && file.type.startsWith('image/') ? URL.createObjectURL(file) : null,
     }));
     setSelectedFiles((prev) => [...prev, ...newItems]);
+    return true;
+  };
+
+  /** Xử lý chọn tệp từ máy tính */
+  const handleFileSelect = (e) => {
+    appendChatFiles(e.target.files);
     if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  /** Xử lý dán ảnh/tệp trực tiếp từ clipboard (Ctrl+V / Cmd+V) vào khung nhập chat */
+  const handlePaste = (e) => {
+    const pastedFiles = extractClipboardFiles(e.clipboardData);
+    if (pastedFiles.length === 0) return;
+
+    const plainText = e.clipboardData?.getData?.('text/plain') || '';
+    if (!plainText.trim()) {
+      e.preventDefault();
+    }
+    appendChatFiles(pastedFiles);
+  };
+
+  /** Nút đọc & dán nhanh ảnh đang copy trong clipboard bằng 1 chạm */
+  const handlePasteFromClipboardButton = async () => {
+    if (!navigator?.clipboard?.read) {
+      showWarning('Trình duyệt không hỗ trợ đọc clipboard trực tiếp. Hãy bấm Ctrl+V ngay trong ô nhập chat!', 'Dán ảnh');
+      return;
+    }
+    try {
+      const clipboardItems = await navigator.clipboard.read();
+      const imageFiles = [];
+      for (const clipItem of clipboardItems) {
+        const imageType = clipItem.types.find((t) => t.startsWith('image/'));
+        if (imageType) {
+          const blob = await clipItem.getType(imageType);
+          imageFiles.push(normalizePastedFile(blob, imageFiles.length));
+        }
+      }
+      if (imageFiles.length === 0) {
+        showWarning('Clipboard hiện chưa có ảnh. Hãy copy ảnh (hoặc chụp màn hình) rồi bấm nút này hoặc Ctrl+V!', 'Chưa có ảnh');
+        return;
+      }
+      appendChatFiles(imageFiles);
+    } catch {
+      showWarning('Hãy bấm vào ô nhập tin nhắn và nhấn Ctrl+V để dán ảnh trực tiếp!', 'Dán ảnh nhanh');
+    }
+  };
+
+  /** Xử lý kéo & thả ảnh/tệp vào khung nhập chat */
+  const handleDragOver = (e) => {
+    e.preventDefault();
+    if (!isDraggingOver) setIsDraggingOver(true);
+  };
+
+  const handleDragLeave = (e) => {
+    if (e.currentTarget.contains(e.relatedTarget)) return;
+    setIsDraggingOver(false);
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setIsDraggingOver(false);
+    const droppedFiles = Array.from(e.dataTransfer?.files || []);
+    if (droppedFiles.length > 0) {
+      appendChatFiles(droppedFiles);
+    }
   };
 
   const removeSelectedFile = (idx) => {
@@ -276,14 +496,14 @@ const ChatBox = ({
     });
   };
 
-  // Dọn dẹp Blob URL khi unmount
+  // Chỉ dọn dẹp Blob URL còn lại khi unmount (tránh thu hồi nhầm preview khi thêm ảnh thứ 2)
   useEffect(() => {
     return () => {
-      selectedFiles.forEach((item) => {
+      selectedFilesRef.current.forEach((item) => {
         if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
       });
     };
-  }, [selectedFiles]);
+  }, []);
 
   /** Gửi tin nhắn văn bản hoặc tệp đính kèm */
   const handleSendMessage = async (e) => {
@@ -301,7 +521,7 @@ const ChatBox = ({
 
         const res = await sellerService.sendAttachments(conversation._id, formData);
         if (res.success) {
-          setMessages((prev) => [...prev, res.data]);
+          setMessages((prev) => appendUniqueMessage(prev, res.data));
           setText('');
           selectedFiles.forEach((item) => {
             if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
@@ -312,7 +532,7 @@ const ChatBox = ({
         // Chỉ gửi tin nhắn văn bản thuần túy
         const res = await sellerService.sendMessage(conversation._id, { messageText: text.trim() });
         if (res.success) {
-          setMessages((prev) => [...prev, res.data]);
+          setMessages((prev) => appendUniqueMessage(prev, res.data));
           setText('');
         }
       }
@@ -362,6 +582,31 @@ const ChatBox = ({
       showError(err.message, 'Lỗi tạo thẻ');
     } finally {
       setCreatingTag(false);
+    }
+  };
+
+  /** Mở hộp thoại xác nhận xoá thẻ tuỳ chỉnh (chỉ áp dụng cho thẻ !isDefault) */
+  const handleDeleteTag = (e, tag) => {
+    e.stopPropagation();
+    if (tag.isDefault) return;
+    setTagToDelete(tag);
+  };
+
+  /** Thực hiện xoá thẻ tuỳ chỉnh sau khi xác nhận trên Modal web */
+  const handleConfirmDeleteTag = async () => {
+    if (!tagToDelete || tagToDelete.isDefault) return;
+    try {
+      setDeletingTag(true);
+      const res = await sellerService.deleteCustomTag(tagToDelete._id);
+      if (res.success) {
+        if (onTagsRefresh) await onTagsRefresh();
+        showSuccess(`Đã xóa thẻ "${tagToDelete.name}"`, 'Xóa thẻ');
+        setTagToDelete(null);
+      }
+    } catch (err) {
+      showError(err.message, 'Lỗi xóa thẻ');
+    } finally {
+      setDeletingTag(false);
     }
   };
 
@@ -418,69 +663,57 @@ const ChatBox = ({
   );
 
   return (
-    <div className="d-flex flex-column h-100 position-relative">
+    <div className="d-flex flex-column h-100 position-relative" style={{ minHeight: 0 }}>
       {/* ===== Chat Top Header ===== */}
+      {/* ===== Chat Header (Standardized Haute Surface) ===== */}
       <div
-        className="d-flex align-items-center justify-content-between gap-1 gap-sm-2 px-2 px-sm-3 py-2 border-bottom flex-shrink-0"
-        style={{ backgroundColor: 'var(--wms-bg-subtle, #F3EDE4)', borderColor: 'var(--wms-border, #C8B9A6)' }}
+        className="d-flex align-items-center justify-content-between gap-1 gap-sm-2 px-3 py-2 border-bottom flex-shrink-0 bg-white"
+        style={{ borderColor: 'var(--wms-border, #C8B9A6)', minHeight: '52px' }}
       >
         <Stack direction="horizontal" gap={2} className="align-items-center overflow-hidden flex-grow-1">
-          {/* Nút quay lại danh sách trên mobile */}
+          {/* Nút ẩn/hiện danh sách hội thoại (mobile quay lại danh sách, desktop đóng/mở pane trái) */}
           {onBackToList && (
             <Button
               size="sm"
               variant="light"
-              className="d-md-none border me-1 px-2 py-1 rounded d-flex align-items-center gap-1 text-secondary btn-wms-default flex-shrink-0"
+              className="border me-1 px-2 py-1 rounded d-flex align-items-center gap-1 text-secondary btn-wms-default flex-shrink-0"
               onClick={onBackToList}
-              title="Quay lại danh sách hội thoại"
+              title={isLeftPanelOpen ? 'Ẩn danh sách hội thoại' : 'Hiện danh sách hội thoại'}
             >
-              <Icon name="chevron-left" />
+              <Icon name={isLeftPanelOpen ? 'chevron-left' : 'chevron-right'} />
             </Button>
           )}
 
-          <Avatar name={customer?.fullName} size={32} />
+          <Avatar name={customer?.fullName} size={38} />
           <div className="overflow-hidden flex-grow-1" style={{ minWidth: 0 }}>
-            <div className="d-flex align-items-center gap-1 text-truncate">
-              <span className="fw-bold text-truncate" style={{ fontSize: '0.85rem', color: 'var(--wms-text-primary, #141210)', maxWidth: 140 }}>
+            <div className="d-flex align-items-center gap-1.5 text-truncate">
+              <span className="fw-bold text-truncate" style={{ fontSize: '0.92rem', color: 'var(--wms-text-primary, #141210)' }}>
                 {customer?.fullName || 'Khách hàng'}
               </span>
-              <span
-                className="badge rounded px-1.5 py-0.5 d-none d-sm-inline-block small"
-                style={{ backgroundColor: 'var(--wms-primary-subtle, #EFE6DA)', color: 'var(--wms-accent-hover, #6E5233)', border: '1px solid var(--wms-border, #C8B9A6)', fontSize: '10px' }}
-              >
-                Messenger
-              </span>
-              {conversation?.pageName && (
-                <span
-                  className="badge rounded px-1.5 py-0.5 small d-none d-md-inline-block"
-                  style={{ backgroundColor: '#F3EDE4', color: '#141210', border: '1px solid #C8B9A6', fontSize: '10px' }}
-                >
-                  {conversation.pageName}
-                </span>
+              {customer?.tier && (
+                <span className="ara-vip-badge">{customer.tier}</span>
               )}
             </div>
-            <div className="text-secondary small text-truncate" style={{ fontSize: '11px', color: 'var(--wms-secondary, #574F46)' }}>
-              Mã: <strong style={{ color: 'var(--wms-text-primary, #141210)' }}>{customer?.customerCode || 'N/A'}</strong>
-              {customer?.phone && (
-                <span className="d-none d-sm-inline"> • SĐT: <strong style={{ color: 'var(--wms-text-primary, #141210)' }}>{customer.phone}</strong></span>
-              )}
+            <div className="small text-truncate d-flex align-items-center gap-1.5" style={{ fontSize: '11px', color: 'var(--wms-text-secondary, #574F46)' }}>
+              {customer?.customerCode && <span>{customer.customerCode}</span>}
+              {customer?.customerCode && customer?.phone && <span>•</span>}
+              {customer?.phone && <span className="tabular-nums">{customer.phone}</span>}
             </div>
           </div>
         </Stack>
 
         {/* Action Buttons: Toggle Right Panel (Chốt đơn) */}
-        <div className="flex-shrink-0 ms-1">
+        <div className="flex-shrink-0 d-flex align-items-center gap-2 ms-1">
           {onToggleRightPanel && (
             <Button
               size="sm"
-              className={`d-flex align-items-center gap-1 text-nowrap px-2 px-sm-3 py-1 ${isRightPanelOpen ? 'btn-wms-primary' : 'btn-wms-default'}`}
+              className="d-flex align-items-center gap-1.5 text-nowrap px-3 py-1 btn-wms-default rounded-pill"
               onClick={onToggleRightPanel}
               title={isRightPanelOpen ? 'Ẩn bảng chốt đơn' : 'Hiện bảng chốt đơn'}
               style={{ fontSize: '0.78rem' }}
             >
               <Icon name="layout-sidebar-reverse" />
-              <span className="d-none d-sm-inline">{isRightPanelOpen ? 'Ẩn chốt đơn' : 'Chốt đơn'}</span>
-              <span className="d-sm-none">{isRightPanelOpen ? 'Ẩn' : 'Chốt đơn'}</span>
+              <span>{isRightPanelOpen ? 'Ẩn chốt đơn' : 'Chốt đơn'}</span>
             </Button>
           )}
         </div>
@@ -488,52 +721,57 @@ const ChatBox = ({
 
       {/* ===== Pancake-style Quick Tag Bar ===== */}
       <div
-        className="d-flex flex-wrap align-items-center flex-shrink-0"
+        className="d-flex flex-wrap align-items-center flex-shrink-0 bg-white"
         style={{
-          backgroundColor: 'var(--wms-bg-subtle, #F3EDE4)',
           borderBottom: '1px solid var(--wms-border, #C8B9A6)',
-          padding: '6px 12px',
+          padding: '6px 14px',
           gap: '6px',
           maxHeight: '68px',
           overflowY: 'auto',
         }}
       >
+        <span className="small fw-bold me-1" style={{ fontSize: '11px', color: 'var(--wms-text-secondary, #574F46)', letterSpacing: '0.04em' }}>
+          THẺ:
+        </span>
         {allTags.map((tag) => {
           const isActive = activeTags.includes(tag.name);
           return (
-            <Button
+            <button
               key={tag._id}
-              size="sm"
-              variant="light"
-              className="rounded-pill text-nowrap border d-inline-flex align-items-center"
-              // Màu thẻ do người dùng cấu hình trong DB nên bắt buộc truyền qua style
+              type="button"
+              className={`ara-chat-quick-tag ${isActive ? 'active' : ''}`}
               style={isActive
                 ? {
-                    background: tag.color,
-                    color: tag.textColor || '#fff',
-                    borderColor: tag.color,
-                    padding: '3px 10px',
-                    fontSize: '12px',
-                    fontWeight: 500,
-                    lineHeight: 1.2,
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.06)',
+                    background: 'var(--wms-primary-subtle, #EFE6DA)',
+                    color: 'var(--wms-accent-hover, #6E5233)',
+                    borderColor: 'var(--wms-accent, #8A6A46)',
                   }
                 : {
-                    borderColor: tag.color,
-                    color: tag.color,
+                    borderColor: 'var(--wms-border, #C8B9A6)',
+                    color: 'var(--wms-text-secondary, #574F46)',
                     background: '#FFFFFF',
-                    padding: '3px 10px',
-                    fontSize: '12px',
-                    fontWeight: 500,
-                    lineHeight: 1.2,
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
                   }}
               onClick={() => handleToggleTag(tag.name)}
               title={isActive ? `Bỏ thẻ "${tag.name}"` : `Gắn thẻ "${tag.name}"`}
             >
-              {isActive && <Icon name="check2" className="me-1" />}
-              {tag.name}
-            </Button>
+              {isActive && <Icon name="check2" className="me-0.5" />}
+              <span>{tag.name}</span>
+              {!tag.isDefault && (
+                <span
+                  role="button"
+                  tabIndex={0}
+                  className="ms-1 d-inline-flex align-items-center text-danger"
+                  title={`Xóa thẻ "${tag.name}"`}
+                  onClick={(e) => handleDeleteTag(e, tag)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') handleDeleteTag(e, tag);
+                  }}
+                  style={{ lineHeight: 1 }}
+                >
+                  <Icon name="x" />
+                </span>
+              )}
+            </button>
           );
         })}
 
@@ -546,29 +784,25 @@ const ChatBox = ({
           onToggle={setShowNewTagForm}
           overlay={newTagPopover}
         >
-          <Button
-            size="sm"
-            variant="outline-secondary"
-            className="rounded-pill border d-inline-flex align-items-center justify-content-center"
+          <button
+            type="button"
+            className="ara-chat-quick-tag"
             style={{
-              padding: '3px 8px',
-              height: '24px',
-              minWidth: '26px',
               borderColor: 'var(--wms-border, #C8B9A6)',
+              borderStyle: 'dashed',
               backgroundColor: '#FFFFFF',
               color: 'var(--wms-text-secondary, #574F46)',
-              fontSize: '12px',
-              lineHeight: 1,
             }}
             title="Tạo thẻ mới"
           >
-            <Icon name="plus-lg" />
-          </Button>
+            <Icon name="plus-lg" className="me-0.5" />
+            <span>Thêm thẻ</span>
+          </button>
         </OverlayTrigger>
       </div>
 
       {/* ===== Messages Stream ===== */}
-      <div className="flex-grow-1 overflow-auto p-3 bg-body-tertiary">
+      <div className="flex-grow-1 overflow-auto p-3 ara-chat-stream-bg" style={{ minHeight: 0 }}>
         {loading ? (
           <div className="d-flex flex-column align-items-center justify-content-center h-100 py-5 text-secondary">
             <Spinner animation="border" variant="secondary" className="mb-2" />
@@ -591,12 +825,7 @@ const ChatBox = ({
             const timeDiffNext = nextMsg ? (new Date(nextMsg.sentAt) - new Date(m.sentAt)) : Infinity;
             const isLastInCluster = !sameSenderAsNext || timeDiffNext > 120000;
 
-            const isOrderCard = m.messageText && (
-              m.messageText.includes('XÁC NHẬN CHỐT ĐƠN THÀNH CÔNG') ||
-              m.messageText.includes('THÔNG TIN XÁC NHẬN ĐƠN HÀNG') ||
-              m.messageText.includes('PHIẾU XÁC NHẬN') ||
-              m.messageText.includes('ĐÃ ĐƯỢC ĐÓNG GÓI XONG')
-            );
+            const isOrderCard = Boolean(getOrderNotificationCardMeta(m.messageText));
 
             // Khoảng cách: 4px nếu cùng cụm, 14px nếu khác cụm (chuẩn UX Messenger/Slack)
             const gapClass = isLastInCluster ? 'mb-3' : 'mb-1';
@@ -623,7 +852,7 @@ const ChatBox = ({
                     <OrderReceiptCard text={m.messageText} isSeller={isSeller} />
                     {isLastInCluster && (
                       <div className={`d-flex align-items-center gap-1 mt-1 small ${isSeller ? 'justify-content-end text-secondary' : 'text-secondary'}`} style={{ fontSize: '11px' }}>
-                        <span>{new Date(m.sentAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span>
+                        <span className="tabular-nums">{new Date(m.sentAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span>
                         {isSeller && (
                           m.deliveryStatus === 'FAILED_24H_EXPIRED' ? (
                             <span
@@ -641,26 +870,17 @@ const ChatBox = ({
                     )}
                   </div>
                 ) : (
-                  <div
-                    className="px-3 py-2 shadow-sm small"
-                    style={{
-                      maxWidth: '75%',
-                      backgroundColor: isSeller ? 'var(--wms-primary, #141210)' : '#FFFFFF',
-                      color: isSeller ? '#FFFFFF' : 'var(--wms-text-body, #26221E)',
-                      border: isSeller ? 'none' : '1px solid var(--wms-border, #C8B9A6)',
-                      borderRadius: '6px',
-                    }}
-                  >
+                  <div className={isSeller ? 'chat-bubble-seller' : 'chat-bubble-customer'}>
                     {/* Hiển thị sản phẩm đính kèm nếu có */}
                     {m.referencedSkuId && (
-                      <Card body className="mb-2 text-body border" style={{ backgroundColor: 'var(--wms-bg-subtle, #F3EDE4)', borderColor: 'var(--wms-border, #C8B9A6)' }}>
+                      <Card body className="mb-2 text-body border bg-white" style={{ borderColor: 'var(--wms-border, #C8B9A6)' }}>
                         <Stack direction="horizontal" gap={2}>
                           <Icon name="box-seam" className="fs-4" style={{ color: 'var(--wms-accent, #8A6A46)' }} />
                           <div>
                             <div className="fw-bold" style={{ color: 'var(--wms-text-primary, #141210)' }}>{m.referencedSkuId.styleName || m.referencedSkuId.skuCode}</div>
                             <div className="text-secondary small">
                               Màu: {m.referencedSkuId.color} | Size: <strong>{m.referencedSkuId.size}</strong> |{' '}
-                              <span className="fw-bold" style={{ color: 'var(--wms-text-primary, #141210)' }}>{formatVnd(m.referencedSkuId.retailPrice)}</span>
+                              <span className="fw-bold tabular-nums" style={{ color: 'var(--wms-accent, #8A6A46)' }}>{formatVnd(m.referencedSkuId.retailPrice)}</span>
                             </div>
                           </div>
                         </Stack>
@@ -747,22 +967,65 @@ const ChatBox = ({
         <div ref={messagesEndRef} />
       </div>
 
-      {/* ===== Input Dock with File Attachment Tray ===== */}
-      <div className="border-top bg-white p-2" style={{ borderColor: 'var(--wms-border, #C8B9A6)' }}>
-        {/* Khay preview tệp đính kèm người bán đã chọn */}
+      {/* ===== Input Dock with File Attachment Tray (Upload + Ctrl+V Paste + Drag & Drop) ===== */}
+      <div
+        className="border-top bg-white p-2.5 position-relative"
+        style={{
+          borderColor: isDraggingOver ? 'var(--wms-accent, #8A6A46)' : 'var(--wms-border, #C8B9A6)',
+          backgroundColor: isDraggingOver ? '#FAF5EE' : '#FFFFFF',
+          outline: isDraggingOver ? '2px dashed var(--wms-accent, #8A6A46)' : 'none',
+          outlineOffset: '-4px',
+          transition: 'background-color 0.15s ease',
+        }}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      >
+        {isDraggingOver && (
+          <div className="small fw-semibold text-center py-1 mb-2 rounded" style={{ backgroundColor: '#EFE6DA', color: 'var(--wms-accent-deep, #6E5233)' }}>
+            <Icon name="cloud-arrow-up" className="me-1" /> Thả ảnh hoặc tệp vào đây để gửi cho khách
+          </div>
+        )}
+
+        {/* Khay preview ảnh/tệp đính kèm người bán đã chọn hoặc dán */}
         {selectedFiles.length > 0 && (
           <div className="d-flex flex-wrap gap-2 mb-2">
-            {selectedFiles.map((item, idx) => (
-              <div key={idx} className="d-flex align-items-center gap-1 border rounded ps-1 pe-2 py-1 small" style={{ backgroundColor: 'var(--wms-bg-subtle, #F3EDE4)', borderColor: 'var(--wms-border, #C8B9A6)' }}>
-                {item.previewUrl ? (
-                  <Image src={item.previewUrl} alt={item.file.name} roundedCircle className="object-fit-cover" style={{ width: 22, height: 22 }} />
-                ) : (
+            {selectedFiles.map((item, idx) =>
+              item.previewUrl ? (
+                <div
+                  key={`${item.file.name}-${idx}`}
+                  className="position-relative rounded overflow-hidden"
+                  style={{ width: 60, height: 60, border: '1px solid var(--wms-border, #C8B9A6)', backgroundColor: 'var(--wms-bg-subtle, #F3EDE4)' }}
+                >
+                  <button
+                    type="button"
+                    className="p-0 border-0 bg-transparent w-100 h-100 d-block"
+                    style={{ cursor: 'zoom-in' }}
+                    title={`Xem ảnh ${item.file.name}`}
+                    aria-label={`Xem trước ${item.file.name}`}
+                    onClick={() => setPreviewImage(item.previewUrl)}
+                  >
+                    <Image src={item.previewUrl} alt={item.file.name} className="w-100 h-100 object-fit-cover d-block" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Xóa ${item.file.name}`}
+                    title="Xóa ảnh"
+                    onClick={() => removeSelectedFile(idx)}
+                    className="btn btn-sm btn-dark rounded-circle p-0 position-absolute top-0 end-0 m-0.5 d-flex align-items-center justify-content-center"
+                    style={{ width: 18, height: 18, fontSize: '10px', lineHeight: 1 }}
+                  >
+                    <Icon name="x" />
+                  </button>
+                </div>
+              ) : (
+                <div key={`${item.file.name}-${idx}`} className="d-flex align-items-center gap-1 border rounded ps-2 pe-2 py-1 small" style={{ backgroundColor: 'var(--wms-bg-subtle, #F3EDE4)', borderColor: 'var(--wms-border, #C8B9A6)' }}>
                   <Icon name="file-earmark-text" style={{ color: 'var(--wms-accent, #8A6A46)' }} />
-                )}
-                <span className="text-truncate" style={{ maxWidth: 140 }}>{item.file.name}</span>
-                <CloseButton style={{ fontSize: '0.6rem' }} onClick={() => removeSelectedFile(idx)} title="Xóa tệp" />
-              </div>
-            ))}
+                  <span className="text-truncate" style={{ maxWidth: 140 }}>{item.file.name}</span>
+                  <CloseButton style={{ fontSize: '0.6rem' }} onClick={() => removeSelectedFile(idx)} title="Xóa tệp" />
+                </div>
+              )
+            )}
           </div>
         )}
 
@@ -778,42 +1041,54 @@ const ChatBox = ({
           />
 
           <InputGroup>
-            {/* Nút đính kèm ảnh & file */}
+            {/* Nút đính kèm ảnh & file từ máy */}
             <Button
+              type="button"
               className="btn-wms-default"
               onClick={() => fileInputRef.current?.click()}
-              title="Gửi ảnh hoặc tệp cho khách (tối đa 5 tệp x 25MB)"
+              title="Tải ảnh hoặc tệp từ máy (tối đa 5 tệp x 8MB)"
             >
               <Icon name="paperclip" />
+            </Button>
+
+            {/* Nút dán nhanh ảnh đang copy trong clipboard */}
+            <Button
+              type="button"
+              className="btn-wms-default"
+              onClick={() => { void handlePasteFromClipboardButton(); }}
+              title="Dán nhanh ảnh đã copy từ clipboard (hoặc nhấn Ctrl+V trong ô chat)"
+            >
+              <Icon name="clipboard-plus" />
             </Button>
 
             <Form.Control
               as="textarea"
               rows={2}
               className="shadow-none"
-              style={{ resize: 'none', borderColor: 'var(--wms-border, #C8B9A6)' }}
-              placeholder={selectedFiles.length > 0 ? 'Nhập chú thích gửi kèm tệp...' : 'Nhập nội dung tư vấn gửi cho khách hàng...'}
+              style={{ resize: 'none', borderColor: 'var(--wms-border, #C8B9A6)', fontSize: '0.86rem' }}
+              placeholder={selectedFiles.length > 0 ? 'Nhập chú thích gửi kèm ảnh/tệp...' : 'Nhập nội dung tư vấn hoặc Ctrl+V dán ảnh trực tiếp... (Enter để gửi · Shift+Enter xuống dòng)'}
               value={text}
               onChange={(e) => setText(e.target.value)}
+              onPaste={handlePaste}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
-                  handleSendMessage(e);
+                  void handleSendMessage(e);
                 }
               }}
             />
 
             <Button
               type="submit"
-              className="btn-wms-primary"
+              className="btn-wms-accent px-3"
               disabled={(!text.trim() && selectedFiles.length === 0) || sending}
               title="Gửi tin nhắn (Enter)"
             >
               {sending ? <Spinner animation="border" size="sm" /> : <Icon name="send-fill" />}
             </Button>
           </InputGroup>
-          <Form.Text className="d-block mt-1" style={{ color: 'var(--wms-secondary, #574F46)' }}>
-            Enter để gửi · Shift+Enter xuống dòng · Có thể gửi ảnh &amp; tệp trực tiếp cho khách
+          <Form.Text className="d-block mt-1 text-muted" style={{ fontSize: '11px' }}>
+            Enter để gửi · Shift+Enter xuống dòng · Hỗ trợ <strong>Ctrl+V</strong> dán ảnh trực tiếp, kéo thả hoặc tải tệp từ máy
           </Form.Text>
         </Form>
       </div>
@@ -829,6 +1104,41 @@ const ChatBox = ({
             </Button>
           </div>
         </Modal.Body>
+      </Modal>
+
+      {/* ===== Modal xác nhận xóa thẻ tự tạo ===== */}
+      <Modal
+        show={!!tagToDelete}
+        onHide={() => !deletingTag && setTagToDelete(null)}
+        size="sm"
+        centered
+      >
+        <Modal.Header closeButton={!deletingTag} className="py-2 px-3">
+          <Modal.Title className="fs-6 fw-bold">Xác nhận xóa thẻ</Modal.Title>
+        </Modal.Header>
+        <Modal.Body className="py-3 px-3 small">
+          Bạn có chắc chắn muốn xóa thẻ{' '}
+          <strong className="text-dark">"{tagToDelete?.name}"</strong> không? Hành động này không thể hoàn tác.
+        </Modal.Body>
+        <Modal.Footer className="py-2 px-3">
+          <Button
+            variant="light"
+            size="sm"
+            className="border"
+            onClick={() => setTagToDelete(null)}
+            disabled={deletingTag}
+          >
+            Hủy
+          </Button>
+          <Button
+            variant="danger"
+            size="sm"
+            onClick={handleConfirmDeleteTag}
+            disabled={deletingTag}
+          >
+            {deletingTag ? <Spinner animation="border" size="sm" /> : 'Xóa thẻ'}
+          </Button>
+        </Modal.Footer>
       </Modal>
     </div>
   );

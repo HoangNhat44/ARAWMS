@@ -3,7 +3,7 @@
  * @title        : Order Management Controller
  * @author       : Nguyễn Quang Huy
  * @createdDate  : 2026-10-27
- * @lastModified : 2026-10-27
+ * @lastModified : 2026-11-14
  * @description  : Tiếp nhận và xử lý HTTP Request cho phân hệ Quản lý Đơn hàng
  *                 của Seller (UC-78, UC-79, UC-80, UC-81). Điều phối gọi Service
  *                 và định dạng phản hồi chuẩn API Response.
@@ -30,8 +30,10 @@ export const createDirectOrder = async (req, res) => {
 };
 
 /**
- * UC-79: Xác nhận đơn hàng & Kích hoạt giữ chỗ tồn kho
+ * UC-79: Xác nhận đơn hàng & Kích hoạt giữ chỗ tồn kho (+reservedQty)
  * POST /api/orders/:id/confirm
+ * @businessRule GBR-10 Chuyển số lượng SKU từ tồn khả dụng sang tồn giữ chỗ khi xác nhận đơn
+ * @businessRule GBR-13 Tự động khởi tạo/đồng bộ mã vận đơn GHN
  */
 export const confirmOrderReserve = async (req, res) => {
   try {
@@ -43,21 +45,9 @@ export const confirmOrderReserve = async (req, res) => {
 };
 
 /**
- * UC-80: Cập nhật thông tin nhận hàng / trạng thái đơn
- * PATCH /api/orders/:id/status
- */
-export const updateOrderStatus = async (req, res) => {
-  try {
-    const order = await orderManagementService.updateOrderStatus(req.params.id, req.body, req.user, req);
-    return successResponse(res, order, 'Cập nhật trạng thái đơn hàng thành công');
-  } catch (error) {
-    return errorResponse(res, error.message, 400);
-  }
-};
-
-/**
- * UC-81: Hủy đơn hàng & Giải phóng tồn kho giữ chỗ
+ * UC-81: Hủy đơn hàng & Giải phóng tồn kho giữ chỗ (-reservedQty)
  * POST /api/orders/:id/cancel
+ * @businessRule GBR-11 Tự động giải phóng tồn kho giữ chỗ về tồn khả dụng khi hủy đơn
  */
 export const cancelOrder = async (req, res) => {
   try {
@@ -96,9 +86,9 @@ export const getOrderById = async (req, res) => {
 };
 
 /**
- * Chỉnh sửa sản phẩm và chi tiết đơn hàng khi đang ở trạng thái PENDING
+ * Chỉnh sửa sản phẩm và chi tiết đơn hàng khi đang ở trạng thái PENDING (chưa khóa giữ chỗ)
  * PUT /api/orders/:id/items
- * @businessRule GBR-08 Đơn hàng chỉ được phép sửa sản phẩm khi ở PENDING
+ * @businessRule GBR-10 Sau khi xác nhận chốt đơn và giữ chỗ kho (CONFIRMED_RESERVED), khóa sửa danh sách sản phẩm
  */
 export const updateOrderItems = async (req, res) => {
   try {
@@ -201,16 +191,44 @@ export const switchOrderGhnStatus = async (req, res) => {
   }
 };
 
+/**
+ * Cập nhật thông tin người nhận hàng (Tên, SĐT, Địa chỉ thật)
+ * PATCH /api/orders/:id/recipient
+ */
+export const updateOrderRecipient = async (req, res) => {
+  try {
+    const order = await orderManagementService.updateOrderRecipient(req.params.id, req.body, req.user, req);
+    return successResponse(res, order, 'Đã cập nhật thông tin người nhận hàng thành công!');
+  } catch (error) {
+    return errorResponse(res, error.message, 400);
+  }
+};
+
+/**
+ * Gửi tin nhắn hỏi xác nhận khách hàng trước khi hủy đơn hàng
+ * POST /api/orders/:id/send-cancel-inquiry
+ */
+export const sendCancelConfirmationInquiry = async (req, res) => {
+  try {
+    const { reason } = req.body || {};
+    const result = await orderManagementService.sendCancelConfirmationInquiry(req.params.id, reason, req.user, req);
+    return successResponse(res, result, result.message);
+  } catch (error) {
+    return errorResponse(res, error.message, 400);
+  }
+};
+
 export default {
   createDirectOrder,
   updateOrderItems,
+  updateOrderRecipient,
   confirmOrderReserve,
-  updateOrderStatus,
   syncOrderWithGhn,
   switchOrderGhnStatus,
   cancelOrder,
   createPosDirectOrder,
   sendOrderConfirmationReceipt,
+  sendCancelConfirmationInquiry,
   simulateCustomerConfirm,
   getOrderList,
   getOrderById,

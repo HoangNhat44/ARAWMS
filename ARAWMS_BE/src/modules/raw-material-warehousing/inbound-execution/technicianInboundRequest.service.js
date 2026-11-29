@@ -1,6 +1,6 @@
 /*
  * File: technicianInboundRequest.service.js
- * Description: Stores technician inbound requests and advances them only from confirmed accepted receipts.
+ * Mô tả: Lưu yêu cầu nhập nguyên phụ liệu của Kỹ thuật may và chỉ cập nhật tiến độ từ các phiếu nhập đã xác nhận.
  */
 import mongoose from 'mongoose';
 import CounterSequence from '../../../models/CounterSequence.model.js';
@@ -11,21 +11,25 @@ import MaterialStockLot from '../../../models/MaterialStockLot.model.js';
 import RawMaterial from '../../../models/RawMaterial.model.js';
 import Supplier from '../../../models/Supplier.model.js';
 import { publishRealtime } from '../../../common/services/realtime.js';
+import { notifyWorkflow, ROLE_PAGES } from '../../../common/services/workflowNotify.js';
 import { ReceiptError } from './inboundExecution.service.js';
 import { isFractionalMaterialUnit } from '../../../common/constants/materialUnits.js';
 
+// Các hàm tiện ích: chuyển id thành chuỗi, so sánh hai id
 const id = (value) => String(value || '');
 const sameId = (left, right) => {
   const leftId = left?._id || left?.id || left;
   const rightId = right?._id || right?.id || right;
   return Boolean(leftId && rightId && (leftId.equals ? leftId.equals(rightId) : String(leftId) === String(rightId)));
 };
+// Làm tròn 3 chữ số thập phân; ném lỗi nghiệp vụ khi điều kiện sai
 const round = (value) => Math.round((Number(value) + Number.EPSILON) * 1000) / 1000;
 const fail = (condition, message, code, status = 400) => {
   if (!condition) throw new ReceiptError(message, code, status);
 };
 const openStatuses = ['WAITING_RECEIPT', 'PARTIALLY_RECEIVED'];
 const legacyOpenStatuses = ['DRAFT', 'WAITING_QC', 'READY_TO_CONFIRM', 'PARTIALLY_RECEIVED'];
+// Lấy các dòng yêu cầu (hỗ trợ cả dữ liệu cũ dùng items / receipt lines)
 const requestLinesFor = (request) => (request.requestLines?.length ? request.requestLines :
   request.receiptLines?.length ? request.receiptLines.map((line) => ({ ...(line.toObject ? line.toObject() : line),
     clientLineId: line.clientLineId || id(line.rawMaterialId),
@@ -39,7 +43,7 @@ const requestLinesFor = (request) => (request.requestLines?.length ? request.req
       acceptedQty: plain.acceptedQty ?? plain.requestedQty };
   });
 
-/** Exposes open and completed requests without mixing them with stock receipts. */
+/** UC-063 - Liệt kê yêu cầu đang mở và đã hoàn tất, không trộn lẫn với phiếu nhập kho. */
 export async function listTechnicianInboundRequests() {
   const [requests, historicalTickets] = await Promise.all([
     MaterialTicket.find({ ticketType: 'INBOUND_REQUEST', isDeleted: { $ne: true } })
@@ -48,7 +52,7 @@ export async function listTechnicianInboundRequests() {
       .populate('requestLines.rawMaterialId', 'materialCode materialName color unit materialType widthCm gsm requiresWeightKg')
       .populate('requestLines.supplierId', 'supplierCode supplierName')
       .sort({ createdAt: -1 }).lean(),
-    // Older inbound tickets may use any code and have items or receipt lines instead of request lines.
+    // Phiếu nhập cũ có thể dùng mã bất kỳ và có items hoặc receipt lines thay vì request lines.
     MaterialTicket.find({ ticketType: { $in: ['INBOUND_FROM_PLAN', 'INBOUND_FROM_REMNANT'] },
       isDeleted: { $ne: true } })
       .select('ticketCode ticketType status requestStatus supplierId receivedAt items receiptLines requestLines createdAt')
@@ -79,7 +83,7 @@ export async function listTechnicianInboundRequests() {
     new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
 }
 
-/** A request is owned by the technician and names catalog materials with bounded quantities. */
+/** Yêu cầu thuộc về kỹ thuật viên tạo ra và chỉ ghi các nguyên phụ liệu có trong danh mục với số lượng giới hạn. */
 export async function createTechnicianInboundRequest(input, user) {
   fail(user?.roleCode === 'GARMENT_TECHNICIAN' || user?.roles?.includes('GARMENT_TECHNICIAN'),
     'Chỉ kỹ thuật viên may được tạo yêu cầu nhập', 'TECHNICIAN_REQUIRED', 403);
@@ -107,6 +111,17 @@ export async function createTechnicianInboundRequest(input, user) {
       inspectionRef: String(line?.inspectionRef || '').trim().slice(0, 120),
       inspectedAt: line?.inspectedAt ? new Date(line.inspectedAt) : new Date(), inspectedByUserId: user._id,
       inspectionConclusion: String(line?.inspectionConclusion || 'Đã kiểm tra').trim(),
+      lotId: line?.lotId || undefined,
+      lotCode: String(line?.lotCode || '').trim().toUpperCase() || undefined,
+      qrValue: String(line?.qrValue || '').trim() || undefined,
+      supplierLotCode: String(line?.supplierLotCode || '').trim() || undefined,
+      dyeLot: String(line?.dyeLot || '').trim() || undefined,
+      manufactureDate: line?.manufactureDate ? new Date(line.manufactureDate) : undefined,
+      expiryDate: line?.expiryDate ? new Date(line.expiryDate) : undefined,
+      packageUnit: String(line?.packageUnit || '').trim() || undefined,
+      packageCount: line?.packageCount != null ? Number(line.packageCount) : undefined,
+      unitsPerPackage: line?.unitsPerPackage != null ? Number(line.unitsPerPackage) : undefined,
+      lotNote: String(line?.lotNote || '').trim() || undefined,
       rolls: Array.isArray(line?.rolls) ? line.rolls : [], lots: Array.isArray(line?.lots) ? line.lots : [] };
   });
   const materials = await RawMaterial.find({ _id: { $in: [...seen] }, isActive: true,
@@ -130,10 +145,15 @@ export async function createTechnicianInboundRequest(input, user) {
     receivingLocationId: input.receivingLocationId || undefined, requestNote: note,
     requestLines: parsed });
   publishRealtime('material-inbound-request:changed', { requestId: id(request._id), status: request.status });
+  notifyWorkflow({ actor: user, type: 'INBOUND_REQUEST', priority: 'HIGH',
+    roles: { WAREHOUSE_MANAGER: ROLE_PAGES.WAREHOUSE_MANAGER.supplierInbound },
+    title: `Yêu cầu nhập NPL mới: ${ticketCode}`,
+    message: `${user?.fullName || 'Nhân viên kỹ thuật'} đã kiểm định và gửi yêu cầu nhập ${parsed.length} dòng nguyên phụ liệu. Cần lập phiếu nhận hàng.`,
+    metadata: { requestId: id(request._id), ticketCode } });
   return request;
 }
 
-/** Validates a receipt against the current request; draft checks are repeated at commit. */
+/** Kiểm tra phiếu nhập so với yêu cầu hiện tại; các kiểm tra lúc nháp được lặp lại khi xác nhận. */
 export async function validateInboundRequestReceipt(requestId, lines, session, expectedRequestVersion) {
   fail(mongoose.isValidObjectId(requestId), 'Yêu cầu nhập không hợp lệ', 'INVALID_INBOUND_REQUEST');
   const query = MaterialTicket.findOne({ _id: requestId,
@@ -159,6 +179,7 @@ export async function validateInboundRequestReceipt(requestId, lines, session, e
   const requestedLines = requestLinesFor(request);
   const requested = new Map(requestedLines.map((line) => [String(line.clientLineId || id(line.rawMaterialId)), line]));
   const uniqueMaterial = new Set(requestedLines.map((line) => id(line.rawMaterialId))).size === requestedLines.length;
+  // Tìm dòng yêu cầu tương ứng với một dòng phiếu nhập
   const resolveLine = (line) => requested.get(String(line.requestLineId || line.clientLineId || '')) ||
     (uniqueMaterial ? requestedLines[0] : null);
   fail(lines.length > 0 && lines.every((line) => resolveLine(line)),
@@ -191,7 +212,7 @@ export async function validateInboundRequestReceipt(requestId, lines, session, e
   return request;
 }
 
-/** Runs inside the receipt transaction, so request progress and stock commit together. */
+/** Chạy bên trong transaction của phiếu nhập, để tiến độ yêu cầu và tồn kho được ghi cùng lúc. */
 export async function applyInboundRequestReceipt(requestId, lines, session) {
   const request = await validateInboundRequestReceipt(requestId, lines, session);
   const accepted = new Map();
@@ -218,7 +239,7 @@ export async function applyInboundRequestReceipt(requestId, lines, session) {
   return status;
 }
 
-/** Records a delivery mismatch and prevents warehouse confirmation until the technician resubmits corrected data. */
+/** Ghi nhận sai lệch khi giao hàng và chặn kho xác nhận cho tới khi kỹ thuật gửi lại dữ liệu đã sửa. */
 export async function reportInboundRequestDiscrepancy(requestId, input, user) {
   fail(mongoose.isValidObjectId(requestId), 'Yêu cầu nhập không hợp lệ', 'INVALID_INBOUND_REQUEST');
   const reason = String(input?.reason || '').trim();
@@ -242,5 +263,12 @@ export async function reportInboundRequestDiscrepancy(requestId, input, user) {
   }, { new: true, runValidators: true });
   fail(updated, 'Yêu cầu vừa thay đổi; hãy tải lại trước khi báo sai lệch', 'REQUEST_VERSION_CONFLICT', 409);
   publishRealtime('material-inbound-request:changed', { requestId: id(request._id), status: 'DISCREPANCY_REPORTED' });
+  const technicianId = request.requestedByTechnicianId || (request.ticketType === 'INBOUND_REQUEST' ? request.createdByUserId : null);
+  notifyWorkflow({ actor: user, type: 'INBOUND_REQUEST', priority: 'HIGH',
+    users: technicianId ? [{ userId: technicianId, role: 'GARMENT_TECHNICIAN', url: ROLE_PAGES.GARMENT_TECHNICIAN.inboundVerification }] : [],
+    roles: technicianId ? {} : { GARMENT_TECHNICIAN: ROLE_PAGES.GARMENT_TECHNICIAN.inboundVerification },
+    title: `Kho báo sai lệch bàn giao: ${request.ticketCode}`,
+    message: `${user?.fullName || 'Kho'} báo sai lệch khi nhận yêu cầu ${request.ticketCode}: ${reason}. Vui lòng kiểm tra và gửi lại số liệu đúng.`,
+    metadata: { requestId: id(request._id), ticketCode: request.ticketCode } });
   return updated;
 }

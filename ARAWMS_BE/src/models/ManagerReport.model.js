@@ -8,7 +8,7 @@ import baseSchemaPlugin from './plugins/baseSchema.plugin.js';
 const { Schema } = mongoose;
 /** Lưu nội dung, kỳ báo cáo, người gửi và phần phản hồi của Owner. Chỉ mục trạng thái và thời điểm gửi phục vụ danh sách. */
 const schema = new Schema({ code: { type: String, required: true, unique: true },
-  reportType: { type: String, enum: ['DAILY_OPERATIONS', 'WEEKLY', 'MONTHLY', 'PRODUCTION', 'INVENTORY', 'SALES', 'EXCEPTION'], required: true },
+  reportType: { type: String, enum: ['DAILY_OPERATIONS', 'WEEKLY', 'MONTHLY', 'PRODUCTION', 'INVENTORY', 'SALES', 'EXCEPTION', 'CASH_FLOW'], required: true },
   title: { type: String, required: true }, periodStart: Date, periodEnd: Date, summary: String,
   // Mixed hỗ trợ cả dữ liệu thống kê có cấu trúc và báo cáo văn bản cũ.
   content: Schema.Types.Mixed, fileUrl: String,

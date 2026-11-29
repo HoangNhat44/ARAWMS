@@ -1,6 +1,5 @@
 import mongoose from 'mongoose';
 import MaterialTicket from '../../../models/MaterialTicket.model.js';
-import MaterialOutbound from '../../../models/MaterialOutbound.model.js';
 import RemnantRecoveryRequest from '../../../models/RemnantRecoveryRequest.model.js';
 import FabricRoll from '../../../models/FabricRoll.model.js';
 import RawMaterial from '../../../models/RawMaterial.model.js';
@@ -9,8 +8,34 @@ import WarehouseLocation from '../../../models/WarehouseLocation.model.js';
 import InventoryTransaction from '../../../models/InventoryTransaction.model.js';
 import CounterSequence from '../../../models/CounterSequence.model.js';
 import SystemSetting from '../../../models/SystemSetting.model.js';
+import { publishRealtime } from '../../../common/services/realtime.js';
+import { notifyWorkflow, ROLE_PAGES } from '../../../common/services/workflowNotify.js';
+import { syncRawMaterialUnitCost } from '../../../common/services/materialCostBreakdown.service.js';
 
 const id = (value) => String(value?._id || value || '');
+
+/** Cập nhật realtime + thông báo cho luồng trả vải thừa giữa Kỹ thuật và Quản lý kho. */
+const announceRemnant = (request, step, user, reason = '') => {
+  if (!request) return;
+  const code = request.requestCode || 'yêu cầu trả vải';
+  publishRealtime('remnant-return:changed', { requestId: id(request._id), requestCode: code, status: request.status, step });
+  const technician = [{ userId: request.technicianId, role: 'GARMENT_TECHNICIAN', url: ROLE_PAGES.GARMENT_TECHNICIAN.remnant }];
+  const manager = { WAREHOUSE_MANAGER: ROLE_PAGES.WAREHOUSE_MANAGER.supplierInbound };
+  const metadata = { requestId: id(request._id), requestCode: code, status: request.status };
+  const item = {
+    SUBMITTED: { roles: manager, title: `Yêu cầu nhập lại vải thừa: ${code}`,
+      message: `${user?.fullName || 'Nhân viên kỹ thuật'} gửi trả ${request.measuredRemnantLengthMeters} m vải (${request.sourceBarcode}), chờ kho xác nhận.` },
+    DISCREPANCY: { users: technician, title: `Kho báo sai lệch vải trả: ${code}`, priority: 'HIGH',
+      message: `Quản lý kho báo sai lệch khi nhận vải trả ${code}. Lý do: ${reason}` },
+    REJECTED: { users: technician, title: `Kho từ chối vải trả: ${code}`, priority: 'HIGH',
+      message: `Quản lý kho đã từ chối yêu cầu nhập lại ${code}.` },
+    CANCELLED: { roles: manager, title: `Kỹ thuật hủy yêu cầu trả vải: ${code}`,
+      message: `${user?.fullName || 'Nhân viên kỹ thuật'} đã hủy yêu cầu nhập lại ${code}.` },
+    CONFIRMED: { users: technician, title: `Kho đã nhận vải trả: ${code}`,
+      message: `Quản lý kho đã xác nhận nhập lại ${request.measuredRemnantLengthMeters} m vải của ${code}.` },
+  }[step];
+  if (item) notifyWorkflow({ type: 'FABRIC_LEFTOVER_EXCEEDED', metadata, actor: user, ...item });
+};
 const round = (value) => Math.round((Number(value) + Number.EPSILON) * 1000) / 1000;
 const fail = (ok, message, code = 'INVALID_RETURN', status = 400) => {
   if (!ok) throw Object.assign(new Error(message), { code, status });
@@ -33,8 +58,7 @@ async function sourceTicket(ticketId, session) {
   fail(mongoose.isValidObjectId(ticketId), 'Phiếu xuất không hợp lệ', 'INVALID_ISSUE');
   const query = MaterialTicket.findById(ticketId);
   if (session) query.session(session);
-  const ticket = await query || await (session
-    ? MaterialOutbound.findById(ticketId).session(session) : MaterialOutbound.findById(ticketId));
+  const ticket = await query;
   fail(ticket?.status === 'COMPLETED' && (!ticket.ticketType ||
     ['OUTBOUND_FOR_CUTTING', 'OUTBOUND_WAREHOUSE'].includes(ticket.ticketType)),
   'Cây vải chưa có phiếu xuất đã xác nhận', 'ISSUE_NOT_CONFIRMED', 409);
@@ -83,6 +107,7 @@ async function sourceBalance(ticket, roll, lineIndex, sourceIndex, session) {
     available: scrapped ? 0 : round(Math.max(0, issued - recorded - waiting)), scrapped };
 }
 
+/** Tra cứu nguồn cây vải và các phiếu xuất cắt hợp lệ để thu hồi vải thừa (UC-049). */
 export async function lookupRemnantSources(barcode, outboundTicketId) {
   const normalized = String(barcode || '').trim().toUpperCase();
   fail(normalized, 'Quét barcode cây vải hoặc tra cứu từ phiếu xuất', 'BARCODE_REQUIRED');
@@ -91,15 +116,15 @@ export async function lookupRemnantSources(barcode, outboundTicketId) {
   const ticketFilter = { status: 'COMPLETED', $or: [{ 'lines.sources.objectId': roll._id },
     { 'items.fabricRollId': roll._id }],
     ...(outboundTicketId ? { _id: outboundTicketId } : {}) };
-  const [current, legacy, material, supplier, inbound] = await Promise.all([
+  const [current, material, supplier, inbound] = await Promise.all([
     MaterialTicket.find({ ...ticketFilter, ticketType: { $in: ['OUTBOUND_FOR_CUTTING',
-      'OUTBOUND_WAREHOUSE'] } }).lean(), MaterialOutbound.find(ticketFilter).lean(),
+      'OUTBOUND_WAREHOUSE'] } }).lean(),
     RawMaterial.findById(roll.rawMaterialId).select('materialCode materialName color widthCm gsm unit').lean(),
     roll.supplierId ? Supplier.findById(roll.supplierId).select('supplierCode supplierName').lean() : null,
     roll.inboundTicketId ? MaterialTicket.findById(roll.inboundTicketId).select('ticketCode').lean() : null,
   ]);
   const candidates = [];
-  for (const ticket of [...current, ...legacy]) {
+  for (const ticket of current) {
     (ticket.lines || []).forEach((line, lineIndex) => (line.sources || []).forEach((source, sourceIndex) => {
       if (source.kind === 'ROLL' && id(source.objectId) === id(roll._id) &&
           source.barcode === roll.rollBarcode) candidates.push({ ticket, lineIndex, sourceIndex });
@@ -159,6 +184,7 @@ const sameOperation = (saved, input) => id(saved.outboundTicketId) === id(input.
   JSON.stringify((saved.pieces || []).map((item) => item.lengthMeters)) ===
     JSON.stringify(saved.status === 'SCRAPPED_BELOW_THRESHOLD' ? [] : lengths(input));
 
+/** Ghi nhận kết quả cắt vải và gửi yêu cầu thu hồi vải thừa theo ngưỡng (UC-050). */
 export async function submitRemnantReturn(input, user) {
   fail(canRequest(user), 'Chỉ kỹ thuật viên được gửi yêu cầu nhập lại', 'FORBIDDEN', 403);
   const key = String(input.operationKey || '').trim();
@@ -181,11 +207,13 @@ export async function submitRemnantReturn(input, user) {
   fail(input.measuredRemnantLengthMeters !== '' && input.measuredRemnantLengthMeters != null,
     'Nhập chiều dài vải thừa thực tế');
   const amount = Number(input.measuredRemnantLengthMeters);
+  // GBR-09: Kiểm tra chiều dài vải thừa đo được (> 0, tối đa 3 chữ số thập phân) và đối chiếu ngưỡng thu hồi (mặc định 2.0m)
   fail(Number.isFinite(amount) && amount > 0 && round(amount) === amount,
     'Chiều dài phải là số mét với tối đa ba chữ số thập phân');
   const threshold = await thresholdMeters();
   const qualifies = amount >= threshold;
   const pieceLengths = lengths(input);
+  // GBR-09: Nếu đạt ngưỡng và trả dạng khúc rời thì tổng chiều dài các khúc phải khớp chiều dài đo được và đủ điều kiện tái sử dụng
   fail(!qualifies || returnKind !== 'SEPARATE_PIECES' || pieceLengths.length > 0 &&
     pieceLengths.every((value) => Number.isFinite(value) && value > 0 && round(value) === value) &&
     round(pieceLengths.reduce((sum, value) => sum + value, 0)) === amount,
@@ -230,9 +258,11 @@ export async function submitRemnantReturn(input, user) {
         pieces: qualifies ? pieceLengths.map((lengthMeters) => ({ lengthMeters })) : [],
         conditionNote: String(input.conditionNote || '').trim().slice(0, 500),
         requestedAt: new Date(),
+        // GBR-09: Đạt ngưỡng (>= threshold) thì tạo yêu cầu chờ kho xác nhận nhập lại; dưới ngưỡng (< threshold) thì chốt phế liệu
         status: qualifies ? 'WAITING_WAREHOUSE_CONFIRMATION' : 'SCRAPPED_BELOW_THRESHOLD',
       }], { session });
     });
+    if (qualifies) announceRemnant(recovery, 'SUBMITTED', user);
     return { recovery, threshold, isAboveThreshold: qualifies,
       message: qualifies ? 'Đã gửi yêu cầu nhập lại, chờ kho xác nhận; tồn kho chưa tăng.' :
         `Dưới ngưỡng ${threshold} m: đã chốt phế liệu, không tạo phiếu nhập.` };
@@ -249,6 +279,7 @@ export async function submitRemnantReturn(input, user) {
   } finally { await session.endSession(); }
 }
 
+/** Lấy danh sách toàn bộ yêu cầu thu hồi vải thừa kèm thông tin cuộn vải và phiếu (UC-051). */
 export async function listRemnantReturns() {
   return RemnantRecoveryRequest.find({ isDeleted: { $ne: true } })
     .populate({ path: 'originalRollId',
@@ -262,6 +293,7 @@ export async function listRemnantReturns() {
     .sort({ createdAt: -1 }).lean();
 }
 
+/** Báo cáo sai lệch vải thừa khi kho kiểm tra thực tế và gửi thông báo cho kỹ thuật viên. */
 export async function reportRemnantDiscrepancy(requestId, reason, user) {
   fail(canManage(user), 'Chỉ quản lý kho được báo sai lệch', 'FORBIDDEN', 403);
   const message = String(reason || '').trim();
@@ -270,9 +302,11 @@ export async function reportRemnantDiscrepancy(requestId, reason, user) {
     status: 'WAITING_WAREHOUSE_CONFIRMATION' }, { $set: { status: 'DISCREPANCY_REPORTED',
     discrepancyReason: message, discrepancyAt: new Date() } }, { new: true });
   fail(request, 'Yêu cầu không còn chờ kho xác nhận', 'REQUEST_CHANGED', 409);
+  announceRemnant(request, 'DISCREPANCY', user, message);
   return request;
 }
 
+/** Hủy hoặc từ chối yêu cầu trả vải thừa đang chờ xử lý theo quyền tài khoản. */
 export async function closeRemnantReturn(requestId, status, user) {
   fail(['CANCELLED', 'REJECTED'].includes(status), 'Trạng thái không hợp lệ');
   fail(status === 'CANCELLED' || canManage(user), 'Chỉ quản lý kho được từ chối', 'FORBIDDEN', 403);
@@ -283,9 +317,11 @@ export async function closeRemnantReturn(requestId, status, user) {
     status: { $in: pending } }, { $set: { status, cancelledAt: new Date(),
     cancelledByUserId: user._id } }, { new: true });
   fail(request, 'Yêu cầu không còn chờ xử lý', 'REQUEST_CHANGED', 409);
+  announceRemnant(request, status, user);
   return request;
 }
 
+/** Xác nhận nhập lại cuộn/mảnh vải thừa vào kho và tự động sinh phiếu nhập kho tương ứng. */
 export async function confirmRemnantReturn(requestId, input, user) {
   fail(canManage(user), 'Chỉ quản lý kho được xác nhận nhập lại', 'FORBIDDEN', 403);
   const session = await mongoose.startSession();
@@ -315,8 +351,10 @@ export async function confirmRemnantReturn(requestId, input, user) {
       sourceAt(ticket, roll._id, request.outboundLineIndex, request.outboundSourceIndex);
       const locationId = input.locationId || roll.locationId;
       const location = locationId ? await WarehouseLocation.findById(locationId).session(session) :
-        await WarehouseLocation.findOne({ warehouseType: 'RAW_MATERIAL', zoneCode: 'A',
-          status: 'ACTIVE', isDeleted: { $ne: true } }).session(session);
+        // UC-051 - [QUẢN LÝ KHU KHO] Phiếu trả vải thừa chưa chọn vị trí thì lấy ô kệ đang hoạt động của khu nguyên phụ liệu bất kỳ
+        await WarehouseLocation.findOne({ warehouseType: 'RAW_MATERIAL', layoutBin: true,
+          status: 'ACTIVE', isDeleted: { $ne: true } }).sort({ zoneCode: 1, rackCode: 1, floorNo: 1, binNo: 1 })
+          .session(session);
       fail(location?.warehouseType === 'RAW_MATERIAL' && location.status === 'ACTIVE' &&
         !location.isFrozenForStocktake, 'Chọn vị trí nhận nguyên liệu hợp lệ', 'LOCATION_REQUIRED', 409);
       const amount = request.measuredRemnantLengthMeters;
@@ -381,6 +419,7 @@ export async function confirmRemnantReturn(requestId, input, user) {
       material.onHandQty = round(before + amount);
       material.pendingPutawayQty = round((material.pendingPutawayQty || 0) + amount);
       await material.save({ session });
+      await syncRawMaterialUnitCost(roll.rawMaterialId, session);
       await InventoryTransaction.create([{ transactionCode: `${receiptCode}-RETURN`,
         warehouseType: 'RAW_MATERIAL', itemType: 'FABRIC_ROLL',
         rawMaterialId: roll.rawMaterialId, fabricRollId: affectedRolls[0]._id,
@@ -397,6 +436,7 @@ export async function confirmRemnantReturn(requestId, input, user) {
       result = { request, receiptId: receipt._id, receiptCode, rolls: affectedRolls.map((item) =>
         ({ barcode: item.rollBarcode, id: id(item._id) })) };
     });
+    if (!result?.alreadyProcessed) announceRemnant(result?.request, 'CONFIRMED', user);
     return result;
   } finally { await session.endSession(); }
 }

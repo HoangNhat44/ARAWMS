@@ -15,6 +15,9 @@ import layoutRoutes from '../modules/warehouse-management/location-layout/layout
 import putawayRoutes from '../modules/warehouse-management/location-layout/putaway.routes.js';
 import authRoutes from '../modules/system-administration/authentication/auth.routes.js';
 import stocktakeRoutes from '../modules/inventory-auditing/stocktake-session/stocktakeSession.routes.js';
+import warehouseReportRoutes from '../modules/warehouse-management/reports/warehouseReport.routes.js';
+import staffDashboardRoutes from '../modules/warehouse-management/staff-dashboard/staffDashboard.routes.js';
+import managerDashboardRoutes from '../modules/warehouse-management/manager-dashboard/managerDashboard.routes.js';
 import shippingRoutes from '../modules/shipping/shipping.routes.js';
 import garmentInboundVerificationRoutes from '../modules/garment-technical/inbound-verification/inboundVerification.routes.js';
 import garmentFinishedInspectionRoutes from '../modules/garment-technical/finished-inspection/finishedInspection.routes.js';
@@ -22,6 +25,8 @@ import garmentStocktakeExecutionRoutes from '../modules/garment-technical/stockt
 import garmentRemnantRecoveryRoutes from '../modules/garment-technical/remnant-recovery/remnantRecovery.routes.js';
 import garmentRawMaterialsRoutes from '../modules/garment-technical/raw-materials/rawMaterials.routes.js';
 import garmentReturnInspectionRoutes from '../modules/garment-technical/return-inspection/returnInspection.routes.js';
+import garmentLotManagementRoutes from '../modules/garment-technical/lot-management/lotManagement.routes.js';
+import garmentDashboardRoutes from '../modules/garment-technical/dashboard/garmentDashboard.routes.js';
 
 // Import carrier, contract, accountant financial & seller routes
 import apiRoutes from './api.js';
@@ -42,6 +47,11 @@ router.use('/raw-material-outbound', materialOutboundRoutes);
 router.use('/warehouse-layout', layoutRoutes);
 router.use('/warehouse-putaway', putawayRoutes);
 router.use('/stocktake', stocktakeRoutes);
+router.use('/warehouse-reports', warehouseReportRoutes);
+// UC-009 - Dashboard của Nhân viên kho (việc chờ của kho, việc ưu tiên, số liệu hôm nay của tôi, mục cần chú ý)
+router.use('/warehouse-staff/dashboard', staffDashboardRoutes);
+// UC-009 - Dashboard của Quản lý kho (việc chờ duyệt, luồng hàng, tồn kho, sức chứa theo khu, đội ngũ)
+router.use('/warehouse-manager/dashboard', managerDashboardRoutes);
 router.use('/shipping', shippingRoutes);
 router.use('/auth', authRoutes);
 
@@ -52,6 +62,8 @@ router.use('/garment-technical/stocktake-execution', garmentStocktakeExecutionRo
 router.use('/garment-technical/remnant-recovery', garmentRemnantRecoveryRoutes);
 router.use('/garment-technical/raw-materials', garmentRawMaterialsRoutes);
 router.use('/garment-technical/return-inspection', garmentReturnInspectionRoutes);
+router.use('/garment-technical/lots', garmentLotManagementRoutes);
+router.use('/garment-technical/dashboard', garmentDashboardRoutes);
 router.use('/raw-materials', garmentRawMaterialsRoutes);
 
 // Carrier, Contract Procurement, Financial Intelligence & Seller routes (from api.js)

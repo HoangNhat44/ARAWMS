@@ -1,0 +1,352 @@
+/*
+ * Stylesheet: paymentVoucher.css
+ * Role: ACCOUNTANT (Kế toán kho & Tài chính)
+ * Module: Quản lý Chứng từ Dòng tiền & Phiếu Thu / Chi (/accountant/cash-flow-vouchers)
+ */
+
+.ara-pv-page {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-x: clip;
+}
+
+/* Header Banner */
+.ara-pv-page .wms-page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.ara-pv-page .wms-page-header > div:first-child {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.ara-pv-header-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+/* Tabs Bar */
+.ara-pv-page .wms-tabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  overflow: visible;
+}
+
+/* KPI Grid: 3 cột cân đối trên desktop, 1 cột trên mobile */
+.ara-pv-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.ara-pv-kpi-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ara-pv-kpi-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px -4px rgba(15, 23, 42, 0.08);
+}
+
+.ara-pv-kpi-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ara-pv-kpi-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.ara-pv-kpi-label {
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  line-height: 1.3;
+}
+
+.ara-pv-kpi-value {
+  font-size: 18px;
+  font-weight: 800;
+  margin-top: 3px;
+  line-height: 1.2;
+  word-break: break-word;
+  font-variant-numeric: tabular-nums;
+}
+
+.ara-pv-kpi-sub {
+  font-size: 11px;
+  color: #94a3b8;
+  margin-top: 2px;
+  line-height: 1.3;
+}
+
+/* Quick Flow Filter Pills */
+.ara-pv-quick-pills {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+/* Filter Bar Grid: Cân đối đều các ô trên mọi kích thước màn hình */
+.ara-pv-filter-bar {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+
+.ara-pv-filter-grid {
+  display: grid;
+  grid-template-columns: 2fr repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.ara-pv-filter-grid .wms-filter-field {
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+}
+
+.ara-pv-filter-grid .wms-label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #475569;
+  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ara-pv-filter-grid .wms-input,
+.ara-pv-filter-grid .wms-select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 36px;
+  font-size: 12.5px;
+}
+
+/* Bảng danh sách Phiếu Thu / Chi - Chống tràn ngang tuyệt đối */
+.ara-pv-table-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.ara-pv-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.ara-pv-table {
+  width: 100%;
+  table-layout: fixed;
+  min-width: 0;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.ara-pv-table th {
+  background: #f8fafc;
+  color: #475569;
+  font-weight: 700;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.25px;
+  padding: 11px 10px;
+  border-bottom: 1px solid #e2e8f0;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.3;
+}
+
+.ara-pv-table td {
+  padding: 11px 10px;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.ara-pv-table tbody tr:hover {
+  background-color: #f8fafc;
+}
+
+.ara-pv-actions-cell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ara-pv-amount-cell {
+  font-weight: 700;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Responsive Breakpoints */
+@media (max-width: 1360px) {
+  .ara-pv-filter-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ara-pv-table th,
+  .ara-pv-table td {
+    padding: 9px 8px;
+    font-size: 12px;
+  }
+
+  .ara-pv-amount-cell {
+    font-size: 12.5px;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 1024px) {
+  .ara-pv-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .ara-pv-kpi-card {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .ara-pv-kpi-value {
+    font-size: 15.5px;
+  }
+
+  .ara-pv-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .ara-pv-table,
+  .ara-pv-table colgroup {
+    display: block;
+    width: 100%;
+  }
+
+  .ara-pv-table thead {
+    display: none;
+  }
+
+  .ara-pv-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px;
+    background: #f8fafc;
+  }
+
+  .ara-pv-table tbody tr {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 10px 14px;
+    background: #ffffff;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+
+  .ara-pv-table tbody td {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 7px 0;
+    border-bottom: 1px dashed #f1f5f9;
+    text-align: right !important;
+  }
+
+  .ara-pv-table tbody td:last-child {
+    border-bottom: none;
+    padding-bottom: 2px;
+  }
+
+  .ara-pv-table tbody td::before {
+    content: attr(data-label);
+    font-size: 11px;
+    font-weight: 700;
+    color: #64748b;
+    text-transform: uppercase;
+    text-align: left;
+    flex-shrink: 0;
+    max-width: 42%;
+  }
+
+  .ara-pv-table tbody td[colspan] {
+    display: block;
+    text-align: center !important;
+  }
+
+  .ara-pv-table tbody td[colspan]::before {
+    display: none;
+  }
+
+  .ara-pv-actions-cell {
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 768px) {
+  .ara-pv-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ara-pv-header-actions {
+    width: 100%;
+  }
+
+  .ara-pv-header-actions .wms-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 540px) {
+  .ara-pv-filter-grid {
+    grid-template-columns: 1fr;
+  }
+}

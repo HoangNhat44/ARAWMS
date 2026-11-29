@@ -24,6 +24,7 @@ import { getSocket } from '../../services/socketService';
 import './accountantLayout.css';
 import '../../styles/wmsLayout.css';
 
+// Chuẩn hóa chuỗi tiếng Việt không dấu, viết thường để tìm kiếm nhanh chức năng Kế toán
 const normalize = (value) =>
   (value || '')
     .toLowerCase()
@@ -73,13 +74,23 @@ const AccountantHeader = ({
     ) || FLATTENED_ACCOUNTANT_NAV[0];
 
   const displayName = user?.fullName || user?.username || 'Kế toán kho';
-  const displayRole = user?.roleCode || user?.roles?.[0] || 'Kế toán kho';
+  const rawRole = user?.roleCode || user?.roles?.[0] || '';
+  const ROLE_DISPLAY_VI = {
+    ACCOUNTANT: 'Kế toán kho',
+    OWNER: 'Chủ cửa hàng',
+    WAREHOUSE_MANAGER: 'Quản lý kho',
+    WAREHOUSE_STAFF: 'Nhân viên kho',
+    GARMENT_TECHNICIAN: 'Kỹ thuật viên may',
+    SELLER: 'Nhân viên bán hàng',
+  };
+  const displayRole = ROLE_DISPLAY_VI[rawRole] || 'Kế toán kho';
   const initials = displayName
     .split(' ')
     .slice(-2)
     .map((w) => w[0]?.toUpperCase())
     .join('');
 
+  // Đăng xuất phiên làm việc hiện tại của Kế toán và chuyển về trang đăng nhập
   const handleLogout = () => {
     logout();
     navigate('/login');
@@ -119,6 +130,7 @@ const AccountantHeader = ({
     );
   }, [search]);
 
+  // Điều hướng tới trang chức năng khi người dùng chọn kết quả từ ô tìm kiếm nhanh trên Header
   const selectPage = (path) => {
     setSearch('');
     setSearchOpen(false);
@@ -126,6 +138,7 @@ const AccountantHeader = ({
   };
 
   // 1. Fetch notifications từ backend
+  // [UC-008] Tải danh sách thông báo và số lượng chưa đọc của role Kế toán từ backend
   const fetchNotifications = async () => {
     try {
       setIsLoadingNotifs(true);
@@ -169,7 +182,9 @@ const AccountantHeader = ({
     const socket = getSocket();
     if (socket) {
       const joinRoom = () => {
-        socket.emit('join_accountant_workspace', { role: 'ACCOUNTANT', userId: user?._id });
+        socket.emit('join_accountant_workspace', { role: 'ACCOUNTANT', userId: user?.id || user?._id });
+        // Phòng theo user để nhận cả thông báo gửi đích danh
+        socket.emit('join_workspace', { role: 'ACCOUNTANT', userId: user?.id || user?._id });
       };
 
       if (socket.connected) {
@@ -177,16 +192,23 @@ const AccountantHeader = ({
       }
       socket.on('connect', joinRoom);
 
+      // Cùng một thông báo đến qua cả 'accountant_notification' và 'new_notification': chỉ đếm một lần
+      const seen = new Set();
       const handleIncomingNotif = (newNotif) => {
         if (!newNotif) return;
+        if (newNotif.recipientRole && !['ACCOUNTANT', 'ALL'].includes(newNotif.recipientRole)) return;
+        const key = String(newNotif._id);
+        if (seen.has(key)) return;
+        seen.add(key);
         setNotifications((prev) => {
           const list = Array.isArray(prev) ? prev : [];
-          const exists = list.some((n) => String(n._id) === String(newNotif._id));
+          const exists = list.some((n) => String(n._id) === key);
           if (exists) return list;
           return [newNotif, ...list];
         });
         setUnreadCount((prev) => prev + 1);
         setToastNotif(newNotif);
+        window.dispatchEvent(new CustomEvent('arawms-notification-realtime', { detail: newNotif }));
       };
 
       socket.on('accountant_notification', handleIncomingNotif);
@@ -213,7 +235,7 @@ const AccountantHeader = ({
     }
   }, [toastNotif]);
 
-  // Handle click on a single notification
+  // [UC-008] View Notifications As Read - Đánh dấu đã đọc 1 thông báo khi nhấn vào mục thông báo
   const handleItemClick = async (item) => {
     try {
       if (!item.isRead) {
@@ -235,7 +257,7 @@ const AccountantHeader = ({
     }
   };
 
-  // Handle Mark All As Read
+  // [UC-008] View Notifications As Read - Đánh dấu đã đọc toàn bộ thông báo của Kế toán
   const handleMarkAllRead = async () => {
     try {
       await notificationService.markAllAsRead('ACCOUNTANT');
@@ -382,10 +404,11 @@ const AccountantHeader = ({
       },
       { type: 'divider' },
       {
+        // [UC-002] View Account - Mở trang xem hồ sơ tài khoản cá nhân
         key: 'account-profile',
         icon: <User size={15} />,
         label: 'Xem hồ sơ cá nhân',
-        onClick: () => navigate('/accountant'),
+        onClick: () => navigate('/account'),
       },
       {
         key: 'account-logout',

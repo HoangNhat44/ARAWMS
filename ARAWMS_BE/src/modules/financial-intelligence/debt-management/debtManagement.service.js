@@ -343,12 +343,12 @@ export const getCarrierDebtOverview = async () => {
       if (feeUnsettled) {
         totalShippingFee += fee;
       }
-    } else if (o.status === 'RETURNED' || o.status === 'CANCELLED') {
+    } else if (['RETURNED', 'RETURN_COMPLETED', 'CANCELLED'].includes(o.status)) {
       returnedOrdersCount++;
       if (feeUnsettled) {
         totalShippingFee += fee;
       }
-    } else if (o.status === 'HANDED_OVER_CARRIER') {
+    } else if (o.status === 'HANDED_OVER_CARRIER' || o.status === 'CARRIER_PICKED_UP') {
       inTransitOrdersCount++;
       totalPendingCod += cod;
       if (feeUnsettled) {

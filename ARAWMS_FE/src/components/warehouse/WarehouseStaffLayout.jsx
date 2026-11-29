@@ -1,8 +1,8 @@
 /*
  * File: WarehouseStaffLayout.jsx
  * Role: WAREHOUSE_STAFF (Nhân viên kho)
- * Description: Unified Enterprise layout for Warehouse Staff module, providing standardized 64px header,
- *              responsive collapsible sidebar, and Warm Stone surface.
+ * Mô tả: Bố cục chung của khu vực Nhân viên kho: thanh tiêu đề cao 64px, thanh điều hướng bên trái
+ * thu gọn được và tương thích màn hình nhỏ, nền màu Warm Stone.
  */
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -13,13 +13,21 @@ import {
   Truck,
   Shirt,
   ArrowUpRight,
+  ScanBarcode,
   PanelLeftClose,
   PanelLeftOpen,
-  X,
+  LayoutDashboard,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import WmsHeader from '../common/WmsHeader';
+import StocktakeNoticeBanner from '../common/StocktakeNoticeBanner';
 
+/**
+ * Khung giao diện Nhân viên kho: sidebar chứa menu các chức năng (UC) của nhân viên kho và vùng nội dung chính.
+ * Menu: Tổng quan (dashboard), Nhập NPL và thành phẩm - xếp kệ (UC-056, UC-063, UC-064), Lệnh xuất (UC-059, UC-060),
+ * Kho thành phẩm (UC-030, UC-033, UC-083), Tra cứu barcode (UC-067), Đóng hàng (UC-092),
+ * Đơn hàng & In tem (UC-091), Vận chuyển & Bàn giao (UC-093, UC-094, UC-095).
+ */
 export default function WarehouseStaffLayout({ children }) {
   const { user } = useAuth();
   const location = useLocation();
@@ -32,6 +40,14 @@ export default function WarehouseStaffLayout({ children }) {
   }, [location.pathname]);
 
   const menuItems = [
+    // UC-009 - Mục 1: Tổng quan (dashboard) - việc chờ của kho và kết quả hôm nay của nhân viên
+    {
+      to: '/warehouse/staff/dashboard',
+      label: 'Tổng quan',
+      subLabel: 'Việc cần làm & kết quả hôm nay',
+      icon: LayoutDashboard,
+      match: (path) => path.startsWith('/warehouse/staff/dashboard'),
+    },
     {
       to: '/warehouse/putaway',
       label: 'Nhập nguyên phụ liệu và thành phẩm',
@@ -51,7 +67,14 @@ export default function WarehouseStaffLayout({ children }) {
       label: 'Kho thành phẩm',
       subLabel: 'Tra cứu tồn kho theo SKU',
       icon: Shirt,
-      match: (path) => path === '/warehouse/staff/finished-goods',
+      match: (path) => path === '/warehouse/staff/finished-goods' || path.startsWith('/warehouse/staff/finished-goods/'),
+    },
+    {
+      to: '/warehouse/staff/barcode-tracking',
+      label: 'Tra cứu barcode',
+      subLabel: 'Hành trình ra vào kho của sản phẩm',
+      icon: ScanBarcode,
+      match: (path) => path.startsWith('/warehouse/staff/barcode-tracking'),
     },
     {
       to: '/packing/qr',
@@ -62,8 +85,8 @@ export default function WarehouseStaffLayout({ children }) {
     },
     {
       to: '/orders/qr',
-      label: 'Đơn hàng & Quét QR',
-      subLabel: 'Tra cứu đơn & in/quét mã QR',
+      label: 'Đơn hàng & In tem',
+      subLabel: 'Tra cứu đơn, tạo và in tem đơn hàng',
       icon: QrCode,
       match: (path) => path.startsWith('/orders'),
     },
@@ -83,7 +106,7 @@ export default function WarehouseStaffLayout({ children }) {
 
   return (
     <div className="wms-workspace-shell">
-      {/* Backdrop overlay khi mở mobile sidebar */}
+      {/* Lớp nền mờ khi mở sidebar trên điện thoại */}
       {mobileOpen && (
         <div
           style={{
@@ -98,15 +121,15 @@ export default function WarehouseStaffLayout({ children }) {
         />
       )}
 
-      {/* Sidebar for Warehouse Staff */}
+      {/* Sidebar của Nhân viên kho */}
       <aside
         className={`wms-sidebar ${collapsed ? 'collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`}
         aria-label="Thanh điều hướng Nhân viên kho"
       >
-        {/* Brand Header */}
+        {/* Phần logo / tên thương hiệu */}
         <div className="wms-sidebar-brand">
           <Link
-            to="/warehouse/putaway"
+            to="/warehouse/staff/dashboard"
             className="wms-brand-link"
             title="AraStore WMS – Nhân viên kho"
             onClick={() => setMobileOpen(false)}
@@ -131,20 +154,10 @@ export default function WarehouseStaffLayout({ children }) {
             >
               {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
             </button>
-
-            <button
-              type="button"
-              className="wms-icon-button"
-              style={{ display: mobileOpen ? 'inline-flex' : 'none' }}
-              onClick={() => setMobileOpen(false)}
-              aria-label="Đóng thanh điều hướng"
-            >
-              <X size={18} />
-            </button>
           </div>
         </div>
 
-        {/* Navigation Links */}
+        {/* Danh sách liên kết điều hướng */}
         <nav className="wms-sidebar-nav" aria-label="Danh mục tác vụ nhân viên kho">
           {(!collapsed || mobileOpen) && (
             <div className="wms-nav-group-title">Tác vụ vận hành kho</div>
@@ -182,7 +195,7 @@ export default function WarehouseStaffLayout({ children }) {
           })}
         </nav>
 
-        {/* User Card footer */}
+        {/* Thẻ thông tin người dùng ở cuối sidebar */}
         {(!collapsed || mobileOpen) && (
           <div className="wms-sidebar-footer">
             <div className="wms-sidebar-footer-label">
@@ -198,7 +211,7 @@ export default function WarehouseStaffLayout({ children }) {
         )}
       </aside>
 
-      {/* Main Wrapper */}
+      {/* Vùng nội dung chính */}
       <div className="wms-main-wrapper">
         <WmsHeader
           roleTitle="Nhân viên kho"
@@ -208,8 +221,10 @@ export default function WarehouseStaffLayout({ children }) {
           onToggleCollapse={() => setCollapsed((p) => !p)}
           onToggleMobile={() => setMobileOpen((p) => !p)}
           profilePath="/account"
+          liveNotifications
         />
         <main className="wms-content-container">
+          <StocktakeNoticeBanner role="WAREHOUSE_STAFF" />
           {children}
         </main>
       </div>

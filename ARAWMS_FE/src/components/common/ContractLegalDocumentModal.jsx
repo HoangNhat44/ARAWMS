@@ -1,6 +1,7 @@
 import React from 'react';
 import { X, Printer, FileText, CheckCircle, ShieldCheck } from 'lucide-react';
 import { money, quantity, datetime } from '../../pages/Owner/OwnerUI';
+import { formatMaterialUnit } from '../../utils/materialUnits';
 
 export default function ContractLegalDocumentModal({ contract, isOpen, onClose }) {
   if (!isOpen || !contract) return null;
@@ -260,7 +261,7 @@ export default function ContractLegalDocumentModal({ contract, isOpen, onClose }
                           Mã: {m.materialCodeSnapshot || m.rawMaterialId?.materialCode || 'NVL'} • Khổ: {m.widthCm || 160}cm • GSM: {m.gsm || 200} • Màu: {m.colorSpec || 'Theo mẫu'} • Độ co: &le;{m.shrinkageTolerancePct || 2.5}%
                         </div>
                       </td>
-                      <td style={{ padding: '8px', border: '1px solid #CBD5E1', textAlign: 'center' }}>{m.unitSnapshot || 'METER'}</td>
+                      <td style={{ padding: '8px', border: '1px solid #CBD5E1', textAlign: 'center' }}>{formatMaterialUnit(m.unitSnapshot, 'Mét')}</td>
                       <td style={{ padding: '8px', border: '1px solid #CBD5E1', textAlign: 'right', fontWeight: 700 }}>{quantity(m.contractedQty)}</td>
                       <td style={{ padding: '8px', border: '1px solid #CBD5E1', textAlign: 'right' }}>{money(m.unitPrice)}</td>
                       <td style={{ padding: '8px', border: '1px solid #CBD5E1', textAlign: 'right', fontWeight: 700 }}>{money(lineTotal)}</td>
@@ -350,7 +351,7 @@ export default function ContractLegalDocumentModal({ contract, isOpen, onClose }
                         <td style={{ padding: '6px 8px', border: '1px solid #E2E8F0' }}>
                           {(b.expectedItems || []).map((it, itIdx) => (
                             <span key={itIdx} style={{ marginRight: '8px' }}>
-                              {it.materialNameSnapshot || 'NVL'}: <strong>{quantity(it.plannedQty)} {it.unitSnapshot || 'M'}</strong>
+                              {it.materialNameSnapshot || 'NVL'}: <strong>{quantity(it.plannedQty)} {formatMaterialUnit(it.unitSnapshot, 'Mét')}</strong>
                             </span>
                           ))}
                         </td>

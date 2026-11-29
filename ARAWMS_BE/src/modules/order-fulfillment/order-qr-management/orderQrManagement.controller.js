@@ -2,23 +2,23 @@
  * File: orderQrManagement.controller.js
  * Author: Duy Anh
  * Date: 2026-10-21
- * Description: Handles order confirmation and QR API requests.
+ * Mô tả: Xử lý các request xác nhận đơn hàng và mã QR đơn hàng (UC-091).
  */
 import { sendError, sendSuccess } from '../../../common/utils/responseHandler.js';
 import { findOrder, issueQr, listOrdersForQr, replaceQr, publicOrderDetail, resolveQr } from './orderQrManagement.service.js';
-import { canViewOrder, canIssueQr, canConfirmOrder } from '../../../common/services/orderAccessService.js';
+import { canViewOrder, canIssueQr, canConfirmOrder, hasCarrierWaybill } from '../../../common/services/orderAccessService.js';
 import { reserveOrderStock } from './orderReservation.service.js';
 
 const sendOrderAccessDenied = (res) => sendError(res, 'Tài khoản chưa có quyền với đơn hàng này', { code: 'FORBIDDEN' }, 403);
 
-/** Lists orders visible to the authenticated user for QR management. */
+/** UC-091 - Lấy danh sách đơn hàng mà người dùng được xem để quản lý mã QR / soạn hàng. */
 export const listOrders = async (req, res, next) => {
   try {
     return sendSuccess(res, 'Danh sách đơn hàng', { orders: await listOrdersForQr(req.user) });
   } catch (error) { next(error); }
 };
 
-/** Issues QR values for up to 100 distinct orders and reports per-order failures. */
+/** UC-091 - Cấp mã QR cho tối đa 100 đơn khác nhau và báo lỗi riêng cho từng đơn. */
 export const issueOrderQrBulk = async (req, res, next) => {
   try {
     const ids = req.body?.orderIds;
@@ -36,7 +36,11 @@ export const issueOrderQrBulk = async (req, res, next) => {
         try {
           const order = await findOrder(id);
           if (!order) { results[index] = { id, error: 'ORDER_NOT_FOUND' }; continue; }
+          // UC-091, UC-093 - Đơn chưa có mã vận đơn GHN thì không cấp tem
+          if (!hasCarrierWaybill(order)) { results[index] = { id, orderCode: order.orderCode, error: 'ORDER_MISSING_WAYBILL' }; continue; }
           if (!canIssueQr(req.user, order)) { results[index] = { id, error: 'FORBIDDEN' }; continue; }
+          // UC-091 - Đơn đã đóng hàng (Sẵn sàng vận chuyển) không lấy tem hàng loạt; lấy từng đơn trong chi tiết đơn.
+          if (order.status === 'PACKED') { results[index] = { id, orderCode: order.orderCode, error: 'ORDER_ALREADY_PACKED' }; continue; }
           const result = await issueQr(order, req.user._id);
           results[index] = { id, orderCode: order.orderCode, ...result,
             ...(result.qrValue ? { order: publicOrderDetail(order) } : {}) };
@@ -50,7 +54,7 @@ export const issueOrderQrBulk = async (req, res, next) => {
   } catch (error) { next(error); }
 };
 
-/** Looks up an order by code after checking the caller's access. */
+/** Tra cứu đơn theo mã sau khi kiểm tra quyền truy cập của người gọi. */
 export const lookupOrder = async (req, res, next) => {
   try {
     const order = await findOrder(req.query.code);
@@ -62,11 +66,13 @@ export const lookupOrder = async (req, res, next) => {
   }
 };
 
-/** Returns or creates the active QR value for an eligible order. */
+/** Trả về (hoặc tạo mới) mã QR đang hiệu lực của đơn đủ điều kiện. */
 export const getOrderQr = async (req, res, next) => {
   try {
     const order = await findOrder(req.params.id);
     if (!order) return sendError(res, 'Không tìm thấy đơn hàng', { code: 'ORDER_NOT_FOUND' }, 404);
+    // UC-091, UC-093 - Đơn chưa có mã vận đơn GHN thì không cấp tem
+    if (!hasCarrierWaybill(order)) return sendError(res, 'Đơn chưa có mã vận đơn GHN nên chưa tạo / lấy tem được', { code: 'ORDER_MISSING_WAYBILL' }, 409);
     if (!canIssueQr(req.user, order)) return sendOrderAccessDenied(res);
     const result = await issueQr(order, req.user._id);
     if (result.error) return sendError(res, 'Không thể cấp QR cho đơn hàng này', { code: result.error }, 409);
@@ -76,9 +82,9 @@ export const getOrderQr = async (req, res, next) => {
   }
 };
 
-/** Resolves a scanned QR value to an order the caller may view.
- * Packing eligibility (role, batch allocation) is enforced by /packing/prepare, which also
- * allocates batches for imported orders, so checking it here would wrongly block the lookup.
+/** Đọc mã QR vừa quét để tìm đơn mà người gọi được xem.
+ * Điều kiện đóng gói (vai trò, phân bổ lô) do /packing/prepare kiểm tra, API đó cũng phân bổ lô cho đơn
+ * nhập từ sàn, nên nếu kiểm tra ở đây sẽ chặn nhầm việc tra cứu.
  */
 export const resolveOrderQr = async (req, res, next) => {
   try {
@@ -92,11 +98,13 @@ export const resolveOrderQr = async (req, res, next) => {
   }
 };
 
-/** Revokes an existing QR value and issues a replacement for the same order. */
+/** Thu hồi mã QR cũ và cấp mã QR mới cho cùng một đơn. */
 export const replaceOrderQr = async (req, res, next) => {
   try {
     const order = await findOrder(req.params.id);
     if (!order) return sendError(res, 'Không tìm thấy đơn hàng', { code: 'ORDER_NOT_FOUND' }, 404);
+    // UC-091, UC-093 - Đơn chưa có mã vận đơn GHN thì không cấp lại tem
+    if (!hasCarrierWaybill(order)) return sendError(res, 'Đơn chưa có mã vận đơn GHN nên chưa tạo / lấy tem được', { code: 'ORDER_MISSING_WAYBILL' }, 409);
     if (!canIssueQr(req.user, order)) return sendOrderAccessDenied(res);
     const result = await replaceQr(order, req.user._id);
     if (result.error) return sendError(res, 'Không thể thay QR cho đơn hàng này', { code: result.error }, 409);
@@ -106,7 +114,7 @@ export const replaceOrderQr = async (req, res, next) => {
   }
 };
 
-/** Confirms a pending order only after its stock reservation succeeds. */
+/** Chỉ xác nhận đơn đang chờ khi giữ hàng (reserve tồn kho) thành công. */
 export const confirmOrder = async (req, res, next) => {
   try {
     const order = await findOrder(req.params.id);

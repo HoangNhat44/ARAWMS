@@ -1,5 +1,7 @@
 import axios from 'axios';
 import { ENV } from '../../config/env.js';
+import { httpError } from '../../common/utils/httpError.js';
+import { DEFAULT_GHN_REQUIRED_NOTE, carrierCodAmount } from '../../common/services/shippingLabelData.js';
 
 /**
  * Bảng ánh xạ đồng nhất trạng thái từ Giao Hàng Nhanh (GHN) sang trạng thái chuẩn của SalesOrder
@@ -15,24 +17,24 @@ export const GHN_STATUS_MAP = Object.freeze({
   ready_to_pick: { ghnStatus: 'ready_to_pick', ghnStatusName: 'Chờ lấy hàng', orderStatus: 'CONFIRMED_RESERVED', rank: 1 },
   picking: { ghnStatus: 'picking', ghnStatusName: 'Đang lấy hàng', orderStatus: 'PICKING', rank: 2 },
   money_collect_picking: { ghnStatus: 'money_collect_picking', ghnStatusName: 'Đang lấy hàng', orderStatus: 'PICKING', rank: 2 },
-  picked: { ghnStatus: 'picked', ghnStatusName: 'Đã lấy hàng', orderStatus: 'PACKED', rank: 3 },
-  storing: { ghnStatus: 'storing', ghnStatusName: DELIVERING_LABEL, orderStatus: 'HANDED_OVER_CARRIER', rank: 4 },
-  transporting: { ghnStatus: 'transporting', ghnStatusName: DELIVERING_LABEL, orderStatus: 'HANDED_OVER_CARRIER', rank: 4 },
-  sorting: { ghnStatus: 'sorting', ghnStatusName: DELIVERING_LABEL, orderStatus: 'HANDED_OVER_CARRIER', rank: 4 },
-  delivering: { ghnStatus: 'delivering', ghnStatusName: DELIVERING_LABEL, orderStatus: 'HANDED_OVER_CARRIER', rank: 4 },
-  money_collect_delivering: { ghnStatus: 'money_collect_delivering', ghnStatusName: DELIVERING_LABEL, orderStatus: 'HANDED_OVER_CARRIER', rank: 4 },
-  delivery_fail: { ghnStatus: 'delivery_fail', ghnStatusName: 'Giao hàng thất bại', orderStatus: 'HANDED_OVER_CARRIER', rank: 4 },
-  exception: { ghnStatus: 'exception', ghnStatusName: 'Đơn hàng gặp sự cố', orderStatus: 'HANDED_OVER_CARRIER', rank: 4 },
-  delivered: { ghnStatus: 'delivered', ghnStatusName: 'Đã giao thành công', orderStatus: 'DELIVERED', rank: 5 },
-  waiting_to_return: { ghnStatus: 'waiting_to_return', ghnStatusName: RETURNING_LABEL, orderStatus: 'RETURN_REQUESTED', rank: 6 },
-  return: { ghnStatus: 'return', ghnStatusName: RETURNING_LABEL, orderStatus: 'RETURN_REQUESTED', rank: 6 },
-  return_transporting: { ghnStatus: 'return_transporting', ghnStatusName: RETURNING_LABEL, orderStatus: 'RETURN_REQUESTED', rank: 6 },
-  return_sorting: { ghnStatus: 'return_sorting', ghnStatusName: RETURNING_LABEL, orderStatus: 'RETURN_REQUESTED', rank: 6 },
-  returning: { ghnStatus: 'returning', ghnStatusName: RETURNING_LABEL, orderStatus: 'RETURN_REQUESTED', rank: 6 },
-  return_fail: { ghnStatus: 'return_fail', ghnStatusName: 'Hoàn hàng thất bại', orderStatus: 'RETURN_REQUESTED', rank: 6 },
-  damage: { ghnStatus: 'damage', ghnStatusName: 'Hàng bị hư hỏng', orderStatus: 'RETURN_REQUESTED', rank: 6 },
-  lost: { ghnStatus: 'lost', ghnStatusName: 'Hàng bị thất lạc', orderStatus: 'RETURN_REQUESTED', rank: 6 },
-  returned: { ghnStatus: 'returned', ghnStatusName: 'Đã hoàn về kho', orderStatus: 'RETURNED', rank: 7 },
+  picked: { ghnStatus: 'picked', ghnStatusName: 'Đã lấy hàng', orderStatus: 'CARRIER_PICKED_UP', rank: 5 },
+  storing: { ghnStatus: 'storing', ghnStatusName: DELIVERING_LABEL, orderStatus: 'CARRIER_PICKED_UP', rank: 5 },
+  transporting: { ghnStatus: 'transporting', ghnStatusName: DELIVERING_LABEL, orderStatus: 'CARRIER_PICKED_UP', rank: 5 },
+  sorting: { ghnStatus: 'sorting', ghnStatusName: DELIVERING_LABEL, orderStatus: 'CARRIER_PICKED_UP', rank: 5 },
+  delivering: { ghnStatus: 'delivering', ghnStatusName: DELIVERING_LABEL, orderStatus: 'CARRIER_PICKED_UP', rank: 5 },
+  money_collect_delivering: { ghnStatus: 'money_collect_delivering', ghnStatusName: DELIVERING_LABEL, orderStatus: 'CARRIER_PICKED_UP', rank: 5 },
+  delivery_fail: { ghnStatus: 'delivery_fail', ghnStatusName: 'Giao hàng thất bại', orderStatus: 'CARRIER_PICKED_UP', rank: 5 },
+  exception: { ghnStatus: 'exception', ghnStatusName: 'Đơn hàng gặp sự cố', orderStatus: 'CARRIER_PICKED_UP', rank: 5 },
+  delivered: { ghnStatus: 'delivered', ghnStatusName: 'Đã giao thành công', orderStatus: 'DELIVERED', rank: 6 },
+  waiting_to_return: { ghnStatus: 'waiting_to_return', ghnStatusName: RETURNING_LABEL, orderStatus: 'RETURN_REQUESTED', rank: 7 },
+  return: { ghnStatus: 'return', ghnStatusName: RETURNING_LABEL, orderStatus: 'RETURN_REQUESTED', rank: 7 },
+  return_transporting: { ghnStatus: 'return_transporting', ghnStatusName: RETURNING_LABEL, orderStatus: 'RETURN_REQUESTED', rank: 7 },
+  return_sorting: { ghnStatus: 'return_sorting', ghnStatusName: RETURNING_LABEL, orderStatus: 'RETURN_REQUESTED', rank: 7 },
+  returning: { ghnStatus: 'returning', ghnStatusName: RETURNING_LABEL, orderStatus: 'RETURN_REQUESTED', rank: 7 },
+  return_fail: { ghnStatus: 'return_fail', ghnStatusName: 'Hoàn hàng thất bại', orderStatus: 'RETURN_REQUESTED', rank: 7 },
+  damage: { ghnStatus: 'damage', ghnStatusName: 'Hàng bị hư hỏng', orderStatus: 'RETURN_REQUESTED', rank: 7 },
+  lost: { ghnStatus: 'lost', ghnStatusName: 'Hàng bị thất lạc', orderStatus: 'RETURN_REQUESTED', rank: 7 },
+  returned: { ghnStatus: 'returned', ghnStatusName: 'Đã hoàn về kho', orderStatus: 'RETURNED', rank: 8 },
   cancel: { ghnStatus: 'cancel', ghnStatusName: 'Đã hủy', orderStatus: 'CANCELLED', rank: 9 },
 });
 
@@ -73,11 +75,12 @@ class GhnService {
     this.token = config.TOKEN || ENV.GHN.TOKEN;
     this.shopId = Number(config.SHOP_ID || ENV.GHN.SHOP_ID || 232136);
     this.clientId = Number(config.CLIENT_ID || ENV.GHN.CLIENT_ID || 2542532);
-    this._cachedWardByDistrict = new Map();
+    // Pre-seed ward mặc định cho Quận 10 (1444) để tránh gọi thừa API /master-data/ward ở lượt tạo vận đơn đầu tiên
+    this._cachedWardByDistrict = new Map([[1444, '20314']]);
 
     this.client = axios.create({
       baseURL: this.baseURL,
-      timeout: 20000,
+      timeout: 8000,
       headers: {
         'Content-Type': 'application/json',
       },
@@ -103,11 +106,12 @@ class GhnService {
    */
   async getAvailableServices(fromDistrictId, toDistrictId) {
     if (!fromDistrictId || !toDistrictId) {
-      throw new Error('Vui lòng cung cấp đầy đủ fromDistrictId và toDistrictId');
+      throw httpError(400, 'Vui lòng cung cấp đầy đủ fromDistrictId và toDistrictId');
     }
 
+    let response;
     try {
-      const response = await this.client.post(
+      response = await this.client.post(
         '/v2/shipping-order/available-services',
         {
           shop_id: this.shopId,
@@ -118,15 +122,19 @@ class GhnService {
           headers: this._getHeaders(),
         }
       );
-
-      return {
-        success: true,
-        data: response.data?.data || [],
-        message: response.data?.message || 'Lấy danh sách gói cước thành công',
-      };
     } catch (error) {
       return this._handleError(error, 'Lấy gói dịch vụ vận chuyển GHN thất bại');
     }
+
+    // GHN trả danh sách rỗng (không báo lỗi) khi tuyến không có gói hoặc mã quận/huyện không tồn tại.
+    const services = response.data?.data || [];
+    if (!services.length) throw httpError(400, 'Không có gói dịch vụ GHN khả dụng giữa hai quận/huyện đã chọn.');
+
+    return {
+      success: true,
+      data: services,
+      message: 'Lấy danh sách gói cước thành công',
+    };
   }
 
   /**
@@ -180,14 +188,14 @@ class GhnService {
     const payload = {
       payment_type_id: 1,
       note: orderData.note || 'Đơn hàng thời trang ARAWMS',
-      required_note: orderData.required_note || 'KHONGCHOXEMHANG',
-      from_name: orderData.from_name || 'Kho Tổng ARAWMS',
-      from_phone: orderData.from_phone || '0973018102',
-      from_address: orderData.from_address || '72 Thành Thái, Phường 14, Quận 10, Hồ Chí Minh',
+      required_note: orderData.required_note || DEFAULT_GHN_REQUIRED_NOTE,
+      from_name: orderData.from_name || ENV.GHN.SENDER.NAME,
+      from_phone: orderData.from_phone || ENV.GHN.SENDER.PHONE,
+      from_address: orderData.from_address || ENV.GHN.SENDER.ADDRESS,
       from_district_id: Number(orderData.from_district_id || 1444),
       from_ward_code: String(orderData.from_ward_code || '20314'),
-      return_phone: orderData.return_phone || orderData.from_phone || '0973018102',
-      return_address: orderData.return_address || orderData.from_address || '72 Thành Thái, Phường 14, Quận 10, Hồ Chí Minh',
+      return_phone: orderData.return_phone || orderData.from_phone || ENV.GHN.SENDER.PHONE,
+      return_address: orderData.return_address || orderData.from_address || ENV.GHN.SENDER.ADDRESS,
       return_district_id: Number(orderData.return_district_id || orderData.from_district_id || 1444),
       return_ward_code: String(orderData.return_ward_code || orderData.from_ward_code || '20314'),
       client_order_code: orderData.client_order_code || '',
@@ -265,16 +273,11 @@ class GhnService {
     }
 
     const recipient = salesOrder.shippingRecipient || {};
-    const financial = salesOrder.financialSummary || {};
     const items = Array.isArray(salesOrder.items) ? salesOrder.items : [];
 
-    // Tiền hàng thuần (sau chiết khấu), TUYỆT ĐỐI KHÔNG cộng shippingFee (30k) đẩy lên GHN
-    const itemsSubtotal = Number(financial.itemsSubtotal || 0);
-    const discountAmount = Number(financial.discountAmount || 0);
-    const codForGhn =
-      salesOrder.paymentMethod === 'BANK_TRANSFER'
-        ? 0
-        : Math.max(0, itemsSubtotal - discountAmount);
+    // Tiền hàng thuần (sau chiết khấu), TUYỆT ĐỐI KHÔNG cộng shippingFee (30k) đẩy lên GHN.
+    // Tem đơn hàng in đúng số này để shipper thu khớp với GHN.
+    const codForGhn = carrierCodAmount(salesOrder);
 
     const ghnItems = items.map((it) => ({
       name: it.productName || it.skuCode || 'Sản phẩm thời trang AraStore',
@@ -301,30 +304,15 @@ class GhnService {
     });
 
     const waybillCode = createRes.order_code || createRes.orderCode;
-    let detailStatus = 'ready_to_pick';
-    let detailStatusName = GHN_STATUS_MAP.ready_to_pick.ghnStatusName;
-
-    // Lấy trạng thái realtime ngay lập tức từ GHN sau khi tạo mã vận đơn
-    if (waybillCode) {
-      try {
-        const detailRes = await this.getOrderDetail(waybillCode);
-        if (detailRes?.status) {
-          detailStatus = String(detailRes.status).toLowerCase().trim();
-          const mapped = mapGhnStatusToOrderStatus(detailStatus);
-          detailStatusName = mapped.ghnStatusName;
-        }
-      } catch (detailErr) {
-        console.warn(`⚠️ [GHN Detail Sync] Không lấy được chi tiết ngay cho ${waybillCode}:`, detailErr.message);
-      }
-    }
-
-    const mappedStatus = mapGhnStatusToOrderStatus(detailStatus);
+    // Đơn vừa tạo trên GHN luôn khởi đầu ở trạng thái ready_to_pick — bỏ qua lời gọi thừa getOrderDetail
+    // ngay sau create để giảm một nửa độ trễ khi Seller bấm "Tạo & Chốt đơn ngay" / "Xác nhận đơn".
+    const mappedStatus = mapGhnStatusToOrderStatus('ready_to_pick');
 
     return {
       ...createRes,
       waybillCode,
       ghnStatus: mappedStatus.ghnStatus,
-      ghnStatusName: detailStatusName,
+      ghnStatusName: mappedStatus.ghnStatusName,
       mappedOrderStatus: mappedStatus.orderStatus,
     };
   }
@@ -378,9 +366,11 @@ class GhnService {
    * @param {String} webhookUrl
    */
   async registerWebhook(webhookUrl) {
-    if (!webhookUrl) {
-      throw new Error('Vui lòng cung cấp URL webhook hợp lệ (https://...)');
+    // Chặn URL rỗng/sai định dạng trước khi gửi sang GHN; GHN chỉ gọi được tới URL https công khai.
+    if (typeof webhookUrl !== 'string' || !/^https:\/\/[^\s]+$/i.test(webhookUrl.trim())) {
+      throw httpError(400, 'Vui lòng cung cấp URL webhook hợp lệ (https://...)');
     }
+    webhookUrl = webhookUrl.trim();
 
     try {
       const response = await this.client.post(
@@ -394,7 +384,7 @@ class GhnService {
       return {
         success: true,
         statusCode: response.status,
-        message: response.data?.message || 'Đăng ký Webhook với GHN thành công',
+        message: 'Đăng ký Webhook với GHN thành công',
         data: response.data?.data,
       };
     } catch (error) {
@@ -503,8 +493,10 @@ class GhnService {
       throw customError;
     }
 
-    const networkError = new Error(error.message || fallbackMessage);
+    // Lỗi mạng/timeout: trả câu nghiệp vụ, giữ lỗi kỹ thuật ở details để tra cứu (không lộ địa chỉ nội bộ ra message).
+    const networkError = new Error(fallbackMessage);
     networkError.statusCode = 500;
+    networkError.details = { cause: error.code || error.message };
     throw networkError;
   }
 }

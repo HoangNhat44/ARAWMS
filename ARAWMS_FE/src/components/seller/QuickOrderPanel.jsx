@@ -3,7 +3,7 @@
  * @title        : Quick Order Inline Panel (Pancake-style)
  * @author       : Nguyễn Quang Huy
  * @createdDate  : 2026-10-27
- * @lastModified : 2026-10-28
+ * @lastModified : 2026-11-14
  * @description  : Panel tạo đơn hàng bán lẻ nhanh tích hợp tại Pane tác nghiệp phải theo phong cách Pancake.
  *                 Hỗ trợ tìm kiếm tồn kho khả dụng thời gian thực (UC-77), điền thông tin người nhận,
  *                 tính toán tổng tiền và tạo/xác nhận giữ chỗ đơn hàng (UC-78, UC-79).
@@ -20,6 +20,7 @@ import { useToast } from '../../context/ToastContext';
 import { Icon } from './SellerUi';
 import {
   RecipientFields, SkuSearchBox, SelectedItemsList, AvailableSkuList, PaymentSummary,
+  StockFilterBar, ProductImagePreviewModal, filterSkusByStock,
   getAvailQty, getSkuId, isValidVnPhone,
 } from './OrderFormParts';
 
@@ -47,6 +48,8 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [defaultSkus, setDefaultSkus] = useState(globalCachedSkus || []);
+  const [stockFilter, setStockFilter] = useState('ALL'); // 'ALL' | 'IN_STOCK' | 'OUT_OF_STOCK'
+  const [previewSku, setPreviewSku] = useState(null);
   const [loadingDefaultSkus, setLoadingDefaultSkus] = useState(false);
   const [searching, setSearching] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
@@ -74,7 +77,7 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
 
   // 2. Tự động tải danh sách sản phẩm có sẵn trong kho ngay khi mở bảng tạo đơn (ưu tiên cache 60s)
   useEffect(() => {
-    fetchAvailableSkus();
+    void fetchAvailableSkus();
   }, []);
 
   const fetchAvailableSkus = async (force = false) => {
@@ -134,7 +137,7 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
 
   /**
    * Thêm sản phẩm vào danh sách đơn hàng.
-   * [BR: GBR-03] Định danh SKU chính xác theo ID và mã SKU.
+   * [BR: GBR-06] Định danh SKU duy nhất theo ID và mã SKU.
    */
   const addItem = (sku) => {
     const existing = items.find((it) => it.skuId === getSkuId(sku));
@@ -150,6 +153,7 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
         size: sku.size,
         color: sku.color,
         thumbnailUrl: sku.thumbnailUrl || '',
+        additionalImageUrls: Array.isArray(sku.additionalImageUrls) ? sku.additionalImageUrls : [],
         availableStock: getAvailQty(sku),
         orderedQty: 1,
         unitSalePrice: sku.retailPrice || 0,
@@ -168,6 +172,20 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
 
   const removeItem = (skuId) => setItems(items.filter((it) => it.skuId !== skuId));
 
+  /*
+   * ====================================================================================================================================
+   * [BẢNG TRA CỨU NGUỒN GỐC SỐ LIỆU, BỘ LỌC & CÔNG THỨC - PANEL TẠO ĐƠN NHANH (PANE 3)]
+   * ====================================================================================================================================
+   * | STT | Mục trên UI (Số liệu / Bộ lọc / Status) | Hàm FE & Trường hiển thị                        | API, Hàm BE & Nguồn DB (Collection.field)                           | Nghiệp vụ / Công thức / Điều kiện                 |
+   * |-----|-----------------------------------------|-------------------------------------------------|---------------------------------------------------------------------|---------------------------------------------------|
+   * | 1   | Badge "X sẵn kho"                       | inStockCount = filter(getAvailQty(sku) > 0)     | GET /api/conversations/inventory/sku-lookup -> lookupRealtimeStock  | Đếm SKU có availableQty = onHand - reserved > 0   |
+   * | 2   | Bộ lọc Tất cả / Còn hàng / Hết hàng     | stockFilter -> StockFilterBar, filterSkusByStock| Lọc trên defaultSkus / searchResults (skus: onHandQty, reservedQty) | ALL / IN_STOCK (>0) / OUT_OF_STOCK (<=0)          |
+   * | 3   | Ô tìm kiếm SP (debounce 300ms)          | handleSearch() -> searchResults -> SkuSearchBox | lookupRealtimeStock(q) <- skus + products.{productName,thumbnailUrl}| Trả tối đa 200 SKU mặc định, 100 khi tìm kiếm     |
+   * | 4   | Ảnh thu nhỏ & Modal xem ảnh sản phẩm    | SkuThumb(onClick) -> previewSku -> PreviewModal | products.{thumbnailUrl, additionalImageUrls}                        | Bấm ảnh mở phóng to + nút Thêm vào đơn            |
+   * | 5   | Tiền hàng / Phí GHN / Chiết khấu / COD  | subtotal, shippingFee, discountAmount, total    | POST /api/orders -> orderManagement.service.js:createDirectOrder    | subtotal=Σ(qty*price); total=max(0,sub+ship-disc) |
+   * | 6   | Nút "Chờ khách xác nhận" vs "Chốt ngay" | handleCreate({ autoConfirm: false | true })     | sales_orders.status ('PENDING' vs 'CONFIRMED_RESERVED' / 'COMPLETED')| PENDING chưa giữ kho; Chốt ngay +reserved [GBR-10]|
+   * ====================================================================================================================================
+   */
   const subtotal = items.reduce((s, it) => s + it.orderedQty * it.unitSalePrice, 0);
   const total = Math.max(0, subtotal + Number(shippingFee || 0) - Number(discountAmount || 0));
 
@@ -186,9 +204,11 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
 
   /**
    * Thực thi tạo đơn hàng bán lẻ trực tiếp (Direct Retail Order).
-   * @param {boolean} sendConfirmationReceipt - Nếu true, tự động gửi Phiếu xác nhận đơn hàng vào chat cho khách.
+   * @param {Object} options
+   * @param {boolean} [options.autoConfirm=false] - Nếu true, tạo đơn trực tiếp trạng thái CONFIRMED_RESERVED và giữ hàng ngay.
+   * @param {boolean} [options.sendConfirmationReceipt=false] - Nếu true, gửi Phiếu xác nhận đơn vào chat Messenger (khi đơn PENDING).
    */
-  const handleCreate = async (sendConfirmationReceipt = true) => {
+  const handleCreate = async ({ autoConfirm = false, sendConfirmationReceipt = false } = {}) => {
     if (items.length === 0) { setError('Vui lòng chọn ít nhất một sản phẩm ở mục "Chọn sản phẩm"'); return; }
     if (channel === 'ONLINE') {
       if (!recipient.name || !recipient.name.trim()) {
@@ -219,6 +239,7 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
         conversationId: channel === 'ONLINE' ? conversationId : undefined,
         orderType: channel === 'POS' ? 'POS_DIRECT' : 'DIRECT_SALES',
         channel: channel === 'POS' ? 'POS' : 'FACEBOOK_MESSENGER',
+        autoConfirm: channel === 'ONLINE' ? Boolean(autoConfirm) : false,
         shippingRecipient: {
           name: recipient.name || (channel === 'POS' ? 'Khách tại quầy AraStore' : 'Khách vãng lai'),
           phone: cleanPhone || (channel === 'POS' ? '0900000000' : ''),
@@ -246,8 +267,8 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
       if (res.success) {
         const order = res.data;
 
-        // Nếu là đơn Online và chọn gửi phiếu: Gửi Phiếu xác nhận đơn hàng vào Messenger cho khách
-        if (channel === 'ONLINE' && sendConfirmationReceipt) {
+        // Nếu là đơn Online chờ xác nhận và chọn gửi phiếu: Gửi Phiếu xác nhận đơn hàng vào Messenger cho khách
+        if (channel === 'ONLINE' && !autoConfirm && sendConfirmationReceipt) {
           const orderId = order?._id || order?.id;
           if (orderId) {
             try {
@@ -276,18 +297,31 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
   };
 
   if (successOrder) {
+    const statusLabel =
+      successOrder.status === 'COMPLETED'
+        ? 'Hoàn thành (Bán tại quầy)'
+        : successOrder.status === 'CONFIRMED_RESERVED'
+        ? 'Đã xác nhận, đã giữ hàng'
+        : 'Chờ xác nhận';
+    const isConfirmedStyle = ['COMPLETED', 'CONFIRMED_RESERVED'].includes(successOrder.status);
     return (
       <div className="text-center py-4">
         <Icon name="check-circle-fill" className="text-success display-5 d-block mb-2" />
         <div className="fw-bold fs-5">Tạo đơn thành công!</div>
         <div className="font-monospace text-secondary mb-2">{successOrder.orderCode}</div>
-        <Badge bg={successOrder.status === 'COMPLETED' ? 'success' : 'warning'} className="mb-3 text-dark">
-          {successOrder.status}
+        <Badge bg={isConfirmedStyle ? 'success' : 'warning'} className={`mb-3 ${isConfirmedStyle ? 'text-white' : 'text-dark'}`}>
+          {statusLabel}
         </Badge>
         {successOrder.status === 'PENDING' && (
           <Alert variant="info" className="small text-start py-2 px-3 mb-3">
             <Icon name="info-circle" className="me-2 text-primary" />
-            Đã gửi Phiếu xác nhận đơn qua Messenger cho khách. Khi khách nhắn <em>"OK"</em>, đơn sẽ tự động chốt và chuyển sang giữ chỗ tồn kho!
+            Đã gửi Phiếu xác nhận đơn qua Messenger cho khách. Khi khách nhắn <em>"OK"</em> hoặc bạn bấm <strong>Xác nhận đơn</strong> ở tab Đơn cũ, đơn sẽ tự động chốt và giữ hàng!
+          </Alert>
+        )}
+        {successOrder.status === 'CONFIRMED_RESERVED' && (
+          <Alert variant="success" className="small text-start py-2 px-3 mb-3">
+            <Icon name="check2-circle" className="me-2" />
+            Đơn hàng đã được <strong>xác nhận &amp; giữ hàng trong kho</strong> ngay lập tức và sẵn sàng chuyển bộ phận kho đóng gói.
           </Alert>
         )}
         <div>
@@ -297,66 +331,90 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
     );
   }
 
-  const dropdownList = searchQuery.trim() ? searchResults : defaultSkus;
+  const inStockCount = defaultSkus.filter((sku) => getAvailQty(sku) > 0).length;
+  const outOfStockCount = defaultSkus.length - inStockCount;
+  const filteredDefaultSkus = filterSkusByStock(defaultSkus, stockFilter);
+  const rawDropdownList = searchQuery.trim() ? searchResults : defaultSkus;
+  const dropdownList = filterSkusByStock(rawDropdownList, stockFilter);
+
+  const emptySkuMessage =
+    stockFilter === 'IN_STOCK'
+      ? 'Không có sản phẩm nào đang còn hàng'
+      : stockFilter === 'OUT_OF_STOCK'
+      ? 'Không có sản phẩm nào đang hết hàng'
+      : 'Chưa có sản phẩm nào trong kho dữ liệu';
 
   return (
     <Stack gap={3} className="w-100 overflow-x-hidden">
       {/* Chọn kênh bán hàng */}
-      <Card className="shadow-sm" style={{ border: '1px solid var(--wms-border, #C8B9A6)' }}>
-        <Card.Body className="py-2 px-3">
-          <div className="small fw-semibold mb-2 d-flex align-items-center gap-2" style={{ color: 'var(--wms-text-primary, #141210)' }}>
+      <Card className="shadow-sm bg-white" style={{ border: '1px solid var(--wms-border, #C8B9A6)' }}>
+        <Card.Body className="py-2.5 px-3">
+          <div className="small fw-bold text-uppercase mb-2 d-flex align-items-center gap-1.5" style={{ color: 'var(--wms-text-primary, #141210)', letterSpacing: '0.03em' }}>
             <Icon name="shop" style={{ color: 'var(--wms-accent, #8A6A46)' }} /> Kênh Bán Hàng
           </div>
-          <ButtonGroup className="w-100">
+          <ButtonGroup className="w-100 shadow-none">
             <ToggleButton
               id="qop-mode-online"
               type="radio"
               size="sm"
               variant={channel === 'ONLINE' ? 'dark' : 'outline-secondary'}
-              className={channel === 'ONLINE' ? 'btn-wms-primary' : 'btn-wms-default'}
+              className={`d-flex align-items-center justify-content-center py-2 ${channel === 'ONLINE' ? 'btn-wms-primary' : 'btn-wms-default'}`}
               name="qop-mode"
               value="ONLINE"
               checked={channel === 'ONLINE'}
               onChange={() => { setChannel('ONLINE'); setShippingFee(30000); }}
             >
-              <Icon name="truck" className="me-1" /> Online
+              <Icon name="truck" className="me-1.5" /> Online (Chat)
             </ToggleButton>
             <ToggleButton
               id="qop-mode-pos"
               type="radio"
               size="sm"
               variant={channel === 'POS' ? 'dark' : 'outline-secondary'}
-              className={channel === 'POS' ? 'btn-wms-primary' : 'btn-wms-default'}
+              className={`d-flex align-items-center justify-content-center py-2 ${channel === 'POS' ? 'btn-wms-primary' : 'btn-wms-default'}`}
               name="qop-mode"
               value="POS"
               checked={channel === 'POS'}
               onChange={() => { setChannel('POS'); setShippingFee(0); }}
             >
-              <Icon name="shop" className="me-1" /> Bán tại quầy
+              <Icon name="shop" className="me-1.5" /> Tại quầy
             </ToggleButton>
           </ButtonGroup>
         </Card.Body>
       </Card>
 
       {/* Thông tin người nhận */}
-      <Card className="shadow-sm" style={{ border: '1px solid var(--wms-border, #C8B9A6)' }}>
+      <Card className="shadow-sm bg-white" style={{ border: '1px solid var(--wms-border, #C8B9A6)' }}>
         <Card.Body className="p-3">
-          <Card.Title as="div" className="small fw-semibold d-flex align-items-center gap-2 mb-2 pb-1 border-bottom" style={{ color: 'var(--wms-text-primary, #141210)', borderColor: 'var(--wms-border, #C8B9A6)' }}>
-            <Icon name="person" style={{ color: 'var(--wms-accent, #8A6A46)' }} /> {channel === 'POS' ? 'Khách mua tại quầy' : 'Thông tin người nhận'}
-          </Card.Title>
+          <div className="d-flex align-items-center justify-content-between mb-2 pb-1 border-bottom" style={{ borderColor: 'var(--wms-border, #C8B9A6)' }}>
+            <div className="small fw-bold text-uppercase d-flex align-items-center gap-1.5" style={{ color: 'var(--wms-text-primary, #141210)', letterSpacing: '0.03em' }}>
+              <Icon name="person" style={{ color: 'var(--wms-accent, #8A6A46)' }} /> {channel === 'POS' ? 'Khách mua tại quầy' : 'Thông tin người nhận'}
+            </div>
+            {isValidVnPhone(recipient.phone) && (
+              <span
+                className="badge rounded-pill px-2 py-0.5 d-inline-flex align-items-center gap-1"
+                style={{ backgroundColor: '#ECFDF5', color: '#006C4A', border: '1px solid #A7F3D0', fontSize: '11px' }}
+              >
+                <Icon name="check2" /> Khớp danh bạ
+              </span>
+            )}
+          </div>
           <RecipientFields recipient={recipient} onChange={setRecipient} />
         </Card.Body>
       </Card>
 
-      {/* Tìm kiếm sản phẩm */}
-      <Card className="shadow-sm" style={{ border: '1px solid var(--wms-border, #C8B9A6)' }}>
+      {/* Tìm kiếm & Chọn sản phẩm */}
+      <Card className="shadow-sm bg-white" style={{ border: '1px solid var(--wms-border, #C8B9A6)' }}>
         <Card.Body className="p-3">
           <div className="d-flex align-items-center justify-content-between mb-2 pb-1 border-bottom" style={{ borderColor: 'var(--wms-border, #C8B9A6)' }}>
-            <Card.Title as="div" className="small fw-semibold d-flex align-items-center gap-2 mb-0" style={{ color: 'var(--wms-text-primary, #141210)' }}>
+            <div className="small fw-bold text-uppercase d-flex align-items-center gap-1.5" style={{ color: 'var(--wms-text-primary, #141210)', letterSpacing: '0.03em' }}>
               <Icon name="box-seam" style={{ color: 'var(--wms-accent, #8A6A46)' }} /> Sản phẩm ({items.length})
-            </Card.Title>
-            <span className="badge rounded px-2 py-0.5" style={{ backgroundColor: 'var(--wms-bg-subtle, #F3EDE4)', color: 'var(--wms-secondary, #574F46)', border: '1px solid var(--wms-border, #C8B9A6)' }}>
-              {defaultSkus.length} mẫu có sẵn
+            </div>
+            <span
+              className="badge rounded-pill px-2 py-0.5"
+              style={{ backgroundColor: '#ECFDF5', color: '#006C4A', border: '1px solid #A7F3D0', fontSize: '11px' }}
+            >
+              {inStockCount} sẵn kho
             </span>
           </div>
 
@@ -368,43 +426,65 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
             onShowChange={setShowDropdown}
             list={dropdownList}
             header={searchQuery.trim()
-              ? `Kết quả tìm kiếm (${searchResults.length})`
-              : `Sản phẩm có sẵn (${defaultSkus.length})`}
+              ? `Kết quả tìm kiếm (${dropdownList.length})`
+              : `Sản phẩm trong kho (${dropdownList.length})`}
             onPick={addItem}
+            onPreviewImage={setPreviewSku}
           />
 
           {/* Danh sách sản phẩm đã thêm vào đơn */}
           {items.length > 0 && (
             <>
-              <div className="fw-semibold small mt-2 mb-1" style={{ fontSize: '11.5px', color: 'var(--wms-secondary, #574F46)' }}>
+              <div className="fw-semibold small mt-2 mb-1" style={{ fontSize: '11.5px', color: 'var(--wms-text-secondary, #514536)' }}>
                 Đã chọn vào đơn ({items.length} món)
               </div>
-              <SelectedItemsList items={items} onQty={updateQty} onRemove={removeItem} maxHeight="none" />
+              <SelectedItemsList
+                items={items}
+                onQty={updateQty}
+                onRemove={removeItem}
+                maxHeight="none"
+                onPreviewImage={setPreviewSku}
+              />
             </>
           )}
 
-          {/* Khối gợi ý sản phẩm có sẵn trong kho */}
-          <div className="fw-semibold small mt-3 mb-2" style={{ fontSize: '11.5px', color: 'var(--wms-secondary, #574F46)' }}>
-            Sản phẩm có sẵn trong kho ({defaultSkus.length})
+          {/* Bộ lọc tồn kho (Tất cả / Còn hàng / Hết hàng) & Danh sách sản phẩm trong kho */}
+          <div className="fw-semibold small mt-3 mb-2" style={{ fontSize: '11.5px', color: 'var(--wms-text-secondary, #514536)' }}>
+            Sản phẩm trong kho ({filteredDefaultSkus.length}/{defaultSkus.length})
           </div>
+          <StockFilterBar
+            value={stockFilter}
+            onChange={setStockFilter}
+            totalCount={defaultSkus.length}
+            inStockCount={inStockCount}
+            outOfStockCount={outOfStockCount}
+          />
           <AvailableSkuList
-            skus={defaultSkus}
+            skus={filteredDefaultSkus}
             loading={loadingDefaultSkus}
-            limit={10}
             selectedItems={items}
             onAdd={addItem}
-            maxHeight={240}
+            onPreviewImage={setPreviewSku}
+            maxHeight={260}
+            emptyText={emptySkuMessage}
           />
         </Card.Body>
       </Card>
 
-      {/* Thanh toán */}
-      <Card className="shadow-sm" style={{ border: '1px solid var(--wms-border, #C8B9A6)' }}>
-        <Card.Body>
-          <Card.Title as="div" className="small fw-bold text-uppercase d-flex align-items-center gap-2 mb-2" style={{ color: 'var(--wms-text-primary, #141210)' }}>
-            <Icon name="wallet2" style={{ color: 'var(--wms-accent, #8A6A46)' }} /> Thanh toán
-          </Card.Title>
-          <ButtonGroup className="w-100 mb-3">
+      {/* Thanh toán & Vận chuyển */}
+      <Card className="shadow-sm bg-white" style={{ border: '1px solid var(--wms-border, #C8B9A6)' }}>
+        <Card.Body className="p-3">
+          <div className="d-flex align-items-center justify-content-between mb-2">
+            <div className="small fw-bold text-uppercase d-flex align-items-center gap-1.5" style={{ color: 'var(--wms-text-primary, #141210)', letterSpacing: '0.03em' }}>
+              <Icon name="wallet2" style={{ color: 'var(--wms-accent, #8A6A46)' }} /> Thanh toán
+            </div>
+            {channel === 'ONLINE' && (
+              <span className="small text-muted" style={{ fontSize: '11px' }}>
+                Đơn vị: <strong style={{ color: 'var(--wms-text-primary, #1C1B1B)' }}>GHN Express</strong>
+              </span>
+            )}
+          </div>
+          <ButtonGroup className="w-100 mb-3 shadow-none">
             {PAYMENT_METHODS.map((m) => (
               <ToggleButton
                 key={m.value}
@@ -418,7 +498,7 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
                 checked={paymentMethod === m.value}
                 onChange={(e) => setPaymentMethod(e.currentTarget.value)}
               >
-                <Icon name={m.icon} className="me-1" />{m.label}
+                <Icon name={m.icon} className="me-1.5" />{m.label}
               </ToggleButton>
             ))}
           </ButtonGroup>
@@ -430,6 +510,7 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
             onDiscountChange={setDiscountAmount}
             total={total}
             totalLabel="Tổng COD"
+            itemCount={items.length}
           />
         </Card.Body>
       </Card>
@@ -441,9 +522,10 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
       {channel === 'POS' ? (
         <Button
           size="sm"
-          className="w-100 py-2 fw-semibold d-flex align-items-center justify-content-center gap-2 btn-wms-primary"
+          className="w-100 py-2.5 fw-semibold d-flex align-items-center justify-content-center gap-2 btn-wms-accent rounded shadow-sm"
+          style={{ height: '42px' }}
           disabled={loading || items.length === 0}
-          onClick={() => handleCreate(false)}
+          onClick={() => handleCreate({ autoConfirm: false, sendConfirmationReceipt: false })}
         >
           {loading ? <Spinner animation="border" size="sm" /> : <Icon name="cart-check-fill" />}
           Xuất Kho &amp; Thanh Toán Ngay
@@ -452,23 +534,37 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
         <Stack direction="horizontal" gap={2}>
           <Button
             size="sm"
-            className="w-50 py-2 fw-semibold btn-wms-default"
+            className="w-50 py-2.5 fw-semibold d-flex align-items-center justify-content-center gap-1 btn-wms-default rounded"
+            style={{ height: '42px', fontSize: '12.5px' }}
             disabled={loading || items.length === 0}
-            onClick={() => handleCreate(false)}
+            onClick={() => handleCreate({ autoConfirm: false, sendConfirmationReceipt: true })}
+            title="Tạo đơn trạng thái Chờ xác nhận và gửi phiếu vào Messenger hỏi khách"
           >
-            Lưu Đơn Nháp
+            <Icon name="send" /> Chờ khách xác nhận
           </Button>
           <Button
             size="sm"
-            className="w-50 py-2 fw-semibold d-flex align-items-center justify-content-center gap-2 btn-wms-accent"
+            className="w-50 py-2.5 fw-semibold d-flex align-items-center justify-content-center gap-1 btn-wms-accent rounded shadow-sm"
+            style={{ height: '42px', fontSize: '12.5px' }}
             disabled={loading || items.length === 0}
-            onClick={() => handleCreate(true)}
+            onClick={() => handleCreate({ autoConfirm: true, sendConfirmationReceipt: false })}
+            title="Tạo đơn và tự động chuyển trạng thái Đã xác nhận, đã giữ hàng ngay"
           >
-            {loading ? <Spinner animation="border" size="sm" /> : <Icon name="send-check" />}
-            Tạo Đơn &amp; Gửi Phiếu
+            {loading ? <Spinner animation="border" size="sm" /> : <Icon name="check2-circle" />}
+            Tạo &amp; Chốt đơn ngay
           </Button>
         </Stack>
       )}
+
+      {/* Modal phóng to ảnh sản phẩm khi bấm vào thumbnail */}
+      <ProductImagePreviewModal
+        sku={previewSku}
+        onHide={() => setPreviewSku(null)}
+        onAdd={(sku) => {
+          addItem(sku);
+          setPreviewSku(null);
+        }}
+      />
     </Stack>
   );
 };

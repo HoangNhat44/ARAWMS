@@ -2,7 +2,7 @@
  * File: orderReservation.service.js
  * Author: Duy Anh
  * Date: 2026-10-25
- * Description: Reserves finished goods by FIFO when a sales order is confirmed.
+ * Mô tả: Giữ hàng thành phẩm theo FIFO khi đơn bán được xác nhận (UC-091 - chuẩn bị danh sách soạn hàng).
  */
 import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
@@ -12,19 +12,20 @@ import FinishedGoodsBatch from '../../../models/FinishedGoodsBatch.model.js';
 import WarehouseLocation from '../../../models/WarehouseLocation.model.js';
 import InventoryTransaction from '../../../models/InventoryTransaction.model.js';
 
+// Tạo lỗi giữ hàng (409) theo mã lỗi
 const createStockReservationError = (code) => Object.assign(new Error(code), { code, status: 409 });
 
-/** Lists shelved finished-goods locations stock may be picked from (excludes the unplaced area). */
+/** Liệt kê các vị trí thành phẩm trên kệ có thể lấy hàng (không gồm khu chưa xếp kệ). */
 export const usablePickLocationFilter = {
   warehouseType: 'FINISHED_GOODS', status: { $in: ['ACTIVE', 'FULL'] },
   isFrozenForStocktake: false, isSystemUnplaced: { $ne: true }, isDeleted: { $ne: true },
 };
 
-/** Assigns FIFO batch/location picks to reserved order lines that have none.
- * Orders approved by other flows (e.g. marketplace import) reserve SKU totals only,
- * so the batch and shelf are chosen here, at packing time. SKU reservedQty is not
- * changed because that flow already reserved it. All lines are allocated or none.
- * Returns true when the order was changed.
+/** UC-091 - Gán lô/vị trí lấy hàng theo FIFO cho các dòng đã giữ hàng nhưng chưa có vị trí.
+ * Đơn được duyệt qua luồng khác (ví dụ nhập từ sàn) chỉ giữ tổng số SKU,
+ * nên lô và kệ được chọn tại đây, lúc đóng gói. reservedQty của SKU không
+ * thay đổi vì luồng kia đã giữ rồi. Phân bổ tất cả các dòng hoặc không dòng nào.
+ * Trả về true khi đơn có thay đổi.
  */
 export const allocateMissingFifoPicks = async (orderId) => {
   const session = await mongoose.startSession();
@@ -74,17 +75,17 @@ export const allocateMissingFifoPicks = async (orderId) => {
   }
 };
 
-/** Reserves stock for every order line from the oldest eligible batches first.
- * Rejects empty orders, invalid line quantities, insufficient unreserved SKU or
- * batch stock, and batches in unusable or frozen locations.
- * Updates SKU and batch reserved quantities with the order status in one transaction;
- * on-hand stock remains unchanged until packing consumes the reserved units.
+/** Giữ hàng cho mọi dòng của đơn, lấy từ các lô cũ nhất đủ điều kiện trước.
+ * Từ chối đơn rỗng, số lượng dòng sai, không đủ tồn SKU hoặc tồn lô chưa giữ,
+ * và các lô ở vị trí không dùng được hoặc đang bị khóa.
+ * Cập nhật số lượng giữ của SKU, của lô và trạng thái đơn trong một transaction;
+ * tồn thực tế không đổi cho tới khi đóng gói dùng tới các sản phẩm đã giữ.
  */
 export const reserveOrderStock = async (orderId, userId) => {
   const session = await mongoose.startSession();
   try {
     let confirmed;
-    // Reserve SKU totals, FIFO batches, and order status in one transaction.
+    // Giữ tổng SKU, các lô FIFO và trạng thái đơn trong một transaction.
     await session.withTransaction(async () => {
       const order = await SalesOrder.findOne({ _id: orderId, status: 'PENDING', isDeleted: { $ne: true } }).session(session);
       if (!order) throw createStockReservationError('ORDER_NOT_PENDING');
@@ -112,7 +113,7 @@ export const reserveOrderStock = async (orderId, userId) => {
         let remaining = quantity;
         let allocated = 0;
         const fifoPickList = [];
-        // Ignore unusable locations and claim each batch only while its available quantity is sufficient.
+        // Bỏ qua vị trí không dùng được và chỉ nhận lô khi số lượng khả dụng của lô còn đủ.
         for (const batch of batches) {
           if (!remaining) break;
           if (!usableLocations.has(String(batch.locationId))) continue;

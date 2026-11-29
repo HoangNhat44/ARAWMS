@@ -86,12 +86,16 @@ export const ORDER_STATUS = [
   'PICKING',
   'PACKED',
   'HANDED_OVER_CARRIER',
+  'CARRIER_PICKED_UP',
   'DELIVERED',
   'COMPLETED',
   'CANCELLED',
   'RETURN_REQUESTED',
   'EXCHANGE_REQUESTED',
   'RETURNED',
+  'RETURN_COMPLETED',
+  'PARTIALLY_RETURNED',
+  'RETURN_FAILED',
 ];
 
 /**
@@ -100,16 +104,20 @@ export const ORDER_STATUS = [
  */
 export const ORDER_STATUS_LABELS = {
   PENDING: 'Chờ xác nhận',
-  CONFIRMED_RESERVED: 'Chờ lấy hàng',
-  PICKING: 'Đang lấy hàng',
-  PACKED: 'Đã lấy hàng',
-  HANDED_OVER_CARRIER: 'Đang giao hàng',
+  CONFIRMED_RESERVED: 'Đã xác nhận, đã giữ hàng',
+  PICKING: 'Đang soạn hàng',
+  PACKED: 'Đã đóng hàng, chờ bàn giao',
+  HANDED_OVER_CARRIER: 'Đã bàn giao cho bên vận chuyển',
+  CARRIER_PICKED_UP: 'Đã lấy hàng',
   DELIVERED: 'Đã giao thành công',
-  COMPLETED: 'Hoàn thành',
+  COMPLETED: 'Hoàn thành (Bán tại quầy)',
   CANCELLED: 'Đã hủy',
-  RETURN_REQUESTED: 'Đang hoàn hàng',
+  RETURN_REQUESTED: 'Khách yêu cầu trả hàng',
   EXCHANGE_REQUESTED: 'Đang đổi hàng',
   RETURNED: 'Đã hoàn về kho',
+  RETURN_COMPLETED: 'Hoàn thành công',
+  PARTIALLY_RETURNED: 'Hoàn một phần',
+  RETURN_FAILED: 'Hoàn không thành công',
 };
 
 /** Lấy nhãn tiếng Việt của trạng thái đơn hàng */

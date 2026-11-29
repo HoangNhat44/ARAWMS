@@ -17,14 +17,16 @@ import {
   approveImportedOrder,
   approveImportedOrdersBulk,
   downloadExcelTemplate,
-  autoProvisionSkus,
 } from './marketplaceOrderImport.controller.js';
 import { authenticate } from '../../../common/middlewares/authenticate.js';
 import { authorizeRole } from '../../../common/middlewares/authorizeRole.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
+  limits: {
+    fileSize: 5 * 1024 * 1024, // 5MB (<= 8MB ngưỡng an toàn cho upload Excel trên memoryStorage)
+    files: 1,
+  },
 });
 
 const router = express.Router();
@@ -50,13 +52,6 @@ router.post(
   '/process-orders',
   authorizeRole('SELLER', 'OWNER'),
   processImportOrders
-);
-
-// 4b. Tự động tạo sản phẩm & SKU kho cho các sản phẩm chưa có
-router.post(
-  '/auto-provision-skus',
-  authorizeRole('SELLER', 'OWNER', 'WAREHOUSE_MANAGER', 'WAREHOUSE_STAFF'),
-  autoProvisionSkus
 );
 
 // 5. Warehouse / Quản lý / Seller duyệt 1 đơn hàng import

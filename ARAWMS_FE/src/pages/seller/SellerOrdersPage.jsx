@@ -3,7 +3,7 @@
  * @title        : Seller Orders Workspace Page (Bootstrap / React-Bootstrap)
  * @author       : Nguyễn Quang Huy
  * @createdDate  : 2026-10-27
- * @lastModified : 2026-10-28
+ * @lastModified : 2026-11-14
  * @description  : Màn hình quản lý danh sách đơn hàng bán lẻ của Seller: Tab đa kênh, dải đếm trạng thái realtime,
  *                 bảng chi tiết đầy đủ cột với React-Bootstrap Table, Form và Icons.
  *                 (Refactor 2026-10-28: giao diện chỉ dùng Bootstrap / React-Bootstrap.)
@@ -22,11 +22,17 @@ import { sellerService } from '../../services/sellerService';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../hooks/useAuth';
 import CreateRmaModal from '../../components/seller/CreateRmaModal';
+import SellerRmaRefundModal from '../../components/seller/SellerRmaRefundModal';
 import OrderDetailModal from '../../components/seller/OrderDetailModal';
 import QuickOrderModal from '../../components/seller/QuickOrderModal';
 import MarketplaceOrderImportModal from '../../components/seller/MarketplaceOrderImportModal';
 import { SkeletonOrderRow } from '../../components/common/Skeleton';
 import { Icon, Avatar, formatVnd, ORDER_STATUS_VARIANT, ORDER_STATUS_CLASS, EmptyState } from '../../components/seller/SellerUi';
+import { WmsSelect } from '../../components/ui/WmsControls';
+import { getGhnStatusLabel } from '../../utils/ghnStatusLabel';
+import './sellerOrders.css';
+
+const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
 /**
  * Nhận diện nhà mạng viễn thông tự động dựa trên đầu số điện thoại Việt Nam
@@ -50,18 +56,22 @@ const detectTelco = (phone = '') => {
  * Danh sách trạng thái Pancake và cấu hình nhãn đếm
  */
 const PANCAKE_STATUSES = [
-  { key: '',                    label: 'Tất cả',                countKey: 'ALL' },
-  { key: 'PENDING',             label: 'Mới',                   countKey: 'PENDING' },
-  { key: 'CONFIRMED_RESERVED',  label: 'Chờ lấy hàng',          countKey: 'CONFIRMED_RESERVED' },
-  { key: 'PICKING',             label: 'Đang lấy hàng',         countKey: 'PICKING' },
-  { key: 'PACKED',              label: 'Đã lấy hàng',           countKey: 'PACKED' },
-  { key: 'HANDED_OVER_CARRIER', label: 'Đang giao hàng',        countKey: 'HANDED_OVER_CARRIER' },
-  { key: 'DELIVERED',           label: 'Đã giao thành công',    countKey: 'DELIVERED' },
-  { key: 'EXCHANGE_REQUESTED',  label: 'Đang đổi hàng',         countKey: 'EXCHANGE_REQUESTED' },
-  { key: 'RETURN_REQUESTED',    label: 'Đang hoàn hàng',        countKey: 'RETURN_REQUESTED' },
-  { key: 'COMPLETED',           label: 'Hoàn thành',            countKey: 'COMPLETED' },
-  { key: 'CANCELLED',           label: 'Đã hủy',                countKey: 'CANCELLED' },
-  { key: 'RETURNED',            label: 'Đã hoàn về kho',        countKey: 'RETURNED' },
+  { key: '',                    label: 'Tất cả',                            countKey: 'ALL' },
+  { key: 'PENDING',             label: 'Chờ xác nhận',                      countKey: 'PENDING' },
+  { key: 'CONFIRMED_RESERVED',  label: 'Đã xác nhận, đã giữ hàng',          countKey: 'CONFIRMED_RESERVED' },
+  { key: 'PICKING',             label: 'Đang soạn hàng',                    countKey: 'PICKING' },
+  { key: 'PACKED',              label: 'Đã đóng hàng, chờ bàn giao',        countKey: 'PACKED' },
+  { key: 'HANDED_OVER_CARRIER', label: 'Đã bàn giao cho bên vận chuyển',    countKey: 'HANDED_OVER_CARRIER' },
+  { key: 'CARRIER_PICKED_UP',   label: 'Đã lấy hàng',                       countKey: 'CARRIER_PICKED_UP' },
+  { key: 'DELIVERED',           label: 'Đã giao thành công',                countKey: 'DELIVERED' },
+  { key: 'EXCHANGE_REQUESTED',  label: 'Đang đổi hàng',                     countKey: 'EXCHANGE_REQUESTED' },
+  { key: 'RETURN_REQUESTED',    label: 'Khách yêu cầu trả hàng',            countKey: 'RETURN_REQUESTED' },
+  { key: 'COMPLETED',           label: 'Hoàn thành (Bán tại quầy)',         countKey: 'COMPLETED' },
+  { key: 'CANCELLED',           label: 'Đã hủy',                            countKey: 'CANCELLED' },
+  { key: 'RETURNED',            label: 'Đã hoàn về kho',                    countKey: 'RETURNED' },
+  { key: 'RETURN_COMPLETED',    label: 'Hoàn thành công',                   countKey: 'RETURN_COMPLETED' },
+  { key: 'PARTIALLY_RETURNED',  label: 'Hoàn một phần',                     countKey: 'PARTIALLY_RETURNED' },
+  { key: 'RETURN_FAILED',       label: 'Hoàn không thành công',             countKey: 'RETURN_FAILED' },
 ];
 
 /**
@@ -111,6 +121,9 @@ const SellerOrdersPage = () => {
   const [channelFilter, setChannelFilter] = useState('ALL'); // 'ALL' | 'SHOPEE' | 'TIKTOK' | 'FACEBOOK' | 'POS' | 'EXCEL_IMPORT'
   const [subTab, setSubTab] = useState('ORDERS'); // 'ORDERS' | 'NEED_ACTION' | 'RETURNS'
   const [search, setSearch] = useState('');
+  const [sellerFilter, setSellerFilter] = useState('ALL'); // 'ALL' | 'ME' | <userId>
+  const [sortMode, setSortMode] = useState('createdAt:desc'); // '<sortBy>:<sortDir>'
+  const [sellers, setSellers] = useState([]);
 
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1);
@@ -131,24 +144,43 @@ const SellerOrdersPage = () => {
   const [selectedOrderForDetail, setSelectedOrderForDetail] = useState(null);
   const [rmaModalOpen, setRmaModalOpen] = useState(false);
   const [selectedOrderForRma, setSelectedOrderForRma] = useState(null);
+  const [refundRmaId, setRefundRmaId] = useState(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
 
-  // Nhận diện tab từ URL query parameter (ví dụ từ Sidebar click)
+  // Nhận diện tab và rmaId từ URL query parameter (ví dụ khi Seller bấm chuông thông báo)
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const tab = params.get('tab');
+    const rmaIdParam = params.get('rmaId');
     if (tab === 'marketplace_import') {
       setImportModalOpen(true);
     } else if (tab === 'rma_returns') {
       setSubTab('RETURNS');
-      setStatusFilter('RETURN_REQUESTED');
+      setStatusFilter(rmaIdParam ? 'ALL' : 'RETURN_REQUESTED');
+    }
+    if (rmaIdParam) {
+      setRefundRmaId(rmaIdParam);
     }
   }, [location.search]);
 
   useEffect(() => {
     setCurrentPage(1);
     fetchOrders(1);
-  }, [statusFilter, channelFilter, subTab, pageSize]);
+  }, [statusFilter, channelFilter, subTab, pageSize, sellerFilter, sortMode]);
+
+  // Tự tìm kiếm sau khi ngừng gõ 400ms
+  const isFirstSearchRun = React.useRef(true);
+  useEffect(() => {
+    if (isFirstSearchRun.current) {
+      isFirstSearchRun.current = false;
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      setCurrentPage(1);
+      fetchOrders(1);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   /**
    * Gọi API lấy danh sách đơn hàng kèm phân trang và tổng đếm từng trạng thái
@@ -156,15 +188,22 @@ const SellerOrdersPage = () => {
   const fetchOrders = async (targetPage = currentPage) => {
     try {
       setLoading(true);
+      const [sortBy, sortDir] = sortMode.split(':');
       const res = await sellerService.getOrderList({
         status: statusFilter || undefined,
         channel: channelFilter !== 'ALL' ? channelFilter : undefined,
         search: search.trim() || undefined,
+        sellerId: sellerFilter !== 'ALL' ? sellerFilter : undefined,
+        sortBy,
+        sortDir,
         page: targetPage,
         limit: pageSize,
       });
       if (res.success) {
         setOrders(res.data?.items || []);
+        if (Array.isArray(res.data?.sellers)) {
+          setSellers(res.data.sellers);
+        }
         if (res.data?.statusCounts) {
           setStatusCounts(res.data.statusCounts);
         }
@@ -331,20 +370,22 @@ const SellerOrdersPage = () => {
         const custName = customer.fullName || recipient.name || 'Khách vãng lai';
         const phone = recipient.phone || customer.phone || '';
         const telco = detectTelco(phone)?.name || '';
-        const address = [recipient.addressDetail, recipient.ward, recipient.district, recipient.province]
-          .filter(Boolean)
-          .join(', ') || '-';
+        const address = recipient.address
+          || [recipient.addressDetail, recipient.ward, recipient.district, recipient.province]
+            .filter(Boolean)
+            .join(', ')
+          || '-';
 
         const itemsStr = (ord.items || [])
           .map((item) => {
             const sku = item.skuCode || item.skuId?.skuCode || 'SKU';
-            const name = item.styleName || item.skuId?.styleName || '';
+            const name = item.productName || item.styleName || item.skuId?.styleName || '';
             const qty = item.orderedQty || 1;
             return `[${sku}] ${name} (x${qty})`;
           })
           .join('; ');
 
-        const prodAmount = ord.financialSummary?.totalProductAmount || 0;
+        const prodAmount = ord.financialSummary?.itemsSubtotal ?? ord.financialSummary?.totalProductAmount ?? 0;
         const shippingFee = ord.financialSummary?.shippingFee || 0;
         const discount = ord.financialSummary?.discountAmount || 0;
         const totalAmount = ord.financialSummary?.totalOrderAmount || 0;
@@ -405,30 +446,23 @@ const SellerOrdersPage = () => {
   };
 
   return (
-    <div className="d-flex flex-column h-100 seller-workspace" style={{ backgroundColor: 'var(--wms-bg-app, #E8DFD3)' }}>
+    <div className="seller-orders-workspace ara-seller-orders-page d-flex flex-column" style={{ minHeight: 'calc(100vh - 64px)', backgroundColor: 'var(--wms-bg-app, #E8DFD3)' }}>
       {/* ── Top Header Navigation Bar (Enterprise Solid Surface) ─── */}
-      <div className="ara-seller-header px-2 px-md-3 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2 flex-shrink-0">
+      <div className="ara-seller-header px-2 px-md-3 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2 flex-shrink-0" style={{ backgroundColor: 'var(--wms-bg-subtle, #F3EDE4)', borderColor: 'var(--wms-border, #C8B9A6)' }}>
         <Stack direction="horizontal" gap={2} className="align-items-center">
-          <Button
-            size="sm"
-            onClick={() => navigate('/seller/chat')}
-            className="btn-wms-default d-flex align-items-center gap-1"
-          >
-            <Icon name="arrow-left" /> <span className="d-none d-sm-inline">Về Chat</span>
-          </Button>
-          <div className="vr opacity-25 d-none d-sm-block" style={{ height: 22, backgroundColor: 'var(--wms-border-strong, #AE9C86)' }} />
+          <div className="vr opacity-25 d-none d-sm-block" style={{ height: 22, backgroundColor: 'var(--wms-border, #C8B9A6)' }} />
           <div className="d-flex align-items-center gap-2">
-            <span className="fw-bold fs-6 text-nowrap" style={{ color: 'var(--wms-text-primary, #141210)', letterSpacing: '0.01em' }}>
-              Quản Lý Đơn Hàng
+            <span className="fw-bold fs-6 text-nowrap" style={{ color: 'var(--wms-text-primary, #141210)' }}>
+              Quản lý đơn hàng
             </span>
           </div>
         </Stack>
 
         {/* Action Buttons Top Right */}
-        <Stack direction="horizontal" gap={1} className="order-2 order-md-3 flex-wrap ms-auto">
+        <Stack direction="horizontal" gap={1.5} className="order-2 order-md-3 flex-wrap ms-auto">
           <Button
             size="sm"
-            className="btn-wms-default d-flex align-items-center gap-1 px-2 py-1"
+            className="btn-wms-default d-flex align-items-center gap-1 px-2.5 py-1"
             onClick={() => fetchOrders(currentPage)}
             title="Đồng bộ danh sách đơn"
           >
@@ -437,17 +471,16 @@ const SellerOrdersPage = () => {
 
           <Button
             size="sm"
-            variant="warning"
-            className="d-flex align-items-center gap-1 px-2 px-sm-3 py-1 fw-bold text-dark shadow-sm"
+            className="btn-wms-default d-flex align-items-center gap-1 px-2.5 py-1"
             onClick={() => setImportModalOpen(true)}
             title="Import đơn hàng từ Shopee, TikTok Shop và File Excel"
           >
-            <Icon name="cloud-arrow-up" /> <span className="d-none d-sm-inline">Import Sàn / Excel</span><span className="d-sm-none">Import</span>
+            <Icon name="cloud-arrow-up" /> <span className="d-none d-sm-inline">Import đơn Excel</span><span className="d-sm-none">Import</span>
           </Button>
 
           <Button
             size="sm"
-            className="btn-wms-default d-flex align-items-center gap-1 px-2 py-1"
+            className="btn-wms-default d-flex align-items-center gap-1 px-2.5 py-1"
             onClick={() => { setSelectedOrderForRma(null); setRmaModalOpen(true); }}
             title="Tạo phiếu đổi trả hàng"
           >
@@ -456,7 +489,7 @@ const SellerOrdersPage = () => {
 
           <Button
             size="sm"
-            className="btn-wms-default d-flex align-items-center gap-1 px-2 py-1"
+            className="btn-wms-default d-flex align-items-center gap-1 px-2.5 py-1"
             onClick={() => handleExportOrders(filteredOrders, `don-hang-ara-${channelFilter.toLowerCase()}-${new Date().toISOString().slice(0, 10)}.csv`)}
             title="Xuất file toàn bộ danh sách đơn hàng đang hiển thị"
           >
@@ -465,7 +498,7 @@ const SellerOrdersPage = () => {
 
           <Button
             size="sm"
-            className="btn-wms-accent d-flex align-items-center gap-1 px-2 px-sm-3 py-1"
+            className="btn-wms-accent d-flex align-items-center gap-1 px-3 py-1"
             onClick={() => setCreateOrderModalOpen(true)}
             title="Tạo đơn hàng mới"
           >
@@ -478,7 +511,7 @@ const SellerOrdersPage = () => {
           <InputGroup size="sm" className="ara-search-capsule">
             <InputGroup.Text><Icon name="search" /></InputGroup.Text>
             <Form.Control
-              placeholder="Tìm theo mã đơn, SĐT, tên khách, mã sàn, SKU..."
+              placeholder="Tìm theo mã đơn, SĐT, tên khách, mã sàn, SKU, nhân viên..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => {
@@ -543,8 +576,42 @@ const SellerOrdersPage = () => {
           </button>
         </div>
 
+        {/* Lọc & sắp xếp theo nhân viên phụ trách đơn */}
+        <div className="d-flex align-items-center gap-1 flex-shrink-0 ms-auto">
+          <WmsSelect
+            size="small"
+            className="ara-wms-select-compact"
+            value={sellerFilter}
+            onChange={(e) => setSellerFilter(e.target.value)}
+            aria-label="Lọc đơn theo nhân viên"
+          >
+            <option value="ALL">Tất cả nhân viên</option>
+            <option value="ME">Đơn của tôi</option>
+            {sellers
+              .filter((s) => String(s._id) !== String(user?._id || user?.id))
+              .map((s) => (
+                <option key={s._id} value={s._id}>
+                  {s.fullName}{s.employeeCode ? ` (${s.employeeCode})` : ''}
+                </option>
+              ))}
+          </WmsSelect>
+          <Button
+            size="sm"
+            className={`btn-wms-default d-flex align-items-center gap-1 px-2 py-1 ${sortMode.startsWith('seller:') ? 'active' : ''}`}
+            onClick={() => setSortMode((prev) => (
+              prev === 'seller:asc' ? 'seller:desc' : prev === 'seller:desc' ? 'createdAt:desc' : 'seller:asc'
+            ))}
+            title="Sắp xếp theo nhân viên (A→Z, Z→A, bỏ sắp xếp)"
+          >
+            <Icon name={sortMode === 'seller:desc' ? 'sort-alpha-up' : 'sort-alpha-down'} />
+            <span className="d-none d-lg-inline">
+              {sortMode === 'seller:asc' ? 'Nhân viên A→Z' : sortMode === 'seller:desc' ? 'Nhân viên Z→A' : 'Sắp theo NV'}
+            </span>
+          </Button>
+        </div>
+
         {/* Sub-tabs: Đơn hàng / Cần xử lý / Đơn đã hoàn (Bỏ chờ kho duyệt) */}
-        <div className="ara-segmented-group text-nowrap flex-shrink-0 ms-auto">
+        <div className="ara-segmented-group text-nowrap flex-shrink-0">
           <button
             type="button"
             className={`ara-segmented-btn ${subTab === 'ORDERS' ? 'active' : ''}`}
@@ -572,7 +639,10 @@ const SellerOrdersPage = () => {
       </div>
 
       {/* ── Pancake Status Pill Counters Bar ─── */}
-      <div className="ara-status-pills-container px-3 py-2 d-flex align-items-center gap-1 overflow-x-auto flex-shrink-0">
+      <div
+        className="ara-status-pills-container px-3 py-2 d-flex align-items-center gap-1 overflow-x-auto flex-shrink-0"
+        style={{ backgroundColor: 'var(--wms-bg-subtle, #F3EDE4)', borderColor: 'var(--wms-border, #C8B9A6)' }}
+      >
         {PANCAKE_STATUSES.map((st) => {
           const count = statusCounts[st.countKey] !== undefined ? statusCounts[st.countKey] : 0;
           const isActive = statusFilter === st.key;
@@ -582,13 +652,13 @@ const SellerOrdersPage = () => {
               key={st.key}
               type="button"
               className={`ara-status-pill-btn ${isActive ? 'active' : ''}`}
-              style={isZero && !isActive ? { opacity: 0.55, backgroundColor: '#FAFAF8' } : {}}
+              style={isZero && !isActive ? { opacity: 0.55, backgroundColor: '#FFFFFF' } : {}}
               onClick={() => setStatusFilter(st.key)}
             >
               <span>{st.label}</span>
               <span
                 className="ara-status-pill-count"
-                style={count > 0 && !isActive ? { backgroundColor: '#E2D3C0', color: '#1C1A17' } : {}}
+                style={count > 0 && !isActive ? { backgroundColor: 'var(--wms-primary-subtle, #EFE6DA)', color: 'var(--wms-secondary, #574F46)' } : {}}
               >
                 {count}
               </span>
@@ -597,14 +667,27 @@ const SellerOrdersPage = () => {
         })}
       </div>
 
-      {/* ── Main Orders Data View: Desktop/Tablet Table vs Mobile Cards Stream ─── */}
-      {/* 1. Desktop & Tablet Table (>= md, >= 768px) */}
-      <div className="d-none d-md-flex flex-column flex-grow-1 overflow-hidden bg-white" style={{ minHeight: 0 }}>
-        <div className="flex-grow-1 overflow-auto ara-seller-table-scroll" style={{ minHeight: 0, height: '100%' }}>
-          <Table hover className="ara-seller-table align-middle mb-0 text-nowrap w-100">
+      {/* ── Main Orders Data View: Desktop/Tablet Table Card vs Mobile Cards Stream ─── */}
+      {/* 1. Desktop & Tablet Table Card Container (>= md, >= 768px) */}
+      <div
+        className="d-none d-md-flex flex-column flex-grow-1 mx-2 mx-md-3 my-2 bg-white border rounded shadow-sm overflow-hidden"
+        style={{ borderColor: 'var(--wms-border, #C8B9A6)', minHeight: 480 }}
+      >
+        <div className="flex-grow-1 ara-seller-table-scroll" style={{ minHeight: 380, maxHeight: 'calc(100vh - 280px)' }}>
+          <Table hover className="ara-seller-table align-middle mb-0 w-100">
+            <colgroup>
+              <col style={{ width: '3%' }} />
+              <col style={{ width: '16%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '16%' }} />
+              <col style={{ width: '21%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '12%' }} />
+              <col style={{ width: '12%' }} />
+            </colgroup>
             <thead className="sticky-top shadow-sm" style={{ zIndex: 10 }}>
               <tr>
-                <th style={{ width: 40, minWidth: 40 }} className="text-center">
+                <th className="text-center">
                   <Form.Check
                     type="checkbox"
                     checked={isAllSelected}
@@ -612,30 +695,27 @@ const SellerOrdersPage = () => {
                     aria-label="Chọn tất cả đơn"
                   />
                 </th>
-                <th style={{ minWidth: 145 }}>Mã đơn & Kênh</th>
-                <th style={{ minWidth: 95 }}>Mã vận đơn</th>
-                <th style={{ minWidth: 110 }}>Thời gian</th>
-                <th style={{ minWidth: 125 }}>Khách hàng</th>
-                <th style={{ minWidth: 105 }}>SĐT</th>
-                <th style={{ minWidth: 190 }}>Sản phẩm & Phân loại</th>
-                <th style={{ minWidth: 105 }} className="text-end">Tổng tiền</th>
-                <th style={{ minWidth: 110 }}>Ghi chú</th>
-                <th style={{ minWidth: 145 }} className="text-center">Trạng thái</th>
-                <th style={{ minWidth: 115 }} className="text-center col-sticky-end">Thao tác</th>
+                <th>Mã đơn &amp; Vận đơn</th>
+                <th>Thời gian</th>
+                <th>Khách hàng &amp; SĐT</th>
+                <th>Sản phẩm &amp; Ghi chú</th>
+                <th className="text-end">Tổng tiền</th>
+                <th className="text-center">Trạng thái</th>
+                <th className="text-center">Thao tác</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 [1, 2, 3, 4, 5, 6].map((i) => (
                   <tr key={i}>
-                    <td colSpan="11" className="py-2">
+                    <td colSpan="8" className="py-2">
                       <SkeletonOrderRow />
                     </td>
                   </tr>
                 ))
               ) : filteredOrders.length === 0 ? (
                 <tr>
-                  <td colSpan="11" className="text-center py-5">
+                  <td colSpan="8" className="text-center py-5">
                     <EmptyState icon="bag" title="Không tìm thấy đơn hàng nào phù hợp bộ lọc" />
                   </td>
                 </tr>
@@ -667,7 +747,7 @@ const SellerOrdersPage = () => {
                         />
                       </td>
 
-                      {/* ID & Kênh Nguồn */}
+                      {/* ID, Kênh Nguồn & Mã vận đơn GHN */}
                       <td>
                         <div className="d-flex flex-column gap-1">
                           <div className="ara-code-badge">
@@ -687,118 +767,112 @@ const SellerOrdersPage = () => {
                             <span className="fw-bold">{ord.orderCode || id.slice(-6)}</span>
                           </div>
                           {ord.sourceDetails?.sourceName && (
-                            <span className="badge rounded-pill bg-light text-secondary border text-start" style={{ fontSize: '0.67rem', whiteSpace: 'nowrap' }}>
+                            <span className="badge rounded-pill bg-light text-secondary border text-start" style={{ fontSize: '0.66rem', alignSelf: 'flex-start' }}>
                               {ord.sourceDetails.sourceName}
                             </span>
                           )}
                           {ord.sourceDetails?.externalOrderCode && (
-                            <span className="text-primary fw-medium text-truncate" style={{ maxWidth: 145, fontSize: '0.72rem' }} title={ord.sourceDetails.externalOrderCode}>
+                            <span className="text-primary fw-medium" style={{ fontSize: '0.7rem' }} title={ord.sourceDetails.externalOrderCode}>
                               Mã sàn: {ord.sourceDetails.externalOrderCode}
                             </span>
                           )}
-                        </div>
-                      </td>
-
-                      {/* Mã vận đơn (Tự động lấy từ GHN API) */}
-                      <td onClick={(e) => e.stopPropagation()}>
-                        {waybill ? (
-                          <div className="d-flex flex-column lh-sm">
-                            <span className="fw-semibold text-primary font-monospace" style={{ fontSize: '0.82rem' }}>
-                              {waybill}
-                            </span>
-                            <span className="text-muted" style={{ fontSize: '0.68rem' }}>
-                              GHN: {ord.warehouseFulfillment?.ghnStatus || 'ready_to_pick'}
-                            </span>
+                          <div onClick={(e) => e.stopPropagation()}>
+                            {waybill ? (
+                              <span className="fw-semibold text-primary font-monospace d-inline-block" style={{ fontSize: '0.76rem' }}>
+                                VĐ: {waybill}
+                              </span>
+                            ) : ord.orderType !== 'POS_DIRECT' && ord.channel !== 'POS' && ord.channel !== 'POS_OFFLINE' && !['CANCELLED', 'RETURNED', 'RETURN_COMPLETED'].includes(ord.status) ? (
+                              <Button
+                                size="sm"
+                                variant="outline-primary"
+                                className="py-0 px-2 mt-1"
+                                style={{ fontSize: '0.7rem' }}
+                                onClick={async () => {
+                                  try {
+                                    const res = await sellerService.syncOrderWithGhn(id);
+                                    if (res?.success) {
+                                      const wb = res.data?.warehouseFulfillment?.waybillCode || '';
+                                      const chatNotified = res.data?.chatNotified;
+                                      const msg = chatNotified
+                                        ? `Đã lấy mã vận đơn GHN: ${wb} và đã gửi tin nhắn cho khách!`
+                                        : `Đã lấy mã vận đơn GHN: ${wb}`;
+                                      showSuccess(msg, 'Đồng bộ GHN');
+                                      fetchOrders(currentPage);
+                                    }
+                                  } catch (err) {
+                                    showWarning(err.message || 'Không lấy được mã vận đơn GHN');
+                                  }
+                                }}
+                              >
+                                <Icon name="truck" className="me-1" /> Lấy mã GHN
+                              </Button>
+                            ) : null}
                           </div>
-                        ) : ord.orderType !== 'POS_DIRECT' && ord.channel !== 'POS' && ord.channel !== 'POS_OFFLINE' && !['CANCELLED', 'RETURNED'].includes(ord.status) ? (
-                          <Button
-                            size="sm"
-                            variant="outline-primary"
-                            className="py-0 px-2"
-                            style={{ fontSize: '0.72rem' }}
-                            onClick={async () => {
-                              try {
-                                const res = await sellerService.syncOrderWithGhn(id);
-                                if (res?.success) {
-                                  const waybill = res.data?.warehouseFulfillment?.waybillCode || '';
-                                  const chatNotified = res.data?.chatNotified;
-                                  const msg = chatNotified
-                                    ? `Đã lấy mã vận đơn GHN: ${waybill} và đã gửi tin nhắn cho khách!`
-                                    : `Đã lấy mã vận đơn GHN: ${waybill}`;
-                                  showSuccess(msg, 'Đồng bộ GHN');
-                                  fetchOrders(currentPage);
-                                }
-                              } catch (err) {
-                                showWarning(err.message || 'Không lấy được mã vận đơn GHN');
-                              }
-                            }}
-                          >
-                            <Icon name="truck" className="me-1" /> Lấy mã GHN
-                          </Button>
-                        ) : (
-                          <span className="text-muted opacity-50">-</span>
-                        )}
+                        </div>
                       </td>
 
                       {/* Thời gian */}
                       <td>
                         <div className="d-flex flex-column lh-sm">
-                          <span className="fw-semibold text-dark" style={{ fontSize: '0.82rem' }}>
+                          <span className="fw-semibold text-dark" style={{ fontSize: '0.78rem' }}>
                             {formatDateTime(ord.createdAt)}
                           </span>
                           {ord.updatedAt && ord.updatedAt !== ord.createdAt && (
-                            <span className="text-muted" style={{ fontSize: '0.68rem' }} title={`Cập nhật TT: ${formatDateTime(ord.updatedAt)}`}>
+                            <span className="text-muted" style={{ fontSize: '0.67rem' }} title={`Cập nhật TT: ${formatDateTime(ord.updatedAt)}`}>
                               Sửa: {formatDateTime(ord.updatedAt)}
                             </span>
                           )}
                         </div>
                       </td>
 
-                      {/* Khách hàng */}
+                      {/* Khách hàng & SĐT */}
                       <td>
-                        <div className="d-flex align-items-center gap-2">
-                          <Avatar name={customer.fullName || recipient.name} size={28} />
-                          <span className="fw-semibold text-truncate text-dark" style={{ maxWidth: 120 }} title={customer.fullName || recipient.name}>
-                            {customer.fullName || recipient.name || 'Khách vãng lai'}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* SĐT */}
-                      <td>
-                        <div className="d-flex align-items-center gap-1">
-                          <span className="fw-semibold text-body" style={{ fontSize: '0.82rem' }}>
-                            {recipient.phone || customer.phone || '-'}
-                          </span>
-                          {telco && (
-                            <span
-                              className="badge rounded-pill fw-normal"
-                              style={{ backgroundColor: 'rgba(0,0,0,0.06)', color: '#555', fontSize: '0.65rem', padding: '1px 5px' }}
-                            >
-                              {telco.name}
+                        <div className="d-flex flex-column gap-1">
+                          <div className="d-flex align-items-center gap-1">
+                            <Avatar name={customer.fullName || recipient.name} size={24} />
+                            <span className="fw-semibold text-dark" style={{ fontSize: '0.8rem' }} title={customer.fullName || recipient.name}>
+                              {customer.fullName || recipient.name || 'Khách vãng lai'}
                             </span>
-                          )}
+                          </div>
+                          <div className="d-flex align-items-center gap-1 flex-wrap">
+                            <span className="fw-medium text-secondary" style={{ fontSize: '0.76rem' }}>
+                              {recipient.phone || customer.phone || '-'}
+                            </span>
+                            {telco && (
+                              <span
+                                className="badge rounded-pill fw-normal"
+                                style={{ backgroundColor: 'rgba(0,0,0,0.06)', color: '#555', fontSize: '0.62rem', padding: '1px 5px' }}
+                              >
+                                {telco.name}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </td>
 
-                      {/* Sản phẩm & Phân loại */}
+                      {/* Sản phẩm, Phân loại & Ghi chú */}
                       <td>
                         {ord.items && ord.items.length > 0 ? (
-                          <div className="d-flex flex-column gap-1" style={{ maxWidth: 210 }}>
-                            <span className="fw-semibold text-dark text-truncate" style={{ fontSize: '0.82rem' }} title={firstItem.skuId?.styleName || firstItem.styleName || firstItem.skuCode}>
+                          <div className="d-flex flex-column gap-1">
+                            <span className="fw-semibold text-dark" style={{ fontSize: '0.8rem' }} title={firstItem.skuId?.styleName || firstItem.styleName || firstItem.skuCode}>
                               {firstItem.skuId?.styleName || firstItem.styleName || firstItem.skuCode}
                             </span>
-                            <div className="d-flex align-items-center gap-1">
-                              <span className="badge rounded-pill bg-light text-dark border fw-medium" style={{ fontSize: '0.72rem' }}>
+                            <div className="d-flex align-items-center gap-1 flex-wrap">
+                              <span className="badge rounded-pill bg-light text-dark border fw-medium" style={{ fontSize: '0.68rem' }}>
                                 {firstItem.skuCode || firstItem.skuId?.skuCode}
                               </span>
                               <span className="text-secondary small fw-semibold">x{firstItem.orderedQty}</span>
                               {ord.items.length > 1 && (
-                                <span className="badge rounded-pill" style={{ backgroundColor: '#EBE4DA', color: '#5A524A', fontSize: '0.67rem' }}>
-                                  +{ord.items.length - 1} món khác
+                                <span className="badge rounded-pill" style={{ backgroundColor: '#EBE4DA', color: '#5A524A', fontSize: '0.65rem' }}>
+                                  +{ord.items.length - 1} món
                                 </span>
                               )}
                             </div>
+                            {ord.notes && (
+                              <div className="text-secondary fst-italic" style={{ fontSize: '0.72rem' }} title={ord.notes}>
+                                GC: {ord.notes}
+                              </div>
+                            )}
                           </div>
                         ) : (
                           <span className="text-secondary">-</span>
@@ -806,15 +880,8 @@ const SellerOrdersPage = () => {
                       </td>
 
                       {/* Tổng tiền */}
-                      <td className="text-end fw-bold" style={{ color: 'var(--wms-text-primary, #141210)', fontSize: '0.88rem' }}>
+                      <td className="text-end fw-bold" style={{ color: 'var(--wms-text-primary, #141210)', fontSize: '0.84rem' }}>
                         {formatVnd(totalAmount)}
-                      </td>
-
-                      {/* Ghi chú nội bộ */}
-                      <td>
-                        <div className="text-truncate text-secondary" style={{ maxWidth: 110, fontSize: '0.8rem' }} title={ord.notes || ''}>
-                          {ord.notes || (ord.financialSummary?.discountAmount > 0 ? 'Đã giảm giá' : 'Đơn COD')}
-                        </div>
                       </td>
 
                       {/* Trạng thái */}
@@ -823,7 +890,7 @@ const SellerOrdersPage = () => {
                           {renderStatusBadge(ord.status)}
                           {ord.warehouseFulfillment?.ghnStatus && (
                             <span
-                              className="badge rounded-pill font-monospace border"
+                              className="badge rounded-pill border"
                               style={{
                                 backgroundColor: '#EEF2FF',
                                 color: '#3730A3',
@@ -831,17 +898,17 @@ const SellerOrdersPage = () => {
                                 fontSize: '0.66rem',
                                 padding: '2px 6px',
                               }}
-                              title={ord.warehouseFulfillment?.ghnStatusName || ord.warehouseFulfillment?.ghnStatus}
+                              title={getGhnStatusLabel(ord.warehouseFulfillment.ghnStatus, ord.warehouseFulfillment.ghnStatusName)}
                             >
-                              GHN: {ord.warehouseFulfillment.ghnStatus}
+                              GHN: {getGhnStatusLabel(ord.warehouseFulfillment.ghnStatus, ord.warehouseFulfillment.ghnStatusName)}
                             </span>
                           )}
                         </div>
                       </td>
 
-                      {/* Thao tác (Sticky End) */}
-                      <td className="text-center col-sticky-end" onClick={(e) => e.stopPropagation()}>
-                        <Stack direction="horizontal" gap={1} className="justify-content-center">
+                      {/* Thao tác */}
+                      <td className="text-center" onClick={(e) => e.stopPropagation()}>
+                        <Stack direction="horizontal" gap={1} className="justify-content-center flex-wrap">
                           <Button
                             size="sm"
                             variant="light"
@@ -865,6 +932,25 @@ const SellerOrdersPage = () => {
                               <Icon name="arrow-counterclockwise" className="text-warning" />
                             </Button>
                           )}
+                          {ord.linkedReturnRequestId && ord.status !== 'CANCELLED' && (
+                            <Button
+                              size="sm"
+                              variant="light"
+                              className="py-1 px-2 border d-flex align-items-center gap-1"
+                              style={{ borderColor: '#8A6A46', color: '#8A6A46', fontSize: '0.75rem' }}
+                              onClick={() =>
+                                setRefundRmaId(
+                                  typeof ord.linkedReturnRequestId === 'object'
+                                    ? ord.linkedReturnRequestId._id || ord.linkedReturnRequestId.id
+                                    : ord.linkedReturnRequestId
+                                )
+                              }
+                              title="Chọn phụ phí / Gửi Yêu cầu tạo phiếu chi / Xem chứng từ hoàn tiền"
+                            >
+                              <Icon name="cash-coin" />
+                              <span>Hoàn tiền</span>
+                            </Button>
+                          )}
                         </Stack>
                       </td>
                     </tr>
@@ -873,6 +959,68 @@ const SellerOrdersPage = () => {
               )}
             </tbody>
           </Table>
+        </div>
+
+        {/* ── Desktop Card Footer: Status summary & Pagination bar ─── */}
+        <div
+          className="border-top px-3 py-2 small d-flex flex-wrap align-items-center justify-content-between gap-2 flex-shrink-0"
+          style={{ backgroundColor: 'var(--wms-bg-subtle, #F3EDE4)', borderColor: 'var(--wms-border, #C8B9A6)', color: 'var(--wms-secondary, #574F46)' }}
+        >
+          <div className="d-flex align-items-center gap-2 flex-wrap">
+            <div>
+              Tổng số: <strong className="text-dark">{pagination.total ?? filteredOrders.length}</strong> đơn hàng · Đã chọn <strong className="text-dark">{selectedIds.length}</strong> đơn
+            </div>
+            <div className="vr opacity-25 d-none d-sm-block" style={{ height: 16 }} />
+            <div className="d-flex align-items-center gap-1">
+              <span className="text-muted d-none d-sm-inline">Hiển thị:</span>
+              <WmsSelect
+                size="small"
+                className="ara-wms-select-compact"
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setCurrentPage(1);
+                }}
+                aria-label="Số đơn hàng mỗi trang"
+              >
+                {PAGE_SIZE_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>{opt} đơn/trang</option>
+                ))}
+              </WmsSelect>
+            </div>
+          </div>
+
+          {/* Phân trang Bootstrap */}
+          {(pagination.totalPages > 1 || pagination.total > pageSize) && (
+            <div className="d-flex align-items-center gap-2 ms-auto">
+              <span className="text-muted small d-none d-md-inline">
+                Trang {currentPage} / {pagination.totalPages || 1}
+              </span>
+              <Pagination size="sm" className="mb-0 ara-pagination">
+                <Pagination.First
+                  disabled={currentPage <= 1 || loading}
+                  onClick={() => handlePageChange(1)}
+                  title="Trang đầu"
+                />
+                <Pagination.Prev
+                  disabled={currentPage <= 1 || loading}
+                  onClick={() => handlePageChange(currentPage - 1)}
+                  title="Trang trước"
+                />
+                {renderPaginationItems()}
+                <Pagination.Next
+                  disabled={currentPage >= (pagination.totalPages || 1) || loading}
+                  onClick={() => handlePageChange(currentPage + 1)}
+                  title="Trang sau"
+                />
+                <Pagination.Last
+                  disabled={currentPage >= (pagination.totalPages || 1) || loading}
+                  onClick={() => handlePageChange(pagination.totalPages || 1)}
+                  title="Trang cuối"
+                />
+              </Pagination>
+            </div>
+          )}
         </div>
       </div>
 
@@ -995,6 +1143,11 @@ const SellerOrdersPage = () => {
                       Mã vận đơn: <strong>{waybill}</strong>
                     </div>
                   )}
+                  {ord.sellerId?.fullName && (
+                    <div className="mt-1" style={{ fontSize: '11px' }}>
+                      Nhân viên: <strong className="text-dark">{ord.sellerId.fullName}</strong>
+                    </div>
+                  )}
                 </div>
 
                 {/* Total & Actions */}
@@ -1030,9 +1183,9 @@ const SellerOrdersPage = () => {
         )}
       </div>
 
-      {/* ── Footer status & Pagination bar ─── */}
+      {/* ── Mobile Footer status & Pagination bar (< md) ─── */}
       <div
-        className="border-top px-3 py-2 small d-flex flex-wrap align-items-center justify-content-between gap-2 flex-shrink-0"
+        className="d-md-none border-top px-3 py-2 small d-flex flex-wrap align-items-center justify-content-between gap-2 flex-shrink-0"
         style={{ backgroundColor: 'var(--wms-bg-subtle, #F3EDE4)', borderColor: 'var(--wms-border, #C8B9A6)', color: 'var(--wms-secondary, #574F46)' }}
       >
         <div className="d-flex align-items-center gap-2 flex-wrap">
@@ -1042,20 +1195,20 @@ const SellerOrdersPage = () => {
           <div className="vr opacity-25 d-none d-sm-block" style={{ height: 16 }} />
           <div className="d-flex align-items-center gap-1">
             <span className="text-muted d-none d-sm-inline">Hiển thị:</span>
-            <Form.Select
-              size="sm"
+            <WmsSelect
+              size="small"
+              className="ara-wms-select-compact"
               value={pageSize}
               onChange={(e) => {
                 setPageSize(Number(e.target.value));
                 setCurrentPage(1);
               }}
-              style={{ width: 'auto', padding: '2px 24px 2px 8px', fontSize: '0.8rem', backgroundColor: '#FFFFFF', borderColor: 'var(--wms-border, #C8B9A6)' }}
+              aria-label="Số đơn hàng mỗi trang"
             >
-              <option value={10}>10 đơn/trang</option>
-              <option value={20}>20 đơn/trang</option>
-              <option value={50}>50 đơn/trang</option>
-              <option value={100}>100 đơn/trang</option>
-            </Form.Select>
+              {PAGE_SIZE_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>{opt} đơn/trang</option>
+              ))}
+            </WmsSelect>
           </div>
         </div>
 
@@ -1158,12 +1311,26 @@ const SellerOrdersPage = () => {
         }}
       />
 
+      {/* ── Modal Xử lý Phụ phí, Yêu cầu tạo phiếu chi & Xem chứng từ hoàn tiền (RMA) ─── */}
+      <SellerRmaRefundModal
+        isOpen={Boolean(refundRmaId)}
+        rmaId={refundRmaId}
+        onClose={() => setRefundRmaId(null)}
+        onUpdated={() => {
+          fetchOrders();
+        }}
+      />
+
       {/* ── Modal Import Đơn Hàng Shopee, TikTok & Excel (Mentor 4.3.3) ─── */}
       <MarketplaceOrderImportModal
         isOpen={importModalOpen}
         onClose={() => setImportModalOpen(false)}
-        onImportSuccess={() => {
-          showSuccess('Đã import đơn hàng từ sàn thành công!', 'Import TMĐT');
+        onImportSuccess={(result) => {
+          // The modal closes right away, so orders skipped by the server are reported here.
+          const rejected = result?.rejectedOrders || [];
+          showSuccess(rejected.length
+            ? `Đã import ${result.totalCreated} đơn. ${rejected.length} đơn bị bỏ qua (${rejected.map((item) => item.externalOrderCode).join(', ')}) vì có sản phẩm chưa khớp SKU hoặc đã ngừng bán.`
+            : 'Đã import đơn hàng từ sàn thành công!', 'Import TMĐT');
           setImportModalOpen(false);
           fetchOrders();
         }}

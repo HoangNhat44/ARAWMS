@@ -2,23 +2,23 @@
  * File: packingVideo.service.js
  * Author: Duy Anh
  * Date: 2026-10-21
- * Description: Stores, synchronizes, and streams packing recordings.
+ * Mô tả: UC-092 - Lưu trữ, đồng bộ và phát lại video đóng gói.
  */
 import { Transform, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { v2 as cloudinary } from 'cloudinary';
 import mongoose from 'mongoose';
 import PackingSession from '../../../models/PackingSession.js';
-import PackingVideo from '../../../models/PackingVideo.js';
 import SalesOrder from '../../../models/SalesOrder.model.js';
 import { consumePackedStock } from './packingStock.service.js';
 import { ARASTORE_CLOUDINARY_FOLDERS } from '../../../config/cloudinaryFolders.js';
 import { PackingError, toPackingSessionView } from './packingVerification.service.js';
+import notificationTemplateService from '../../conversational-commerce/chat-interface/notificationTemplate.service.js';
 
 export const MAX_VIDEO_BYTES = 512 * 1024 * 1024;
 const videoTypes = new Set(['video/webm', 'video/mp4']);
 let indexesReady;
-/** Creates the recording ID index once so retried uploads cannot create duplicates. */
+/** Tạo index theo mã ghi hình một lần để tải lại không tạo bản ghi trùng. */
 const ensureVideoIndexes = () => {
   if (!indexesReady) indexesReady = PackingSession.createIndexes().catch((error) => {
     indexesReady = null;
@@ -27,7 +27,7 @@ const ensureVideoIndexes = () => {
   return indexesReady;
 };
 
-/** Configures Cloudinary from the backend environment. */
+/** Cấu hình Cloudinary từ biến môi trường của backend. */
 const configureCloudinary = () => {
   const { CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET } = process.env;
   if (!CLOUDINARY_CLOUD_NAME || !CLOUDINARY_API_KEY || !CLOUDINARY_API_SECRET) {
@@ -37,7 +37,7 @@ const configureCloudinary = () => {
     api_secret: CLOUDINARY_API_SECRET, secure: true });
 };
 
-/** Streams a recording to Cloudinary while enforcing the 512 MB limit. */
+/** Truyền video lên Cloudinary và giới hạn dung lượng 512 MB. */
 const receiveVideo = async (input, publicId) => {
   let sizeBytes = 0;
   const limit = new Transform({
@@ -76,17 +76,24 @@ const receiveVideo = async (input, publicId) => {
   return { result, sizeBytes };
 };
 
-/** Rejects malformed recording identifiers before storage access. */
+/** Từ chối mã ghi hình sai định dạng trước khi truy cập kho lưu trữ. */
 const validateRecording = (sessionId, recordingId) => {
   if (!mongoose.isValidObjectId(sessionId)) throw new PackingError('INVALID_SESSION', 400);
   if (!/^[a-zA-Z0-9_-]{8,80}$/.test(recordingId || '')) throw new PackingError('INVALID_RECORDING_ID', 400);
 };
 
-const publicIdFor = (orderCode) => `${ARASTORE_CLOUDINARY_FOLDERS.packingVideos}/${orderCode}`;
+/**
+ * UC-092 - Public ID của video đóng hàng trên Cloudinary = mã đơn + mã lần quay, ví dụ ORD-00002_5ec8886d26fb.
+ * Mỗi lần quay là một file riêng: không trùng với video cũ khi mã đơn được dùng lại (ví dụ sau khi xóa dữ liệu),
+ * nên Cloudinary không thể trả về video của đơn khác. Hai dạng tên theo mã phiên + mã lần quay bên dưới dùng để tìm video đã lưu theo cách đặt tên đó.
+ */
+const recordingTag = (recordingId) => String(recordingId).replace(/^recording_/, '').slice(0, 12);
+const publicIdFor = (orderCode, recordingId) =>
+  `${ARASTORE_CLOUDINARY_FOLDERS.packingVideos}/${orderCode}_${recordingTag(recordingId)}`;
 const previousPublicIdFor = (sessionId, recordingId) => `${ARASTORE_CLOUDINARY_FOLDERS.packingVideos}/${sessionId}/${recordingId}`;
 const legacyPublicIdFor = (sessionId, recordingId) => `packing/${sessionId}/${recordingId}`;
 
-/** Resolves the business order code used as the Cloudinary asset name. */
+/** Lấy mã đơn nghiệp vụ dùng làm tên file trên Cloudinary. */
 const orderCodeFor = async (packing) => {
   const orderCode = (await SalesOrder.findById(packing.orderId).select('orderCode').lean())?.orderCode;
   if (!orderCode || !/^[\p{L}\p{N}_.-]{2,100}$/u.test(orderCode)) {
@@ -95,13 +102,13 @@ const orderCodeFor = async (packing) => {
   return orderCode;
 };
 
-/** Stages uploaded video metadata for recovery after a database failure. */
+/** Lưu tạm thông tin video đã tải lên để khôi phục khi ghi DB thất bại. */
 const stageVideo = async (packing, recordingId, resource, durationMs, orderCode) => {
   await ensureVideoIndexes();
   const previous = await PackingSession.findOne({ recordingId }).select('_id').lean();
   if (previous && String(previous._id) !== String(packing._id)) throw new PackingError('RECORDING_ID_CONFLICT');
   const publicId = resource.public_id;
-  if (![publicIdFor(orderCode), previousPublicIdFor(packing._id, recordingId), legacyPublicIdFor(packing._id, recordingId)].includes(publicId) ||
+  if (![publicIdFor(orderCode, recordingId), previousPublicIdFor(packing._id, recordingId), legacyPublicIdFor(packing._id, recordingId)].includes(publicId) ||
       !resource.asset_id || !resource.secure_url) {
     throw new PackingError('VIDEO_RESOURCE_MISMATCH', 502);
   }
@@ -120,7 +127,7 @@ const stageVideo = async (packing, recordingId, resource, durationMs, orderCode)
   return staged.pendingVideo;
 };
 
-/** Links a saved video to its order when packing completes. */
+/** Gắn video đã lưu với đơn hàng khi đóng gói hoàn tất. */
 const linkExistingOrderVideo = async (packing, video, dbSession) => {
   const linked = await SalesOrder.updateOne(
     { _id: packing.orderId, $or: [
@@ -140,7 +147,7 @@ const linkExistingOrderVideo = async (packing, video, dbSession) => {
   );
 };
 
-/** Saves session video metadata and marks the order PACKED atomically. */
+/** Lưu thông tin video của phiên và đánh dấu đơn PACKED trong một lần (nguyên tử). */
 const completeVideo = async (packing, video) => {
   if (packing.video?.publicId) {
     if (packing.video.recordingId !== video.recordingId) throw new PackingError('VIDEO_ALREADY_SAVED');
@@ -152,6 +159,7 @@ const completeVideo = async (packing, video) => {
   const dbSession = await mongoose.startSession();
   try {
     let saved;
+    let packedOrderForNotify = null;
     await dbSession.withTransaction(async () => {
       const current = await PackingSession.findById(packing._id).session(dbSession);
       if (!current) throw new PackingError('SESSION_NOT_FOUND', 404);
@@ -188,19 +196,35 @@ const completeVideo = async (packing, video) => {
         updated.orderVersion = order.updatedAt;
         await updated.save({ session: dbSession });
         current.video = updated.video;
+        packedOrderForNotify = order.toObject ? order.toObject() : order;
       }
       await PackingSession.updateOne({ _id: packing._id },
         { $set: { recordingId: video.recordingId, 'video.status': 'COMPLETED' },
           $unset: { pendingVideo: '' } }, { session: dbSession });
       saved = toPackingSessionView(current);
     });
+    if (packedOrderForNotify) {
+      try {
+        await notificationTemplateService.sendOrderNotificationToChat({
+          order: packedOrderForNotify,
+          messageText: notificationTemplateService.buildPackingCompletedText(
+            packedOrderForNotify,
+            packedOrderForNotify.warehouseFulfillment?.waybillCode
+          ),
+          notificationType: 'PACKED_WAYBILL',
+          senderSellerId: packedOrderForNotify.sellerId,
+        });
+      } catch (notifyErr) {
+        console.warn('⚠️ Lỗi gửi thông báo đóng gói hoàn tất vào chat:', notifyErr.message);
+      }
+    }
     return { status: 'COMPLETED', session: saved };
   } finally {
     await dbSession.endSession();
   }
 };
 
-/** Finds an existing Cloudinary asset so an interrupted upload can be recovered. */
+/** Tìm file Cloudinary đã có để khôi phục lần tải bị gián đoạn. */
 const cloudinaryResource = async (publicId) => {
   try {
     return await cloudinary.api.resource(publicId, { resource_type: 'video', type: 'authenticated' });
@@ -210,9 +234,9 @@ const cloudinaryResource = async (publicId) => {
   }
 };
 
-/** Reconciles an uploaded Cloudinary recording with its packing session and order.
- * Looks up the code-named asset and older public IDs so interrupted uploads can
- * complete without sending the video again; reports pending database work on retryable failures.
+/** Đối chiếu video đã tải lên Cloudinary với phiên đóng gói và đơn hàng.
+ * Tìm file theo tên mã đơn và các public ID cũ để lần tải bị gián đoạn có thể
+ * hoàn tất mà không phải gửi lại video; báo phần việc DB còn chờ khi lỗi có thể thử lại.
  */
 export const syncPackingVideo = async ({ sessionId, recordingId, durationMs = 1 }) => {
   validateRecording(sessionId, recordingId);
@@ -226,11 +250,10 @@ export const syncPackingVideo = async ({ sessionId, recordingId, durationMs = 1 
     cloudinaryUrl: packing.video.url, mimeType: packing.video.mimeType,
     fileSize: packing.video.sizeBytes, durationMs: packing.video.durationMs,
     uploadedAt: packing.video.uploadedAt,
-  } : packing.pendingVideo?.recordingId === recordingId ? packing.pendingVideo :
-    await PackingVideo.findOne({ recordingId });
+  } : packing.pendingVideo?.recordingId === recordingId ? packing.pendingVideo : null;
   if (video?.sessionId && String(video.sessionId) !== sessionId) throw new PackingError('RECORDING_ID_CONFLICT');
   if (!video) {
-    const resource = await cloudinaryResource(publicIdFor(orderCode)) ||
+    const resource = await cloudinaryResource(publicIdFor(orderCode, recordingId)) ||
       await cloudinaryResource(previousPublicIdFor(sessionId, recordingId)) ||
       await cloudinaryResource(legacyPublicIdFor(sessionId, recordingId));
     if (!resource) throw new PackingError('VIDEO_NOT_UPLOADED', 404);
@@ -244,9 +267,9 @@ export const syncPackingVideo = async ({ sessionId, recordingId, durationMs = 1 
   }
 };
 
-/** Uploads a station recording to the order-code asset in Cloudinary.
- * Enforces video type and duration, detects existing uploads for idempotent retries,
- * and syncs asset metadata plus stock deduction to the real order.
+/** UC-092 - Tải video của trạm đóng gói lên Cloudinary với tên theo mã đơn + mã lần quay.
+ * Kiểm tra định dạng và thời lượng video, nhận biết video đã tải để thử lại không trùng,
+ * rồi đồng bộ thông tin video và trừ tồn kho cho đơn hàng thật.
  */
 export const uploadPackingVideo = async ({ sessionId, recordingId, mimeType, durationMs, input }) => {
   validateRecording(sessionId, recordingId);
@@ -264,24 +287,27 @@ export const uploadPackingVideo = async ({ sessionId, recordingId, mimeType, dur
     return syncPackingVideo({ sessionId, recordingId, durationMs });
   }
   if (!['SCANNING', 'READY_TO_RECORD'].includes(existing.state)) throw new PackingError('SESSION_NOT_PACKABLE');
-  const known = existing.pendingVideo?.recordingId === recordingId || await PackingVideo.findOne({ recordingId });
-  if (known || await cloudinaryResource(publicIdFor(orderCode)) ||
+  const known = existing.pendingVideo?.recordingId === recordingId;
+  if (known || await cloudinaryResource(publicIdFor(orderCode, recordingId)) ||
       await cloudinaryResource(previousPublicIdFor(sessionId, recordingId)) ||
       await cloudinaryResource(legacyPublicIdFor(sessionId, recordingId))) {
     input.resume();
     return syncPackingVideo({ sessionId, recordingId, durationMs });
   }
-  const { result } = await receiveVideo(input, publicIdFor(orderCode));
+  const { result, sizeBytes } = await receiveVideo(input, publicIdFor(orderCode, recordingId));
+  // UC-092 - Cloudinary báo file đã tồn tại nhưng khác dung lượng file vừa gửi: không phải video của lần quay này,
+  // báo lỗi để thiết bị giữ lại bản quay trên máy (không đánh dấu hoàn tất, không xóa file tạm).
+  if (result.existing && Number(result.bytes) !== sizeBytes) throw new PackingError('VIDEO_RESOURCE_MISMATCH', 502);
   try {
     await stageVideo(existing, recordingId, result, durationMs, orderCode);
     return syncPackingVideo({ sessionId, recordingId, durationMs });
   } catch (error) {
-    // The deterministic public ID lets a later sync recover this asset if MongoDB failed.
+    // Public ID cố định theo lần quay giúp lần đồng bộ sau khôi phục được file này nếu MongoDB bị lỗi.
     return { status: 'SYNC_PENDING', publicId: result.public_id, reason: error.code || 'DATABASE_SYNC_FAILED' };
   }
 };
 
-/** Proxies an authorized recording with Range support for browser seeking. */
+/** Phát lại video cho người có quyền, hỗ trợ Range để trình duyệt tua được. */
 export const streamPackingVideo = async (packing, range, res) => {
   if (!packing.video?.publicId) throw new PackingError('VIDEO_NOT_FOUND', 404);
   configureCloudinary();

@@ -2,7 +2,7 @@
  * File: fabricRollExcelImport.js
  * Author: Duy Anh
  * Date: 2026-10-26
- * Description: Creates and previews the fabric-roll receipt workbook. Validates each row against active warehouse locations before the user adds rolls to a draft.
+ * Mô tả: UC-035 - Tạo file mẫu và xem trước file Excel danh sách cuộn vải của phiếu nhập. Kiểm tra từng dòng với các vị trí kho đang hoạt động trước khi người dùng thêm cuộn vào phiếu nháp.
  */
 import { randomUUID } from 'node:crypto';
 import ExcelJS from 'exceljs';
@@ -10,7 +10,7 @@ import { getReceiptOptions, ReceiptError } from './inboundExecution.service.js';
 
 const headings = ['Mã cây NCC', 'Mã lô', 'Khổ (cm)', 'Chiều dài (m)', 'Cân nặng (kg)', 'Kết quả', 'Lý do không đạt', 'Mã vị trí'];
 
-/** Produces a blank, documented template without inserting demo receipt records. */
+/** UC-035 - Tạo file mẫu trống có hướng dẫn, không chèn dữ liệu phiếu nhập mẫu. */
 export async function createFabricRollTemplate() {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet('Cây vải');
@@ -20,7 +20,7 @@ export async function createFabricRollTemplate() {
   return workbook.xlsx.writeBuffer();
 }
 
-/** Reads supplier roll rows as a preview; no stock or ticket data is written. */
+/** UC-035 - Đọc các dòng cuộn vải của nhà cung cấp để xem trước; không ghi tồn kho hay phiếu nào. */
 export async function previewFabricRollImport(buffer, user) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 4 || buffer.subarray(0, 2).toString() !== 'PK') {
     throw new ReceiptError('Cần file .xlsx hợp lệ', 'INVALID_EXCEL_FILE');
@@ -40,12 +40,14 @@ export async function previewFabricRollImport(buffer, user) {
   for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
     const row = sheet.getRow(rowNumber);
     if (row.values.slice(1).every((value) => value == null || String(value).trim() === '')) continue;
+    // Đọc text của một cột trong dòng hiện tại
     const text = (column) => String(row.getCell(column).text || '').trim();
     const quality = text(6).toUpperCase();
     const location = byCode.get(text(8).toUpperCase());
     const widthCm = Number(row.getCell(3).value);
     const lengthMeters = Number(row.getCell(4).value);
     const weightKg = text(5) ? Number(row.getCell(5).value) : 0;
+    // Kiểm tra giá trị số hợp lệ (bắt buộc thì phải > 0, không bắt buộc thì >= 0)
     const validNumber = (value, required) => Number.isFinite(value) && (required ? value > 0 : value >= 0) &&
       Math.abs(value * 1000 - Math.round(value * 1000)) < 0.000001;
     if (!validNumber(widthCm, true) || !validNumber(lengthMeters, true) || !validNumber(weightKg, false) ||

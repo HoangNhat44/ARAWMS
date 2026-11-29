@@ -21,13 +21,13 @@ import MaterialStockLot from '../../../models/MaterialStockLot.model.js';
 import FabricRoll from '../../../models/FabricRoll.model.js';
 import MaterialTicket from '../../../models/MaterialTicket.model.js';
 import MaterialInboundPlan from '../../../models/MaterialInboundPlan.model.js';
-import MaterialOutbound from '../../../models/MaterialOutbound.model.js';
 import CounterSequence from '../../../models/CounterSequence.model.js';
 import {
   MATERIAL_UNIT_OPTIONS,
   normalizeMaterialUnit,
   isValidMaterialUnitForType,
 } from '../../../common/constants/materialUnits.js';
+import { getMaterialCostBreakdowns } from '../../../common/services/materialCostBreakdown.service.js';
 
 /**
  * Danh sách danh mục mặc định chuẩn hóa theo ngành may mặc
@@ -94,6 +94,25 @@ export const listCategories = async () => {
  * @param {Object} data - Thông tin danh mục
  * @returns {Promise<Object>} Danh mục vừa tạo
  */
+/**
+ * Chặn trùng tên danh mục (không phân biệt hoa thường, bỏ khoảng trắng đầu/cuối).
+ * @param {string} name - Tên danh mục đã trim
+ * @param {string} [excludeId] - Bỏ qua chính danh mục đang sửa
+ */
+const assertCategoryNameAvailable = async (name, excludeId = null) => {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const duplicate = await MaterialCategory.exists({
+    categoryName: { $regex: `^\\s*${escaped}\\s*$`, $options: 'i' },
+    isDeleted: { $ne: true },
+    ...(excludeId ? { _id: { $ne: excludeId } } : {}),
+  });
+  if (duplicate) {
+    const error = new Error('Tên danh mục đã tồn tại trong hệ thống');
+    error.status = 409;
+    throw error;
+  }
+};
+
 export const createCategory = async (data = {}) => {
   if (!data.categoryName || !data.categoryName.trim()) {
     const error = new Error('Vui lòng nhập tên danh mục');
@@ -121,6 +140,9 @@ export const createCategory = async (data = {}) => {
     error.status = 409;
     throw error;
   }
+
+  // Kiểm tra trùng tên danh mục
+  await assertCategoryNameAvailable(data.categoryName.trim());
 
   const newCat = new MaterialCategory({
     categoryCode: code,
@@ -160,6 +182,7 @@ export const updateCategory = async (id, data = {}) => {
   }
 
   if (data.categoryName && data.categoryName.trim()) {
+    await assertCategoryNameAvailable(data.categoryName.trim(), category._id);
     category.categoryName = data.categoryName.trim();
   }
 
@@ -299,13 +322,23 @@ export const listRawMaterials = async (query = {}) => {
     RawMaterial.countDocuments(filter),
   ]);
 
-  const formattedItems = items.map((item) => ({
-    ...item,
-    availableQty: Math.max(0, (item.onHandQty || 0) - (item.reservedQty || 0) - (item.pendingPutawayQty || 0)),
-    isLowStock:
-      Math.max(0, (item.onHandQty || 0) - (item.reservedQty || 0) - (item.pendingPutawayQty || 0)) <=
-      (item.safetyStockThreshold || 0),
-  }));
+  const breakdownMap = await getMaterialCostBreakdowns(items.map((item) => item._id));
+
+  const formattedItems = items.map((item) => {
+    const bd = breakdownMap.get(String(item._id));
+    const availableQty = Math.max(0, (item.onHandQty || 0) - (item.reservedQty || 0) - (item.pendingPutawayQty || 0));
+    return {
+      ...item,
+      availableQty,
+      isLowStock: availableQty <= (item.safetyStockThreshold || 0),
+      costBreakdown: bd?.costBreakdown || [],
+      activeSuppliers: bd?.activeSuppliers || [],
+      minUnitCost: bd?.minUnitCost ?? item.unitCost ?? 0,
+      maxUnitCost: bd?.maxUnitCost ?? item.unitCost ?? 0,
+      weightedAvgUnitCost: bd?.weightedAvgUnitCost ?? item.unitCost ?? 0,
+      totalTrackedValue: bd?.totalTrackedValue ?? 0,
+    };
+  });
 
   const [totalCount, fabricCount, auxiliaryCount, activeCount, lowStockCount] = await Promise.all([
     RawMaterial.countDocuments({}),
@@ -363,13 +396,21 @@ export const getRawMaterialById = async (id) => {
     throw error;
   }
 
-  const [lotCount, rollCount] = await Promise.all([
+  const [lotCount, rollCount, breakdownMap] = await Promise.all([
     MaterialStockLot.countDocuments({ rawMaterialId: id }),
     FabricRoll.countDocuments({ rawMaterialId: id }),
+    getMaterialCostBreakdowns([id]),
   ]);
+  const bd = breakdownMap.get(String(id));
 
   return {
     ...material,
+    costBreakdown: bd?.costBreakdown || [],
+    activeSuppliers: bd?.activeSuppliers || [],
+    minUnitCost: bd?.minUnitCost ?? material.unitCost ?? 0,
+    maxUnitCost: bd?.maxUnitCost ?? material.unitCost ?? 0,
+    weightedAvgUnitCost: bd?.weightedAvgUnitCost ?? material.unitCost ?? 0,
+    totalTrackedValue: bd?.totalTrackedValue ?? 0,
     availableQty: Math.max(0, (material.onHandQty || 0) - (material.reservedQty || 0) - (material.pendingPutawayQty || 0)),
     isLowStock:
       Math.max(0, (material.onHandQty || 0) - (material.reservedQty || 0) - (material.pendingPutawayQty || 0)) <=
@@ -599,7 +640,6 @@ export const updateRawMaterial = async (id, data = {}, user) => {
  * - Xóa hoàn toàn Document khỏi collection raw_materials (mất hẳn ở kho NPL).
  * - Xóa toàn bộ các lô tồn kho (MaterialStockLot) liên kết với NPL này.
  * - Xóa toàn bộ các cuộn vải (FabricRoll) liên kết với NPL này.
- * - Tự động rút sạch NPL này khỏi các dòng lệnh xuất (MaterialOutbound) trạng thái DRAFT.
  * - Tự động rút sạch NPL này khỏi các phiếu kho (MaterialTicket) trạng thái DRAFT.
  *
  * @param {string} id - ID nguyên phụ liệu
@@ -629,13 +669,7 @@ export const deleteRawMaterial = async (id, user) => {
   // 2. Cascade xóa toàn bộ cuộn vải của NPL này (giải phóng vị trí kho / ô kệ)
   const rollResult = await FabricRoll.deleteMany({ rawMaterialId: id });
 
-  // 3. Cascade loại bỏ dòng vật tư này khỏi các lệnh xuất NPL (MaterialOutbound) đang DRAFT
-  await MaterialOutbound.updateMany(
-    { status: 'DRAFT', 'lines.rawMaterialId': id },
-    { $pull: { lines: { rawMaterialId: id } } }
-  );
-
-  // 4. Cascade loại bỏ dòng vật tư này khỏi các phiếu nhập kho (MaterialTicket) đang DRAFT
+  // 3. Cascade loại bỏ dòng vật tư này khỏi các phiếu nhập kho (MaterialTicket) đang DRAFT
   await MaterialTicket.updateMany(
     { status: 'DRAFT', 'receiptLines.rawMaterialId': id },
     { $pull: { receiptLines: { rawMaterialId: id } } }

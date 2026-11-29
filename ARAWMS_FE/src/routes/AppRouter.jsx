@@ -13,7 +13,6 @@ import React, { lazy, Suspense } from 'react';
 import { Routes, Route, Link, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { Result } from 'antd';
 import { WmsButton } from '../components/ui/WmsControls';
-import HomePage from '../pages/HomePage';
 import LoginPage from '../pages/LoginPage';
 import AccountPage from '../pages/AccountPage';
 import ForgotPasswordPage from '../pages/ForgotPasswordPage';
@@ -22,19 +21,7 @@ import RegisterPage from '../pages/RegisterPage';
 import NotFoundPage from '../pages/NotFoundPage';
 import SellerChatPage from '../pages/seller/SellerChatPage';
 import SellerOrdersPage from '../pages/seller/SellerOrdersPage';
-import OrderQrPage from '../pages/OrderQrPage';
-import WarehousePackingPage from '../pages/WarehousePackingPage';
-import ProductConfigurationPage from '../pages/ProductConfigurationPage';
-import FinishedGoodsPage from '../pages/FinishedGoodsPage';
-import TechnicalInboundPage from '../pages/TechnicalInboundPage';
-import TechnicalOutboundPage from '../pages/TechnicalOutboundPage';
-import InboundProgressPage from '../pages/InboundProgressPage';
-import SupplierInboundPage from '../pages/SupplierInboundPage';
-import MaterialOutboundPage from '../pages/MaterialOutboundPage';
-import WarehouseLayoutPage from '../pages/WarehouseLayoutPage';
-import WarehousePutawayPage from '../pages/WarehousePutawayPage';
-import StocktakePage from '../pages/StocktakePage';
-import ShippingPage from '../pages/ShippingPage';
+import SellerCustomersPage from '../pages/seller/SellerCustomersPage';
 import MaterialInboundVerificationPage from '../pages/garment/MaterialInboundVerificationPage';
 import GarmentRawMaterialsPage from '../pages/garment/GarmentRawMaterialsPage';
 import GarmentReturnInspectionPage from '../pages/garment/GarmentReturnInspectionPage';
@@ -42,11 +29,12 @@ import FinishedGoodsInspectionPage from '../pages/garment/FinishedGoodsInspectio
 import GarmentStocktakeExecutionPage from '../pages/garment/GarmentStocktakeExecutionPage';
 import GarmentMaterialOutboundPage from '../pages/garment/GarmentMaterialOutboundPage';
 import GarmentCuttingAndRemnantPage from '../pages/garment/GarmentCuttingAndRemnantPage';
+import GarmentLotManagementPage from '../pages/garment/GarmentLotManagementPage';
+import GarmentDashboardPage from '../pages/garment/GarmentDashboardPage';
 import GarmentLayout from '../components/garment/GarmentLayout';
-import WarehouseManagerLayout from '../components/warehouse/WarehouseManagerLayout';
-import WarehouseStaffLayout from '../components/warehouse/WarehouseStaffLayout';
 import SellerLayout from '../components/seller/SellerLayout';
 import AccountantRoutes from './AccountantRoutes';
+import { warehouseManagerRoutes, warehouseStaffRoutes } from './WarehouseRoutes';
 import { useAuth } from '../hooks/useAuth';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import { getRoleHome } from './roleHome';
@@ -69,6 +57,7 @@ const OwnerRecordDetailPage = lazy(() => import('../pages/Owner/OwnerRecordDetai
 const StockAdjustmentDetailPage = lazy(() => import('../pages/Owner/StockAdjustmentDetailPage'));
 const OwnerDeviationDetailPage = lazy(() => import('../pages/Owner/OwnerDeviationDetailPage'));
 const OwnerPlanDeviationsPage = lazy(() => import('../pages/Owner/OwnerPlanDeviationsPage'));
+const OwnerCashFlowReportPage = lazy(() => import('../pages/Owner/OwnerCashFlowReportPage'));
 
 const SessionError = ({ message, retry }) => (
   <div className="ara-account-page" style={{ padding: '2rem', textAlign: 'center' }}>
@@ -105,11 +94,12 @@ export const PublicRoute = ({ children }) => {
   return children;
 };
 
+/** UC-001, UC-009 - Trang gốc "/": chưa đăng nhập thì chuyển sang trang đăng nhập, đã đăng nhập thì vào trang chính theo vai trò. */
 function HomeEntry() {
   const { user, loading, authError, refreshSession } = useAuth();
   if (loading) return <LoadingSpinner message="Đang xác thực thông tin đăng nhập..." />;
   if (authError) return <SessionError message={authError} retry={refreshSession} />;
-  return user ? <Navigate to={getRoleHome(user.roleCode)} replace /> : <HomePage />;
+  return <Navigate to={user ? getRoleHome(user.roleCode) : '/login'} replace />;
 }
 
 // Điều hướng trang tài khoản: Owner dùng layout riêng, các vai trò khác dùng trang hồ sơ chuẩn
@@ -133,44 +123,25 @@ export default function AppRouter() {
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/account" element={<ProtectedRoute><AccountEntry /></ProtectedRoute>} />
 
-        {/* Phân hệ Seller Workspace (Bán hàng & CSKH đa kênh, Quản lý đơn hàng, TMĐT, RMA) */}
+        {/* Phân hệ Seller Workspace (Bán hàng & CSKH đa kênh, Quản lý đơn hàng, Khách hàng CRM, TMĐT, RMA) */}
         <Route element={<ProtectedRoute role="SELLER"><SellerLayout /></ProtectedRoute>}>
           <Route path="/seller/chat" element={<SellerChatPage />} />
           <Route path="/seller/orders" element={<SellerOrdersPage />} />
+          <Route path="/seller/customers" element={<SellerCustomersPage />} />
         </Route>
 
         {/* Phân hệ Kế toán (Accountant) */}
         <Route path="/accountant/*" element={<ProtectedRoute role="ACCOUNTANT"><AccountantRoutes /></ProtectedRoute>} />
 
-        {/* Phân hệ Quản lý kho */}
-        <Route element={<ProtectedRoute role="WAREHOUSE_MANAGER"><WarehouseManagerLayout><Outlet /></WarehouseManagerLayout></ProtectedRoute>}>
-          <Route path="/warehouse/raw-materials/inbound" element={<SupplierInboundPage />} />
-          <Route path="/warehouse/raw-materials/outbound" element={<MaterialOutboundPage />} />
-          <Route path="/warehouse/finished-goods" element={<FinishedGoodsPage />} />
-          <Route path="/warehouse/technical-inbound" element={<TechnicalInboundPage />} />
-          <Route path="/warehouse/technical-outbound" element={<TechnicalOutboundPage />} />
-          <Route path="/warehouse/inbound-progress" element={<InboundProgressPage />} />
-          <Route path="/warehouse/products/new" element={<ProductConfigurationPage />} />
-          <Route path="/warehouse/products/:id/edit" element={<ProductConfigurationPage />} />
-          <Route path="/warehouse/layout" element={<WarehouseLayoutPage />} />
-          <Route path="/warehouse/stocktake" element={<StocktakePage />} />
-        </Route>
-
-        {/* Phân hệ Nhân viên kho */}
-        <Route element={<ProtectedRoute role="WAREHOUSE_STAFF"><WarehouseStaffLayout><Outlet /></WarehouseStaffLayout></ProtectedRoute>}>
-          <Route path="/warehouse/putaway" element={<WarehousePutawayPage />} />
-          <Route path="/warehouse/staff/outbound" element={<MaterialOutboundPage isStaffMode />} />
-          <Route path="/warehouse/staff/finished-goods" element={<FinishedGoodsPage isStaffMode />} />
-          {/* Trang tiến độ nhập kho đã bỏ khỏi nhân viên kho; link cũ chuyển về trang xếp hàng. */}
-          <Route path="/warehouse/staff/inbound-progress" element={<Navigate to="/warehouse/putaway" replace />} />
-          <Route path="/packing/qr" element={<WarehousePackingPage />} />
-          <Route path="/orders/qr" element={<OrderQrPage />} />
-          <Route path="/warehouse/shipping" element={<ShippingPage />} />
-        </Route>
+        {/* Phân hệ Quản lý kho và Nhân viên kho (routes/WarehouseRoutes.jsx) */}
+        {warehouseManagerRoutes(ProtectedRoute)}
+        {warehouseStaffRoutes(ProtectedRoute)}
 
         {/* Phân hệ Kỹ thuật may */}
         <Route element={<ProtectedRoute role="GARMENT_TECHNICIAN"><GarmentLayout><Outlet /></GarmentLayout></ProtectedRoute>}>
+          <Route path="/garment/dashboard" element={<GarmentDashboardPage />} />
           <Route path="/garment/raw-materials" element={<GarmentRawMaterialsPage />} />
+          <Route path="/garment/lots" element={<GarmentLotManagementPage />} />
           <Route path="/garment/material-inbound-verification" element={<MaterialInboundVerificationPage />} />
           <Route path="/garment/finished-goods-inspection" element={<FinishedGoodsInspectionPage />} />
           <Route path="/garment/return-inspection" element={<GarmentReturnInspectionPage />} />
@@ -201,7 +172,8 @@ export default function AppRouter() {
           <Route path="payables" element={<OperationsPage key="payables" mode="payables" />} />
           <Route path="material-stocktakes" element={<Navigate to="/owner/stock-adjustments?warehouseType=RAW_MATERIAL" replace />} />
           <Route path="finished-stocktakes" element={<Navigate to="/owner/stock-adjustments?warehouseType=FINISHED_GOODS" replace />} />
-          <Route path="cash-flow" element={<Navigate to="/owner/dashboard" replace />} />
+          <Route path="cash-flow" element={<Navigate to="/owner/cash-flow-report" replace />} />
+          <Route path="cash-flow-report" element={<OwnerCashFlowReportPage />} />
           <Route path="employees" element={<EmployeesPage />} />
           <Route path="employees/new" element={<EmployeeCreatePage />} />
           <Route path="employees/:employeeId/permissions" element={<Navigate to="/owner/employees" replace />} />

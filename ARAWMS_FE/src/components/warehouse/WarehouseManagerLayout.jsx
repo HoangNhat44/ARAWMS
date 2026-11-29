@@ -1,8 +1,8 @@
 /*
  * File: WarehouseManagerLayout.jsx
  * Role: WAREHOUSE_MANAGER (Quản lý kho)
- * Description: Unified Enterprise layout for Warehouse Manager module, providing standardized 64px header,
- *              responsive collapsible sidebar, and Warm Stone surface.
+ * Mô tả: Bố cục chung của khu vực Quản lý kho: thanh tiêu đề cao 64px, thanh điều hướng bên trái
+ * thu gọn được và tương thích màn hình nhỏ, nền màu Warm Stone.
  */
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -16,13 +16,23 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   TrendingUp,
+  ScanBarcode,
+  PackageX,
+  FileBarChart,
   PanelLeftClose,
   PanelLeftOpen,
-  X,
+  LayoutDashboard,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import WmsHeader from '../common/WmsHeader';
 
+/**
+ * Khung giao diện Quản lý kho: sidebar chứa menu các chức năng (UC) của quản lý kho và vùng nội dung chính.
+ * Menu: Tổng quan (dashboard), Nhập NPL (UC-061, UC-062), Xuất NPL (UC-058, UC-059), Kho thành phẩm (UC-030, UC-033, UC-034),
+ * Kho hàng lỗi (UC-066), Tra cứu barcode (UC-067), Lệnh nhập thành phẩm (UC-055), Lệnh xuất thành phẩm (UC-065),
+ * Tiến độ nhập kho (UC-063), Cấu hình sản phẩm (UC-029, UC-031, UC-032, UC-035), Cấu hình vị trí kho
+ * (UC-022, UC-023, UC-024), Kiểm kê (UC-068, UC-069, UC-070, UC-073, UC-074), Báo cáo (UC-105, UC-106, UC-107).
+ */
 export default function WarehouseManagerLayout({ children }) {
   const { user } = useAuth();
   const location = useLocation();
@@ -35,6 +45,14 @@ export default function WarehouseManagerLayout({ children }) {
   }, [location.pathname]);
 
   const menuItems = [
+    // UC-009 - Mục 1: Tổng quan (dashboard) - việc chờ duyệt, luồng hàng, tồn kho, sức chứa và đội ngũ
+    {
+      to: '/warehouse/dashboard',
+      label: 'Tổng quan',
+      subLabel: 'Việc chờ duyệt & tình hình kho',
+      icon: LayoutDashboard,
+      match: (path) => path.startsWith('/warehouse/dashboard'),
+    },
     {
       to: '/warehouse/raw-materials/inbound',
       label: 'Nhập nguyên phụ liệu',
@@ -54,7 +72,21 @@ export default function WarehouseManagerLayout({ children }) {
       label: 'Kho thành phẩm',
       subLabel: 'Tồn kho theo SKU & định giá',
       icon: Shirt,
-      match: (path) => path === '/warehouse/finished-goods',
+      match: (path) => path === '/warehouse/finished-goods' || path.startsWith('/warehouse/finished-goods/'),
+    },
+    {
+      to: '/warehouse/defects',
+      label: 'Kho hàng lỗi',
+      subLabel: 'Hàng hoàn lỗi: xem & xuất kho',
+      icon: PackageX,
+      match: (path) => path.startsWith('/warehouse/defects'),
+    },
+    {
+      to: '/warehouse/barcode-tracking',
+      label: 'Tra cứu barcode',
+      subLabel: 'Hành trình ra vào kho của sản phẩm',
+      icon: ScanBarcode,
+      match: (path) => path.startsWith('/warehouse/barcode-tracking'),
     },
     {
       to: '/warehouse/technical-inbound',
@@ -98,6 +130,13 @@ export default function WarehouseManagerLayout({ children }) {
       icon: ClipboardCheck,
       match: (path) => path.startsWith('/warehouse/stocktake'),
     },
+    {
+      to: '/warehouse/reports',
+      label: 'Báo cáo thống kê',
+      subLabel: 'Tổng hợp kho & gửi Owner',
+      icon: FileBarChart,
+      match: (path) => path.startsWith('/warehouse/reports'),
+    },
   ];
 
   // Tìm tiêu đề hiện tại theo URL
@@ -108,7 +147,7 @@ export default function WarehouseManagerLayout({ children }) {
 
   return (
     <div className="wms-workspace-shell">
-      {/* Backdrop overlay khi mở mobile sidebar */}
+      {/* Lớp nền mờ khi mở sidebar trên điện thoại */}
       {mobileOpen && (
         <div
           style={{
@@ -123,15 +162,15 @@ export default function WarehouseManagerLayout({ children }) {
         />
       )}
 
-      {/* Sidebar for Warehouse Manager */}
+      {/* Sidebar của Quản lý kho */}
       <aside
         className={`wms-sidebar ${collapsed ? 'collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`}
         aria-label="Thanh điều hướng Quản lý kho"
       >
-        {/* Brand Header */}
+        {/* Phần logo / tên thương hiệu */}
         <div className="wms-sidebar-brand">
           <Link
-            to="/warehouse/finished-goods"
+            to="/warehouse/dashboard"
             className="wms-brand-link"
             title="AraStore WMS – Quản lý kho"
             onClick={() => setMobileOpen(false)}
@@ -146,7 +185,7 @@ export default function WarehouseManagerLayout({ children }) {
           </Link>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            {/* Desktop collapse toggle */}
+            {/* Nút thu gọn sidebar trên máy tính */}
             <button
               type="button"
               className="wms-icon-button"
@@ -157,21 +196,10 @@ export default function WarehouseManagerLayout({ children }) {
             >
               {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
             </button>
-
-            {/* Mobile close button */}
-            <button
-              type="button"
-              className="wms-icon-button"
-              style={{ display: mobileOpen ? 'inline-flex' : 'none' }}
-              onClick={() => setMobileOpen(false)}
-              aria-label="Đóng thanh điều hướng"
-            >
-              <X size={18} />
-            </button>
           </div>
         </div>
 
-        {/* Navigation Links */}
+        {/* Danh sách liên kết điều hướng */}
         <nav className="wms-sidebar-nav" aria-label="Danh mục nghiệp vụ quản lý kho">
           {(!collapsed || mobileOpen) && (
             <div className="wms-nav-group-title">Nghiệp vụ kho vận</div>
@@ -209,7 +237,7 @@ export default function WarehouseManagerLayout({ children }) {
           })}
         </nav>
 
-        {/* User Card footer */}
+        {/* Thẻ thông tin người dùng ở cuối sidebar */}
         {(!collapsed || mobileOpen) && (
           <div className="wms-sidebar-footer">
             <div className="wms-sidebar-footer-label">
@@ -225,7 +253,7 @@ export default function WarehouseManagerLayout({ children }) {
         )}
       </aside>
 
-      {/* Main Wrapper */}
+      {/* Vùng nội dung chính */}
       <div className="wms-main-wrapper">
         <WmsHeader
           roleTitle="Quản lý kho"
@@ -235,6 +263,7 @@ export default function WarehouseManagerLayout({ children }) {
           onToggleCollapse={() => setCollapsed((p) => !p)}
           onToggleMobile={() => setMobileOpen((p) => !p)}
           profilePath="/account"
+          liveNotifications
         />
         <main className="wms-content-container">
           {children}

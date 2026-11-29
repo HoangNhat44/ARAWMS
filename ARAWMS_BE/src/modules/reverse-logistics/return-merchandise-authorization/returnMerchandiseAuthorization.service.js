@@ -23,6 +23,7 @@ import SalesOrder from '../../../models/SalesOrder.model.js';
 import CounterSequence from '../../../models/CounterSequence.model.js';
 import SystemLog from '../../../models/SystemLog.model.js';
 import { emitRmaAlert } from '../../../config/socket.js';
+import { notifyWorkflow } from '../../../common/services/workflowNotify.js';
 import {
   RMA_BUSINESS_RULES,
   RMA_ELIGIBLE_ORDER_STATUSES,
@@ -67,6 +68,8 @@ export const createReturnRequest = async (rmaData, user, req) => {
     returnItems,
     reasonDescription,
     faultType,
+    surchargeMode = 'NONE',
+    surchargeAmount = 0,
     shippingFeeDeduction = 0,
     refundBanking,
   } = rmaData;
@@ -107,10 +110,25 @@ export const createReturnRequest = async (rmaData, user, req) => {
   }
 
   // Kiểm tra đơn có phiếu RMA nào đang xử lý không
-  const activeRma = await ReturnRequest.findOne({
+  let activeRma = await ReturnRequest.findOne({
     originalOrderId: originalOrder._id,
     status: { $in: RMA_ACTIVE_STATUSES },
-  }).lean();
+  });
+  if (activeRma && activeRma.returnType === 'EXCHANGE_PRODUCT' && activeRma.status === 'REQUESTED') {
+    const linkedExOrders = await SalesOrder.find({
+      linkedReturnRequestId: activeRma._id,
+      orderType: 'EXCHANGE_ORDER',
+    })
+      .select('status orderCode')
+      .lean();
+    if (linkedExOrders.length > 0 && linkedExOrders.every((ex) => ex.status === 'CANCELLED')) {
+      activeRma.status = 'REJECTED';
+      const note = `Tự động đóng RMA đổi hàng do toàn bộ đơn đổi (${linkedExOrders.map((e) => e.orderCode).join(', ')}) đã hủy`;
+      activeRma.notes = activeRma.notes ? `${activeRma.notes}\n${note}` : note;
+      await activeRma.save();
+      activeRma = null;
+    }
+  }
   if (activeRma) {
     throw new Error(`Đơn ${originalOrder.orderCode} đã có phiếu ${activeRma.rmaCode} đang xử lý. Hướng dẫn: hoàn tất hoặc từ chối phiếu đó trước khi tạo phiếu mới.`);
   }
@@ -176,40 +194,71 @@ export const createReturnRequest = async (rmaData, user, req) => {
     });
   }
 
-  // Tính toán hoàn tiền theo GBR-11 (khấu trừ 10% nếu lỗi khách) hoặc GBR-12 (hoàn 100% nếu lỗi shop)
-  const financials = calculateRefundFinancialsByBR({
-    returnedMerchandiseValue: calculatedReturnedValue,
-    isStoreFault: faultClassification.isStoreFault,
-    shippingFeeDeduction,
-  });
+  const resolvedReturnType = returnType || 'RETURN_FOR_REFUND';
+  const isExchange = resolvedReturnType === 'EXCHANGE_PRODUCT';
+
+  // Đơn Trả hàng hoàn tiền: luôn hoàn 100% giá trị sản phẩm (không có phụ phí).
+  // Đơn Đổi hàng: cho phép Seller thêm phụ phí đổi hàng (0đ, 10%, hoặc số tiền tùy chỉnh).
+  let resolvedSurchargeMode = 'NONE';
+  let resolvedSurchargeAmount = 0;
+  if (isExchange) {
+    const allowedModes = ['NONE', 'PERCENT_10', 'CUSTOM'];
+    resolvedSurchargeMode = allowedModes.includes(surchargeMode) ? surchargeMode : 'NONE';
+    if (resolvedSurchargeMode === 'PERCENT_10') {
+      resolvedSurchargeAmount = Math.round(calculatedReturnedValue * 0.1);
+    } else if (resolvedSurchargeMode === 'CUSTOM') {
+      const parsed = Number(surchargeAmount);
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        throw new Error('Số tiền phụ phí đổi hàng không được nhỏ hơn 0.');
+      }
+      resolvedSurchargeAmount = Math.round(parsed);
+    }
+  }
+
+  const netRefundAmount = isExchange
+    ? calculatedReturnedValue
+    : Math.max(0, calculatedReturnedValue - Math.max(0, Number(shippingFeeDeduction) || 0));
 
   const rmaCode = await CounterSequence.getNextSequence('RMA_CODE', 'RMA', 5);
+  const now = new Date();
 
   const newRma = await ReturnRequest.create({
     rmaCode,
     originalOrderId: originalOrder._id,
     customerId: originalOrder.customerId,
     createdBySellerId: user._id,
-    returnType: returnType || 'RETURN_FOR_REFUND',
+    returnType: resolvedReturnType,
     returnWaybillCode: (returnWaybillCode || '').toUpperCase().trim(),
     reasonDescription: reasonDescription || '',
     refundBanking: normalizedRefundBanking,
     status: 'REQUESTED',
+    refundRequest:
+      !isExchange && netRefundAmount > 0
+        ? {
+            status: 'PENDING_ACCOUNTANT',
+            requestedByUserId: user._id,
+            requestedAt: now,
+            requestedAmount: netRefundAmount,
+            requestNote: (reasonDescription || '').trim(),
+            supportingDocuments: [],
+          }
+        : { status: 'NONE' },
     warehouseInspection: {
       items: inspectedItems,
     },
     financialAccounting: {
-      returnedMerchandiseValue: financials.returnedMerchandiseValue,
-      apply10PercentSurcharge: financials.apply10PercentSurcharge,
-      surcharge10PercentAmount: financials.surcharge10PercentAmount,
+      returnedMerchandiseValue: calculatedReturnedValue,
+      surchargeMode: resolvedSurchargeMode,
+      apply10PercentSurcharge: isExchange && resolvedSurchargeMode === 'PERCENT_10',
+      surcharge10PercentAmount: resolvedSurchargeAmount,
       exchangePriceVarianceAmount: 0,
-      shippingFeeDeduction: financials.shippingFeeDeduction,
-      finalNetRefundOrCollect: financials.finalNetRefundOrCollect,
+      shippingFeeDeduction: Math.max(0, Number(shippingFeeDeduction) || 0),
+      finalNetRefundOrCollect: netRefundAmount,
     },
   });
 
-  // Thống nhất trạng thái đơn hàng gốc sau khi đổi/trả (không còn trạng thái trả 1 phần)
-  if (returnType === 'EXCHANGE_PRODUCT') {
+  // Thống nhất trạng thái đơn hàng gốc sau khi đổi/trả
+  if (isExchange) {
     originalOrder.status = 'EXCHANGE_REQUESTED';
   } else {
     originalOrder.status = 'RETURN_REQUESTED';
@@ -217,17 +266,36 @@ export const createReturnRequest = async (rmaData, user, req) => {
   originalOrder.linkedReturnRequestId = newRma._id;
   await originalOrder.save();
 
-  // Phát thông báo Realtime tự động gửi đến Kho (Warehouse) qua Socket.io (chuẩn bị đối chiếu theo GBR-23)
+  // Phát thông báo Realtime tự động gửi đến Kho (Warehouse) qua Socket.io
   emitRmaAlert({
     rmaCode: newRma.rmaCode,
     originalOrderCode: originalOrder.orderCode,
     returnType: newRma.returnType,
-    appliedRule: financials.appliedRule,
     itemsCount: inspectedItems.length,
     reasonDescription: reasonDescription || 'Không có ghi chú',
-    message: `Đơn ${originalOrder.orderCode} vừa tạo phiếu ${newRma.returnType === 'EXCHANGE_PRODUCT' ? 'đổi hàng' : 'trả hàng'}: ${newRma.rmaCode} - ${financials.appliedRule}`,
-    createdAt: new Date(),
+    message: `Đơn ${originalOrder.orderCode} vừa tạo phiếu ${isExchange ? 'đổi hàng' : 'trả hàng'}: ${newRma.rmaCode}`,
+    createdAt: now,
   });
+
+  // Với đơn Trả hàng hoàn tiền: thông báo NGAY cho Kế toán để tạo phiếu chi hoàn 100% giá trị sản phẩm
+  if (!isExchange && netRefundAmount > 0) {
+    notifyWorkflow({
+      roles: {
+        ACCOUNTANT: `/accountant/cash-flow-vouchers?tab=refund_requests&rmaId=${newRma._id}`,
+      },
+      title: `Yêu cầu tạo phiếu chi hoàn tiền: ${newRma.rmaCode}`,
+      message: `Seller vừa tạo đơn trả hàng ${newRma.rmaCode} (Đơn ${originalOrder.orderCode}) — Cần chi hoàn 100%: ${netRefundAmount.toLocaleString('vi-VN')} ₫ · STK: ${normalizedRefundBanking.bankName || ''} ${normalizedRefundBanking.accountNumber || ''} (${normalizedRefundBanking.accountHolder || ''}).`,
+      type: 'CUSTOMER_REFUND_DUE',
+      priority: 'HIGH',
+      metadata: {
+        rmaId: String(newRma._id),
+        rmaCode: newRma.rmaCode,
+        orderCode: originalOrder.orderCode,
+        amount: netRefundAmount,
+      },
+      actor: user,
+    });
+  }
 
   await recordSystemLog({
     actor: user,
@@ -237,7 +305,7 @@ export const createReturnRequest = async (rmaData, user, req) => {
     targetCollection: 'ReturnRequest',
     targetId: newRma._id,
     targetCode: newRma.rmaCode,
-    afterSnapshot: { ...newRma.toObject(), appliedRule: financials.appliedRule, reasonDescription },
+    afterSnapshot: { ...newRma.toObject(), reasonDescription },
     req,
   });
 
@@ -276,6 +344,8 @@ export const getRmaList = async (filters, user) => {
     .populate('createdBySellerId', 'employeeCode fullName email')
     .populate('originalOrderId', 'orderCode totalOrderAmount status')
     .populate('financialAccounting.exchangeOrderId', 'orderCode totalOrderAmount status')
+    .populate('refundRequest.voucherId', 'voucherCode status amount paidAt supportingDocuments transactionReference')
+    .populate('refundRequest.reviewedByAccountantId', 'employeeCode fullName')
     .sort({ createdAt: -1 })
     .skip(skip)
     .limit(Number(limit))
@@ -304,6 +374,8 @@ export const getRmaById = async (rmaId) => {
     .populate('originalOrderId')
     .populate('financialAccounting.exchangeOrderId')
     .populate('warehouseInspection.items.skuId')
+    .populate('refundRequest.voucherId', 'voucherCode status amount paidAt supportingDocuments transactionReference')
+    .populate('refundRequest.reviewedByAccountantId', 'employeeCode fullName')
     .lean();
 
   if (!rma) {
@@ -314,122 +386,145 @@ export const getRmaById = async (rmaId) => {
 };
 
 /**
- * [GBR-14] Seller gửi YÊU CẦU HOÀN TIỀN cho Kế toán duyệt lập phiếu chi (CashFlowVoucher).
- */
-export const submitRefundRequest = async (rmaId, { note } = {}, user, req) => {
-  const rma = await ReturnRequest.findById(rmaId).populate('originalOrderId', 'orderCode');
-  if (!rma) throw new Error('Không tìm thấy phiếu RMA. Hướng dẫn: tải lại danh sách phiếu đổi/trả rồi thử lại.');
-
-  if (rma.returnType !== 'RETURN_FOR_REFUND') {
-    throw new Error(`[BR: GBR-14] Phiếu ${rma.rmaCode} là phiếu ĐỔI HÀNG nên không phát sinh hoàn tiền. Hướng dẫn: chỉ gửi yêu cầu hoàn tiền cho phiếu "Trả hàng hoàn tiền".`);
-  }
-  if (rma.status === 'REJECTED' || rma.status === 'COMPLETED') {
-    throw new Error(`Phiếu ${rma.rmaCode} đã ở trạng thái ${rma.status}, không thể gửi yêu cầu hoàn tiền.`);
-  }
-  const current = rma.refundRequest?.status || 'NONE';
-  if (current === 'PENDING_ACCOUNTANT') {
-    throw new Error(`Phiếu ${rma.rmaCode} đã gửi yêu cầu hoàn tiền và đang chờ Kế toán duyệt. Hướng dẫn: vui lòng chờ Kế toán xử lý.`);
-  }
-  if (current === 'APPROVED') {
-    throw new Error(`Phiếu ${rma.rmaCode} đã được Kế toán duyệt và lập phiếu chi. Không cần gửi lại.`);
-  }
-
-  const bank = rma.refundBanking || {};
-  if (!bank.bankName || !bank.accountNumber || !bank.accountHolder) {
-    throw new Error(`[BR: GBR-14] Phiếu ${rma.rmaCode} thiếu thông tin tài khoản nhận hoàn tiền. Hướng dẫn: bổ sung Ngân hàng / Số tài khoản / Chủ tài khoản trước khi gửi Kế toán.`);
-  }
-
-  // Đảm bảo tên chủ tài khoản luôn viết hoa
-  rma.refundBanking.accountHolder = String(bank.accountHolder).toUpperCase().trim();
-
-  const amount = Number(rma.financialAccounting?.finalNetRefundOrCollect) || 0;
-  if (amount <= 0) {
-    throw new Error(`Số tiền hoàn của phiếu ${rma.rmaCode} bằng 0 nên không cần tạo yêu cầu hoàn tiền.`);
-  }
-
-  rma.refundRequest = {
-    status: 'PENDING_ACCOUNTANT',
-    requestedByUserId: user._id,
-    requestedAt: new Date(),
-    requestedAmount: amount,
-    requestNote: note || '',
-  };
-  await rma.save();
-
-  emitRmaAlert({
-    rmaCode: rma.rmaCode,
-    originalOrderCode: rma.originalOrderId?.orderCode,
-    returnType: rma.returnType,
-    message: `[GBR-14] Yêu cầu hoàn tiền ${amount.toLocaleString('vi-VN')}đ cho phiếu ${rma.rmaCode} đang chờ Kế toán duyệt lập phiếu chi`,
-    createdAt: new Date(),
-  });
-
-  await recordSystemLog({
-    actor: user,
-    action: 'REQUEST_REFUND_TO_ACCOUNTANT',
-    targetCollection: 'ReturnRequest',
-    targetId: rma._id,
-    targetCode: rma.rmaCode,
-    afterSnapshot: rma.refundRequest.toObject ? rma.refundRequest.toObject() : rma.refundRequest,
-    req,
-  });
-
-  return rma;
-};
-
-/**
- * Kế toán: danh sách yêu cầu hoàn tiền (mặc định đang chờ duyệt).
+ * Kế toán: danh sách yêu cầu hoàn tiền (hỗ trợ lọc status = PENDING_ACCOUNTANT | APPROVED | REJECTED | ALL).
  */
 export const getRefundRequests = async (filters = {}) => {
   const status = filters.status || 'PENDING_ACCOUNTANT';
-  const items = await ReturnRequest.find({ 'refundRequest.status': status })
+  const query =
+    status === 'ALL'
+      ? { 'refundRequest.status': { $in: ['PENDING_ACCOUNTANT', 'APPROVED', 'REJECTED'] } }
+      : { 'refundRequest.status': status };
+
+  const items = await ReturnRequest.find(query)
     .populate('customerId', 'customerCode fullName phone')
     .populate('originalOrderId', 'orderCode status')
+    .populate('createdBySellerId', 'employeeCode fullName')
     .populate('refundRequest.requestedByUserId', 'employeeCode fullName')
-    .sort({ 'refundRequest.requestedAt': -1 })
+    .populate('refundRequest.reviewedByAccountantId', 'employeeCode fullName')
+    .populate('refundRequest.voucherId', 'voucherCode status amount paidAt supportingDocuments transactionReference')
+    .sort({ 'refundRequest.requestedAt': -1, updatedAt: -1 })
     .lean();
   return { items, total: items.length };
 };
 
 /**
- * [GBR-14] Kế toán DUYỆT yêu cầu hoàn tiền và tạo PHIẾU CHI (CashFlowVoucher)
- * bắt buộc gắn tham chiếu chứng từ gốc (salesOrderId & returnRequestId).
+ * [GBR-14] Kế toán XÁC NHẬN ĐÃ CHI hoàn tiền (kèm hình ảnh chuyển khoản) -> tạo phiếu chi PAID & thông báo cho Seller.
  */
-export const approveRefundRequest = async (rmaId, { paymentMethod = 'BANK_TRANSFER', note } = {}, accountant, req) => {
-  const rma = await ReturnRequest.findById(rmaId);
+export const approveRefundRequest = async (
+  rmaId,
+  { paymentMethod = 'BANK_TRANSFER', note, transactionReference = '', supportingDocuments = [] } = {},
+  accountant,
+  req
+) => {
+  const ALLOWED_PAYMENT_METHODS = ['BANK_TRANSFER', 'CASH', 'COD_BALANCE_OFFSET'];
+  if (!ALLOWED_PAYMENT_METHODS.includes(paymentMethod)) {
+    throw new Error('Phương thức thanh toán không hợp lệ (chỉ chấp nhận BANK_TRANSFER, CASH hoặc COD_BALANCE_OFFSET).');
+  }
+
+  const normalizedDocs = Array.isArray(supportingDocuments)
+    ? supportingDocuments
+        .filter((d) => d && typeof d.url === 'string' && d.url.trim())
+        .map((d) => ({
+          name: String(d.name || 'Chung_tu_chuyen_khoan.jpg').trim(),
+          url: d.url.trim(),
+          fileSize: Number(d.fileSize) || 0,
+          mimeType: String(d.mimeType || 'image/jpeg'),
+          uploadedAt: new Date(),
+        }))
+    : [];
+
+  const rma = await ReturnRequest.findById(rmaId)
+    .populate('customerId', 'fullName phone')
+    .populate('originalOrderId', 'orderCode shippingRecipient');
   if (!rma) throw new Error('Không tìm thấy phiếu RMA. Hướng dẫn: tải lại danh sách yêu cầu hoàn tiền.');
 
   if (rma.refundRequest?.status !== 'PENDING_ACCOUNTANT') {
-    throw new Error(`Phiếu ${rma.rmaCode} không ở trạng thái chờ Kế toán duyệt (hiện tại: ${rma.refundRequest?.status || 'NONE'}). Hướng dẫn: yêu cầu Seller gửi yêu cầu hoàn tiền trước.`);
+    throw new Error(`Phiếu ${rma.rmaCode} không ở trạng thái chờ Kế toán duyệt (hiện tại: ${rma.refundRequest?.status || 'NONE'}).`);
   }
 
-  // [GBR-14] Mandatory Voucher Source Document Reference
-  if (!rma.originalOrderId || !rma._id) {
+  const salesOrderId = rma.originalOrderId?._id || rma.originalOrderId;
+  if (!salesOrderId || !rma._id) {
     throw new Error('[BR: GBR-14] Không thể lập phiếu chi hoàn tiền do thiếu chứng từ gốc tham chiếu (originalOrderId / returnRequestId).');
   }
 
   const amount = Number(rma.refundRequest.requestedAmount) || 0;
+  if (amount <= 0) {
+    throw new Error(`Số tiền hoàn của phiếu ${rma.rmaCode} phải lớn hơn 0.`);
+  }
+
+  const bankHolder = (rma.refundBanking?.accountHolder || '').toUpperCase().trim();
+  const recipientName =
+    rma.customerId?.fullName?.trim() ||
+    rma.originalOrderId?.shippingRecipient?.name?.trim() ||
+    bankHolder ||
+    'Khách hàng';
+  const orderCodeLabel = rma.originalOrderId?.orderCode ? ` (Đơn ${rma.originalOrderId.orderCode})` : '';
+  const paymentReason =
+    note?.trim() ||
+    `Hoàn tiền khách theo phiếu ${rma.rmaCode}${orderCodeLabel} - ${rma.refundBanking?.bankName || ''} ${rma.refundBanking?.accountNumber || ''} ${bankHolder}`.trim();
+
   const voucherCode = await CounterSequence.getNextSequence('CASH_OUT_VOUCHER', 'PC', 5);
+  const now = new Date();
   const voucher = await CashFlowVoucher.create({
     voucherCode,
     flowType: 'CASH_OUT',
     category: 'CUSTOMER_RETURN_REFUND',
+    paymentReason,
+    recipient: {
+      name: recipientName,
+      phone: rma.customerId?.phone || rma.originalOrderId?.shippingRecipient?.phone || '',
+      address: rma.originalOrderId?.shippingRecipient?.address || '',
+      recipientType: 'CUSTOMER',
+    },
     amount,
     paymentMethod,
-    salesOrderId: rma.originalOrderId,
+    bankInfo: {
+      bankName: rma.refundBanking?.bankName || '',
+      accountNo: rma.refundBanking?.accountNumber || '',
+      accountHolder: bankHolder,
+    },
+    status: 'PAID',
+    salesOrderId,
     returnRequestId: rma._id,
+    supportingDocuments: normalizedDocs,
+    transactionReference: String(transactionReference || '').trim(),
     createdByAccountantId: accountant._id,
-    note: note || `[GBR-14] Hoàn tiền khách theo phiếu ${rma.rmaCode} - ${rma.refundBanking?.bankName || ''} ${rma.refundBanking?.accountNumber || ''} ${(rma.refundBanking?.accountHolder || '').toUpperCase()}`.trim(),
+    confirmedByAccountantId: accountant._id,
+    confirmedAt: now,
+    paidByUserId: accountant._id,
+    paidAt: now,
+    notes: paymentReason,
   });
 
   rma.refundRequest.status = 'APPROVED';
   rma.refundRequest.reviewedByAccountantId = accountant._id;
-  rma.refundRequest.reviewedAt = new Date();
+  rma.refundRequest.reviewedAt = now;
   rma.refundRequest.voucherId = voucher._id;
+  rma.refundRequest.supportingDocuments = normalizedDocs;
   rma.status = 'ACCOUNTANT_APPROVED';
   rma.financialAccounting.approvedByAccountantId = accountant._id;
-  rma.financialAccounting.approvedAt = new Date();
+  rma.financialAccounting.approvedAt = now;
   await rma.save();
+
+  // Gửi thông báo realtime + chuông kèm chứng từ ảnh chuyển khoản về cho Seller
+  const sellerTargetUrl = `/seller/orders?tab=rma_returns&rmaId=${rma._id}`;
+  notifyWorkflow({
+    roles: {
+      SELLER: sellerTargetUrl,
+    },
+    title: `Kế toán đã chi hoàn tiền: ${rma.rmaCode}`,
+    message: `Phiếu chi ${voucher.voucherCode} (${amount.toLocaleString('vi-VN')} ₫) cho đơn ${rma.originalOrderId?.orderCode || ''} đã được thanh toán${normalizedDocs.length > 0 ? ` kèm ${normalizedDocs.length} ảnh chứng từ chuyển khoản` : ''}. Bấm để xem chi tiết & hình ảnh đính kèm.`,
+    type: 'CUSTOMER_REFUND_DUE',
+    priority: 'HIGH',
+    metadata: {
+      rmaId: String(rma._id),
+      rmaCode: rma.rmaCode,
+      voucherCode: voucher.voucherCode,
+      amount,
+      hasProofImages: normalizedDocs.length > 0,
+    },
+    actor: accountant,
+  });
 
   await recordSystemLog({
     actor: accountant,
@@ -482,7 +577,6 @@ export default {
   createReturnRequest,
   getRmaList,
   getRmaById,
-  submitRefundRequest,
   getRefundRequests,
   approveRefundRequest,
   rejectRefundRequest,

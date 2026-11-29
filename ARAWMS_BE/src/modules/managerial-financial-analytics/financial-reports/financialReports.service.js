@@ -35,7 +35,7 @@ export const financialReport = async (query) => {
   // [BR: GBR-20] Báo cáo lấy giá vốn đã chốt ở dòng đơn khi đóng gói.
   // Không dùng ngày tạo đơn, đơn hủy hoặc giá vốn SKU hiện tại để tính lợi nhuận.
   const saleMatch = { ...active, 'warehouseFulfillment.packedAt': period,
-    status: { $in: ['PACKED', 'HANDED_OVER_CARRIER', 'DELIVERED', 'RETURN_REQUESTED', 'RETURNED'] } };
+    status: { $in: ['PACKED', 'HANDED_OVER_CARRIER', 'CARRIER_PICKED_UP', 'DELIVERED', 'RETURN_REQUESTED', 'RETURNED', 'RETURN_COMPLETED'] } };
   const [sales, returns, cash, daily, cashCategories, missingSnapshots] = await Promise.all([
     // Cộng doanh thu hàng hóa sau chiết khấu và giá vốn đã chốt của các đơn trong kỳ.
     SalesOrder.aggregate([{ $match: saleMatch }, { $group: { _id: null, count: { $sum: 1 },

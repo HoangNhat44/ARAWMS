@@ -2,7 +2,7 @@
  * File: putawayExecution.service.js
  * Author: Duy Anh
  * Date: 2026-10-28
- * Description: Executes confirmed finished-goods putaway one physical barcode at a time. Transactions keep unit location, bin counters, allocation progress, and scan history consistent.
+ * Mô tả: UC-063, UC-064 - Thực hiện xếp thành phẩm lên kệ theo từng barcode thật đã được xác nhận phân bổ. Transaction giữ cho vị trí sản phẩm, bộ đếm ô, tiến độ phân bổ và lịch sử quét luôn nhất quán.
  */
 import mongoose from 'mongoose';
 import PutawayAllocation from '../../../models/PutawayAllocation.model.js';
@@ -21,19 +21,36 @@ import RawMaterial from '../../../models/RawMaterial.model.js';
 import '../../../models/User.model.js';
 import SystemLog from '../../../models/SystemLog.model.js';
 import { publishRealtime } from '../../../common/services/realtime.js';
+import { notifyWorkflow, ROLE_PAGES } from '../../../common/services/workflowNotify.js';
+import { code128DataUrl } from '../../../common/services/codeImageRenderer.js';
 import { remainingQuantity } from './allocation.service.js';
 
+/**
+ * UC-064, UC-101 - Đồng bộ chỉ mục của lượt xếp kệ một lần mỗi tiến trình: bỏ chỉ mục duy nhất theo từng chiếc,
+ * dùng chỉ mục duy nhất theo (phân bổ, chiếc) để hàng hoàn nhập lại vẫn xếp kệ được.
+ */
+let scanEventIndexesReady = null;
+const ensureScanEventIndexes = () => {
+  scanEventIndexesReady ||= PutawayScanEvent.syncIndexes().catch((error) => { scanEventIndexesReady = null; throw error; });
+  return scanEventIndexesReady;
+};
+
+/** UC-064, UC-101 - Id các phân bổ xếp kệ của một phiếu nhập, dùng để chỉ xét lượt xếp thuộc phiếu nhập hiện tại. */
+const receiptAllocationIds = async (receiptId, session = null) =>
+  (await PutawayAllocation.find({ sourceReceiptId: receiptId }).select('_id').session(session).lean()).map((item) => item._id);
+
+// Các hàm tiện ích: chuyển id thành chuỗi, ném lỗi nghiệp vụ, kiểm tra dòng đang báo thiếu, làm tròn số lượng
 const id = (value) => String(value || '');
 const fail = (code, message, status = 409) => { throw Object.assign(new Error(message), { code, status }); };
 const pendingIssue = (line) => Number(line.reportedShortageQuantity || 0) > 0;
 const roundQty = (value) => Math.round((Number(value) + Number.EPSILON) * 1000) / 1000;
 
-// Fabric rolls physically on a shelf, and rolls already assigned to a shelf but not yet stocked.
+// Cuộn vải đang nằm trên kệ, và cuộn đã được gán kệ nhưng chưa nhập lên kệ.
 const SHELVED_ROLL_STATUSES = ['IN_STOCK', 'REMNANT_RETURNED'];
 const PENDING_ROLL_STATUSES = ['PENDING_QC', 'QC_PASSED'];
 const OPEN_LOT_STATUSES = ['PENDING_PUTAWAY', 'IN_STOCK'];
 
-/** Lot allocations record placed quantity per bin; never show more than the lot still holds. */
+/** Phân bổ theo lô ghi số lượng đã xếp theo từng ô; không bao giờ hiển thị nhiều hơn số lượng lô còn lại. */
 const lotPlacements = (lot) => {
   let left = Number(lot.currentQty || 0);
   return (lot.allocations || []).map((allocation) => {
@@ -44,7 +61,7 @@ const lotPlacements = (lot) => {
   });
 };
 
-/** Groups fabric rolls and accessory lots in raw-material bins by material, in the material's own unit. */
+/** UC-022 - Gom cuộn vải và lô phụ liệu trong các ô kho nguyên phụ liệu theo nguyên phụ liệu, tính theo đơn vị riêng của nó. */
 async function materialContentsByBin(binIds) {
   const result = new Map();
   if (!binIds.length) return result;
@@ -56,6 +73,7 @@ async function materialContentsByBin(binIds) {
       status: { $in: OPEN_LOT_STATUSES } }).select('rawMaterialId status currentQty allocations').lean(),
   ]);
   const binSet = new Set(binIds.map(id));
+  // Cộng dồn số lượng của một nguyên phụ liệu vào ô tương ứng
   const add = (binId, materialId, field, quantity, counter) => {
     if (!binSet.has(id(binId)) || !(quantity > 0)) return;
     if (!result.has(id(binId))) result.set(id(binId), new Map());
@@ -85,7 +103,7 @@ async function materialContentsByBin(binIds) {
   return result;
 }
 
-/** Loads compact employee tasks from confirmed manager allocations only. */
+/** UC-056, UC-063 - Tải danh sách công việc xếp kệ gọn nhẹ cho nhân viên, chỉ lấy từ các phân bổ đã được quản lý xác nhận. */
 export async function listPutawayTasks() {
   const allocations = await PutawayAllocation.find({ status: 'CONFIRMED' })
     .select('allocationCode sourceReceiptId lines').sort({ confirmedAt: -1 }).limit(200)
@@ -105,7 +123,7 @@ export async function listPutawayTasks() {
       remainingQuantity: remainingQuantity(line), issuePending: pendingIssue(line) })));
 }
 
-/** Returns current task progress from MongoDB after a pause or page reload. */
+/** UC-064 - Trả về tiến độ hiện tại của công việc từ MongoDB sau khi tạm dừng hoặc tải lại trang. */
 export async function getPutawayTask(allocationId, lineId) {
   if (!mongoose.isValidObjectId(allocationId) || !mongoose.isValidObjectId(lineId))
     fail('INVALID_ID', 'Nhiệm vụ không hợp lệ', 400);
@@ -128,7 +146,7 @@ export async function getPutawayTask(allocationId, lineId) {
     issuePending: pendingIssue(line) };
 }
 
-/** Checks a scanned location against the current active barcode, including rotations. */
+/** UC-064 - Kiểm tra mã vị trí vừa quét với barcode đang hiệu lực của ô (kể cả khi đã đổi mã). */
 export async function verifyPutawayLocation(allocationId, lineId, barcode) {
   const task = await getPutawayTask(allocationId, lineId);
   if (!task.remainingQuantity) fail('TASK_COMPLETE', 'Dòng này đã xếp đủ');
@@ -147,11 +165,86 @@ export async function verifyPutawayLocation(allocationId, lineId, barcode) {
 }
 
 /**
- * Confirms one physical unit in a MongoDB transaction.
- * The request ID is stable across retries; the unit ID is unique across all accepted scans.
- * No stock is created here: receiving already created the unit and its SKU stock balance.
+ * Chuyển một sản phẩm thật từ khu chưa xếp lên ô đích của dòng công việc, bên trong transaction của hàm gọi.
+ * Dùng chung cho quét từng chiếc và xếp hàng loạt để cả hai áp dụng cùng kiểm tra và bộ đếm.
+ * Hàm gọi đã tải phân bổ (document) và ô đích đang ACTIVE đã được xác minh.
+ */
+async function placeUnitInTransaction({ session, allocation, lineIndex, target, barcode, requestId, user, bulkRequestId = null }) {
+  const line = allocation.lines[lineIndex];
+  const unit = await ProductUnit.findOne({ barcode }).session(session);
+  if (!unit) fail('UNIT_NOT_FOUND', 'Không tìm thấy barcode sản phẩm', 404);
+  if (id(unit.skuId) !== id(line.skuId)) fail('WRONG_SKU', 'Sai sản phẩm hoặc biến thể của dòng cần xếp');
+  if (id(unit.receivingDocumentId) !== id(allocation.sourceReceiptId))
+    fail('WRONG_RECEIPT', 'Sản phẩm không thuộc phiếu nhập của dòng này');
+  if (unit.inventoryStatus !== 'AVAILABLE' || unit.packedOrderId)
+    fail('UNIT_UNAVAILABLE', 'Sản phẩm này hiện không thể xếp');
+  // UC-064, UC-101 - Chỉ coi là đã xếp khi có lượt xếp thuộc phiếu nhập hiện tại; lượt xếp của lần nhập trước
+  // (trước khi bán rồi bị hoàn về) không chặn việc xếp lại hàng hoàn
+  if (id(unit.warehouseId) === id(target._id) ||
+    await PutawayScanEvent.exists({ productUnitId: unit._id,
+      allocationId: { $in: await receiptAllocationIds(allocation.sourceReceiptId, session) } }).session(session))
+    fail('UNIT_ALREADY_PLACED', 'Chiếc này đã được xác nhận. Không cộng thêm.');
+  const source = await WarehouseLocation.findOne({ _id: unit.warehouseId,
+    warehouseType: 'FINISHED_GOODS', layoutBin: { $ne: true },
+    isDeleted: { $ne: true } }).session(session);
+  if (!source) fail('UNIT_NOT_IN_STAGING', 'Sản phẩm không còn ở khu chờ xếp');
+  let destinationBatchId = unit.batchId;
+  if (unit.batchId) {
+    const sourceBatch = await FinishedGoodsBatch.findOne({ _id: unit.batchId,
+      skuId: unit.skuId, locationId: source._id }).session(session);
+    if (!sourceBatch) fail('BATCH_SOURCE_MISMATCH', 'Lô hàng không khớp nguồn của barcode');
+    const batchMoved = await FinishedGoodsBatch.updateOne({ _id: sourceBatch._id,
+      $expr: { $gt: [{ $subtract: ['$currentOnHandQty',
+        { $ifNull: ['$reservedPickQty', 0] }] }, 0] } },
+    { $inc: { currentOnHandQty: -1 } }, { session });
+    if (!batchMoved.modifiedCount) fail('BATCH_CHANGED', 'Số hàng trong lô vừa thay đổi');
+    // Một lô đại diện cho tồn tại một vị trí thật. Tách lô đã nhận khi quét xếp từng sản phẩm.
+    const destinationBatch = await FinishedGoodsBatch.findOneAndUpdate({
+      batchCode: `FGP-${sourceBatch._id}-${target._id}`,
+    }, { $setOnInsert: { skuId: sourceBatch.skuId, skuBarcode: sourceBatch.skuBarcode,
+      locationId: target._id, fifoInboundTimestamp: sourceBatch.fifoInboundTimestamp },
+      $inc: { initialQty: 1, labeledQty: 1, currentOnHandQty: 1 } },
+    { upsert: true, new: true, session });
+    destinationBatchId = destinationBatch._id;
+  }
+  const moved = await ProductUnit.updateOne({ _id: unit._id, warehouseId: source._id,
+    inventoryStatus: 'AVAILABLE', packedOrderId: null },
+  { $set: { warehouseId: target._id,
+    ...(destinationBatchId ? { batchId: destinationBatchId } : {}) } }, { session });
+  if (!moved.modifiedCount) fail('UNIT_CHANGED', 'Sản phẩm vừa được xử lý ở thiết bị khác');
+  const from = await WarehouseLocation.updateOne({ _id: source._id,
+    currentOccupancy: { $gte: 1 } }, { $inc: { currentOccupancy: -1 } }, { session });
+  if (!from.modifiedCount) fail('SOURCE_MISMATCH', 'Số hàng ở khu chờ cần đối soát');
+  const to = await WarehouseLocation.updateOne({ _id: target._id, status: 'ACTIVE',
+    plannedReservedQty: { $gte: 1 },
+    $expr: { $lte: [{ $add: ['$currentOccupancy', '$plannedReservedQty'] }, '$maxCapacity'] } },
+  { $inc: { currentOccupancy: 1, plannedReservedQty: -1 } }, { session });
+  if (!to.modifiedCount) fail('BIN_CHANGED', 'Ô hoặc chỗ giữ đã thay đổi');
+  const progress = await PutawayAllocation.updateOne({ _id: allocation._id,
+    status: 'CONFIRMED', version: allocation.version,
+    [`lines.${lineIndex}.lineId`]: line.lineId },
+  { $inc: { [`lines.${lineIndex}.placedQuantity`]: 1, version: 1 } }, { session });
+  if (!progress.modifiedCount) fail('TASK_CHANGED', 'Tiến độ vừa thay đổi ở thiết bị khác');
+  // Cùng một giao dịch có thể xếp nhiều chiếc của phiếu: giữ bản sao cục bộ khớp với DB.
+  allocation.version += 1;
+  line.placedQuantity = Number(line.placedQuantity || 0) + 1;
+  await PutawayScanEvent.create([{ requestId, allocationId: allocation._id,
+    lineId: line.lineId, productUnitId: unit._id, barcode,
+    sourceLocationId: source._id, targetLocationId: target._id, actorId: user._id }], { session });
+  await SystemLog.create([{ actorId: user._id, actorRole: user.roleCode,
+    majorFeature: 'WAREHOUSE_PUTAWAY', subFeature: 'FINISHED_GOODS', action: bulkRequestId ? 'PLACE_UNIT_BULK' : 'PLACE_UNIT',
+    targetCollection: 'product_units', targetId: unit._id, targetCode: barcode,
+    beforeSnapshot: { warehouseId: source._id }, afterSnapshot: { warehouseId: target._id,
+      allocationId: allocation._id, lineId: line.lineId, ...(bulkRequestId ? { mode: 'BULK', bulkRequestId } : {}) } }], { session });
+}
+
+/**
+ * UC-064 - Xác nhận xếp một sản phẩm thật trong một transaction MongoDB.
+ * Mã request giữ nguyên khi thử lại; mã sản phẩm là duy nhất trong mọi lượt quét đã chấp nhận.
+ * Không tạo tồn kho ở đây: bước nhận hàng đã tạo sản phẩm và số dư tồn của SKU.
  */
 export async function scanPutawayUnit(user, allocationId, lineId, input) {
+  await ensureScanEventIndexes();
   const requestId = String(input.requestId || '').trim();
   const barcode = String(input.productBarcode || '').trim();
   if (!mongoose.isValidObjectId(allocationId) || !mongoose.isValidObjectId(lineId) ||
@@ -183,65 +276,7 @@ export async function scanPutawayUnit(user, allocationId, lineId, input) {
       if (String(target.barcode || '').trim().toUpperCase() !== locScanned &&
           String(target.locationCode || '').trim().toUpperCase() !== locScanned)
         fail('WRONG_LOCATION', `Sai ô. Hãy quét ${target.locationCode}.`);
-      const unit = await ProductUnit.findOne({ barcode }).session(session);
-      if (!unit) fail('UNIT_NOT_FOUND', 'Không tìm thấy barcode sản phẩm', 404);
-      if (id(unit.skuId) !== id(line.skuId)) fail('WRONG_SKU', 'Sai sản phẩm hoặc biến thể của dòng cần xếp');
-      if (id(unit.receivingDocumentId) !== id(allocation.sourceReceiptId))
-        fail('WRONG_RECEIPT', 'Sản phẩm không thuộc phiếu nhập của dòng này');
-      if (unit.inventoryStatus !== 'AVAILABLE' || unit.packedOrderId)
-        fail('UNIT_UNAVAILABLE', 'Sản phẩm này hiện không thể xếp');
-      if (id(unit.warehouseId) === id(target._id) ||
-        await PutawayScanEvent.exists({ productUnitId: unit._id }).session(session))
-        fail('UNIT_ALREADY_PLACED', 'Chiếc này đã được xác nhận. Không cộng thêm.');
-      const source = await WarehouseLocation.findOne({ _id: unit.warehouseId,
-        warehouseType: 'FINISHED_GOODS', layoutBin: { $ne: true },
-        isDeleted: { $ne: true } }).session(session);
-      if (!source) fail('UNIT_NOT_IN_STAGING', 'Sản phẩm không còn ở khu chờ xếp');
-      let destinationBatchId = unit.batchId;
-      if (unit.batchId) {
-        const sourceBatch = await FinishedGoodsBatch.findOne({ _id: unit.batchId,
-          skuId: unit.skuId, locationId: source._id }).session(session);
-        if (!sourceBatch) fail('BATCH_SOURCE_MISMATCH', 'Lô hàng không khớp nguồn của barcode');
-        const batchMoved = await FinishedGoodsBatch.updateOne({ _id: sourceBatch._id,
-          $expr: { $gt: [{ $subtract: ['$currentOnHandQty',
-            { $ifNull: ['$reservedPickQty', 0] }] }, 0] } },
-        { $inc: { currentOnHandQty: -1 } }, { session });
-        if (!batchMoved.modifiedCount) fail('BATCH_CHANGED', 'Số hàng trong lô vừa thay đổi');
-        // A batch represents stock at one physical location. Split the received batch as scans place units.
-        const destinationBatch = await FinishedGoodsBatch.findOneAndUpdate({
-          batchCode: `FGP-${sourceBatch._id}-${target._id}`,
-        }, { $setOnInsert: { skuId: sourceBatch.skuId, skuBarcode: sourceBatch.skuBarcode,
-          locationId: target._id, fifoInboundTimestamp: sourceBatch.fifoInboundTimestamp },
-          $inc: { initialQty: 1, labeledQty: 1, currentOnHandQty: 1 } },
-        { upsert: true, new: true, session });
-        destinationBatchId = destinationBatch._id;
-      }
-      const moved = await ProductUnit.updateOne({ _id: unit._id, warehouseId: source._id,
-        inventoryStatus: 'AVAILABLE', packedOrderId: null },
-      { $set: { warehouseId: target._id,
-        ...(destinationBatchId ? { batchId: destinationBatchId } : {}) } }, { session });
-      if (!moved.modifiedCount) fail('UNIT_CHANGED', 'Sản phẩm vừa được xử lý ở thiết bị khác');
-      const from = await WarehouseLocation.updateOne({ _id: source._id,
-        currentOccupancy: { $gte: 1 } }, { $inc: { currentOccupancy: -1 } }, { session });
-      if (!from.modifiedCount) fail('SOURCE_MISMATCH', 'Số hàng ở khu chờ cần đối soát');
-      const to = await WarehouseLocation.updateOne({ _id: target._id, status: 'ACTIVE',
-        plannedReservedQty: { $gte: 1 },
-        $expr: { $lte: [{ $add: ['$currentOccupancy', '$plannedReservedQty'] }, '$maxCapacity'] } },
-      { $inc: { currentOccupancy: 1, plannedReservedQty: -1 } }, { session });
-      if (!to.modifiedCount) fail('BIN_CHANGED', 'Ô hoặc chỗ giữ đã thay đổi');
-      const progress = await PutawayAllocation.updateOne({ _id: allocation._id,
-        status: 'CONFIRMED', version: allocation.version,
-        [`lines.${lineIndex}.lineId`]: line.lineId },
-      { $inc: { [`lines.${lineIndex}.placedQuantity`]: 1, version: 1 } }, { session });
-      if (!progress.modifiedCount) fail('TASK_CHANGED', 'Tiến độ vừa thay đổi ở thiết bị khác');
-      await PutawayScanEvent.create([{ requestId, allocationId: allocation._id,
-        lineId: line.lineId, productUnitId: unit._id, barcode,
-        sourceLocationId: source._id, targetLocationId: target._id, actorId: user._id }], { session });
-      await SystemLog.create([{ actorId: user._id, actorRole: user.roleCode,
-        majorFeature: 'WAREHOUSE_PUTAWAY', subFeature: 'FINISHED_GOODS', action: 'PLACE_UNIT',
-        targetCollection: 'product_units', targetId: unit._id, targetCode: barcode,
-        beforeSnapshot: { warehouseId: source._id }, afterSnapshot: { warehouseId: target._id,
-          allocationId: allocation._id, lineId: line.lineId } }], { session });
+      await placeUnitInTransaction({ session, allocation, lineIndex, target, barcode, requestId, user });
       result = { barcode, targetLocationId: id(target._id), alreadyAccepted: false };
     });
   const task = await getPutawayTask(allocationId, lineId);
@@ -265,7 +300,172 @@ export async function scanPutawayUnit(user, allocationId, lineId, input) {
   } finally { await session.endSession(); }
 }
 
-/** Records a shortage for manager review without releasing reserved capacity yet. */
+// ---------------------------------------------------------------------------------------------
+// Xếp hàng loạt: chọn các tem đã in của một phiếu, quét mã ô một lần, hệ thống xếp cả nhóm.
+// ---------------------------------------------------------------------------------------------
+// Xem trước nhận tới 2000 tem; mỗi lần xếp (một giao dịch) tối đa 200 chiếc, giao diện tự chia phần.
+const BULK_PLAN_LIMIT = 2000;
+const BULK_PLACE_LIMIT = 200;
+// Chuẩn hóa chuỗi: bỏ khoảng trắng và viết hoa
+const upper = (value) => String(value || '').trim().toUpperCase();
+
+/** Kiểm tra id phiếu nhập và các barcode đã chọn (không trùng, từ 1 tới giới hạn). */
+const bulkInput = (receiptId, barcodes, limit) => {
+  if (!mongoose.isValidObjectId(receiptId)) fail('INVALID_RECEIPT', 'Phiếu nhập không hợp lệ', 400);
+  if (!Array.isArray(barcodes) || !barcodes.length) fail('INVALID_BARCODES', 'Chọn ít nhất một tem để xếp', 400);
+  const list = [...new Set(barcodes.map((value) => String(value || '').trim()).filter(Boolean))];
+  if (!list.length || list.length !== barcodes.length) fail('INVALID_BARCODES', 'Danh sách tem có mã trống hoặc trùng', 400);
+  if (list.length > limit) fail('TOO_MANY_BARCODES', `Mỗi lần tối đa ${limit} chiếc`, 400);
+  return list;
+};
+
+/** Các dòng phân bổ đã xác nhận của phiếu nhập còn nhận thêm được sản phẩm (phân bổ cũ nhất trước). */
+const openReceiptLines = (allocations) => allocations.flatMap((allocation) => allocation.lines
+  .map((line, lineIndex) => ({ allocation, line, lineIndex }))
+  .filter(({ line }) => !pendingIssue(line) && remainingQuantity(line) > 0));
+
+/**
+ * UC-064 - Kế hoạch chỉ đọc: gom các sản phẩm đã chọn của phiếu theo ô mà chúng sẽ được xếp vào.
+ * Sản phẩm được rải vào các dòng đang mở của SKU (ô ưu tiên trước, sau đó theo thứ tự); sản phẩm không xếp được sẽ được liệt kê kèm lý do.
+ */
+export async function bulkPutawayPlan(receiptId, barcodes, preferredLocationCode = '') {
+  const list = bulkInput(receiptId, barcodes, BULK_PLAN_LIMIT);
+  const [allocations, units] = await Promise.all([
+    PutawayAllocation.find({ sourceReceiptId: receiptId, status: 'CONFIRMED' }).sort({ confirmedAt: 1, _id: 1 }).lean(),
+    ProductUnit.find({ barcode: { $in: list } }).select('barcode skuId receivingDocumentId warehouseId inventoryStatus packedOrderId').lean(),
+  ]);
+  if (!allocations.length) fail('RECEIPT_NOT_ASSIGNED', 'Phiếu chưa có hàng được giao xếp', 404);
+  const unitByBarcode = new Map(units.map((unit) => [unit.barcode, unit]));
+  const [placedEvents, stagingLocations] = await Promise.all([
+    // UC-064, UC-101 - Chỉ lấy lượt xếp thuộc các phân bổ của phiếu nhập này (bỏ qua lượt xếp của lần nhập trước)
+    PutawayScanEvent.find({ productUnitId: { $in: units.map((unit) => unit._id) },
+      allocationId: { $in: allocations.map((allocation) => allocation._id) } }).select('productUnitId').lean(),
+    WarehouseLocation.find({ _id: { $in: units.map((unit) => unit.warehouseId).filter(Boolean) },
+      warehouseType: 'FINISHED_GOODS', layoutBin: { $ne: true }, isDeleted: { $ne: true } }).select('_id').lean(),
+  ]);
+  const placed = new Set(placedEvents.map((event) => id(event.productUnitId)));
+  const staging = new Set(stagingLocations.map((location) => id(location._id)));
+  // Ô người xếp đã chọn (vd B-01-T2-O1) được nhận tem trước; phần dư mới rải sang các ô khác của SKU.
+  const preferred = preferredLocationCode ? await WarehouseLocation.findOne({ locationCode: upper(preferredLocationCode),
+    warehouseType: 'FINISHED_GOODS', isDeleted: { $ne: true } }).select('_id').lean() : null;
+  const lines = openReceiptLines(allocations).map((entry) => ({ ...entry, left: remainingQuantity(entry.line) }))
+    .sort((a, b) => Number(id(b.line.targetLocationId) === id(preferred?._id)) - Number(id(a.line.targetLocationId) === id(preferred?._id)));
+  const invalid = [];
+  const assigned = new Map(); // targetLocationId -> [{ barcode, skuId }]
+  for (const barcode of list) {
+    const unit = unitByBarcode.get(barcode);
+    // Ghi nhận một barcode không xếp được kèm lý do
+    const reject = (reason) => invalid.push({ barcode, reason });
+    if (!unit) { reject('Không tìm thấy barcode'); continue; }
+    if (id(unit.receivingDocumentId) !== id(receiptId)) { reject('Không thuộc phiếu nhập này'); continue; }
+    if (placed.has(id(unit._id))) { reject('Đã được xếp lên kệ'); continue; }
+    if (unit.inventoryStatus !== 'AVAILABLE' || unit.packedOrderId) { reject('Chiếc này hiện không thể xếp'); continue; }
+    if (!staging.has(id(unit.warehouseId))) { reject('Không còn ở khu chờ xếp'); continue; }
+    const slot = lines.find((entry) => entry.left > 0 && id(entry.line.skuId) === id(unit.skuId));
+    if (!slot) { reject('SKU này không còn số lượng cần xếp (hoặc đang chờ quản lý xử lý)'); continue; }
+    slot.left -= 1;
+    const key = id(slot.line.targetLocationId);
+    if (!assigned.has(key)) assigned.set(key, []);
+    assigned.get(key).push({ barcode, skuId: id(unit.skuId) });
+  }
+  const [locations, skus] = await Promise.all([
+    WarehouseLocation.find({ _id: { $in: [...assigned.keys()] } }).select('locationCode status isFrozenForStocktake').lean(),
+    Sku.find({ _id: { $in: [...new Set(units.map((unit) => id(unit.skuId)))] } })
+      .select('skuCode color size productId').populate('productId', 'productName').lean(),
+  ]);
+  const locationById = new Map(locations.map((location) => [id(location._id), location]));
+  const skuById = new Map(skus.map((sku) => [id(sku._id), sku]));
+  const groups = [...assigned.entries()].map(([locationId, items]) => {
+    const location = locationById.get(locationId);
+    const bySku = new Map();
+    for (const item of items) bySku.set(item.skuId, (bySku.get(item.skuId) || 0) + 1);
+    return {
+      locationId, locationCode: location?.locationCode || '',
+      blockedReason: !location || location.status !== 'ACTIVE' ? 'Ô hiện không hoạt động'
+        : location.isFrozenForStocktake ? 'Ô đang khóa để kiểm kê' : null,
+      barcodes: items.map((item) => item.barcode),
+      skus: [...bySku.entries()].map(([skuId, quantity]) => {
+        const sku = skuById.get(skuId);
+        return { skuId, quantity, skuCode: sku?.skuCode || '', productName: sku?.productId?.productName || '',
+          color: sku?.color || '', size: sku?.size || '' };
+      }),
+    };
+  }).sort((a, b) => a.locationCode.localeCompare(b.locationCode));
+  return { groups, invalid, total: list.length };
+}
+
+/**
+ * UC-064 - Xếp mọi sản phẩm đã chọn vào ô vừa quét trong MỘT transaction: chỉ quét mã ô một lần cho cả nhóm.
+ * Sản phẩm chỉ được điền vào các dòng có ô đích là ô vừa quét. Một sản phẩm lỗi sẽ rollback cả nhóm.
+ * Gửi lại với cùng requestId không bao giờ xếp một sản phẩm hai lần.
+ */
+export async function bulkPlaceUnits(user, receiptId, input = {}) {
+  const list = bulkInput(receiptId, input.barcodes, BULK_PLACE_LIMIT);
+  const requestId = String(input.requestId || '').trim();
+  const scanned = upper(input.locationBarcode);
+  if (requestId.length < 8 || requestId.length > 100 || !scanned) fail('INVALID_SCAN', 'Thông tin quét không hợp lệ', 400);
+  // Mã request riêng cho từng barcode trong nhóm
+  const unitRequestId = (barcode) => `${requestId}:${barcode}`;
+
+  // Gửi lại cùng requestId (mất mạng rồi thử lại): trả kết quả cũ, không xếp lần hai.
+  const prior = await PutawayScanEvent.find({ requestId: { $in: list.map(unitRequestId) } }).select('targetLocationId').lean();
+  if (prior.length) {
+    if (prior.length !== list.length) fail('REQUEST_REUSED', 'Yêu cầu xếp đã được dùng cho danh sách tem khác');
+    const location = await WarehouseLocation.findById(prior[0].targetLocationId).select('locationCode').lean();
+    return { placed: list.length, locationCode: location?.locationCode || '', alreadyAccepted: true };
+  }
+
+  const session = await mongoose.startSession();
+  let outcome;
+  try {
+    await session.withTransaction(async () => {
+      const allocations = await PutawayAllocation.find({ sourceReceiptId: receiptId, status: 'CONFIRMED' })
+        .sort({ confirmedAt: 1, _id: 1 }).session(session);
+      if (!allocations.length) fail('RECEIPT_NOT_ASSIGNED', 'Phiếu chưa có hàng được giao xếp', 404);
+      const lines = openReceiptLines(allocations);
+      const targets = await WarehouseLocation.find({ _id: { $in: [...new Set(lines.map(({ line }) => id(line.targetLocationId)))] },
+        layoutBin: true, warehouseType: 'FINISHED_GOODS', isDeleted: { $ne: true } }).session(session);
+      const target = targets.find((location) => upper(location.barcode) === scanned || upper(location.locationCode) === scanned);
+      if (!target) fail('WRONG_LOCATION', 'Mã ô này không thuộc các ô được phân bổ cho tem đã chọn.');
+      if (target.status !== 'ACTIVE' || target.isFrozenForStocktake) fail('BIN_UNAVAILABLE', `Ô ${target.locationCode} hiện không hoạt động`);
+      const units = await ProductUnit.find({ barcode: { $in: list } }).select('barcode skuId').session(session).lean();
+      const skuByBarcode = new Map(units.map((unit) => [unit.barcode, id(unit.skuId)]));
+      const touched = new Map();
+      for (const barcode of list) {
+        const skuId = skuByBarcode.get(barcode);
+        if (!skuId) fail('UNIT_NOT_FOUND', `${barcode}: không tìm thấy barcode sản phẩm`, 404);
+        const slot = lines.find(({ line }) => id(line.targetLocationId) === id(target._id)
+          && id(line.skuId) === skuId && remainingQuantity(line) > 0);
+        if (!slot) fail('NO_SLOT_IN_BIN', `${barcode}: ô ${target.locationCode} không còn chỗ được phân bổ cho sản phẩm này. Hãy kiểm tra lại các tem đã chọn.`);
+        try {
+          await placeUnitInTransaction({ session, allocation: slot.allocation, lineIndex: slot.lineIndex, target,
+            barcode, requestId: unitRequestId(barcode), user, bulkRequestId: requestId });
+        } catch (error) {
+          if (error.status) error.message = `${barcode}: ${error.message}`;
+          throw error;
+        }
+        touched.set(`${id(slot.allocation._id)}:${id(slot.line.lineId)}`,
+          { allocationId: id(slot.allocation._id), lineId: id(slot.line.lineId), skuId });
+      }
+      outcome = { placed: list.length, locationCode: target.locationCode, targetLocationId: id(target._id),
+        alreadyAccepted: false, lines: [...touched.values()] };
+    });
+  } catch (error) {
+    if (error.code === 11000) fail('UNIT_ALREADY_PLACED', 'Có chiếc trong danh sách vừa được xếp ở thiết bị khác. Hãy tải lại và chọn lại tem.');
+    throw error;
+  } finally { await session.endSession(); }
+
+  for (const line of outcome.lines) {
+    const event = { warehouseType: 'FINISHED_GOODS', ...line, targetLocationId: outcome.targetLocationId,
+      locationCode: outcome.locationCode, reason: 'PUTAWAY_BULK' };
+    publishRealtime('warehouse-putaway:changed', event);
+    publishRealtime('finished-goods:changed', { ...event, direction: 'PUTAWAY' });
+  }
+  const { lines, targetLocationId, ...result } = outcome;
+  return result;
+}
+
+/** UC-064 - Ghi nhận báo thiếu hàng để quản lý xem xét, chưa trả lại sức chứa đã giữ. */
 export async function reportPutawayShortage(user, allocationId, lineId, reason) {
   const text = String(reason || '').trim();
   if (!text || text.length > 500) fail('REASON_REQUIRED', 'Cần ghi lý do thiếu hàng', 400);
@@ -287,12 +487,18 @@ export async function reportPutawayShortage(user, allocationId, lineId, reason) 
     targetCollection: 'putaway_allocations', targetId: allocation._id,
     afterSnapshot: { lineId, quantity: remainingQuantity(line), reason: text } });
   publishRealtime('warehouse-putaway:changed', { allocationId: id(allocationId), lineId: id(lineId), reason: 'SHORTAGE_REPORTED' });
+  notifyWorkflow({ actor: user, type: 'STOCK_ALERT', priority: 'HIGH',
+    roles: { WAREHOUSE_MANAGER: '/warehouse/layout' },
+    title: `Báo thiếu khi xếp kệ: ${allocation.allocationCode || 'phiếu phân bổ'}`,
+    message: `${user?.fullName || 'Nhân viên kho'} báo thiếu ${remainingQuantity(line)} sản phẩm. Lý do: ${text}`,
+    metadata: { allocationId: id(allocationId), lineId: id(lineId) } });
   return getPutawayTask(allocationId, lineId);
 }
 
-/** Manager either waives the missing quantity or returns the task for scanning. */
+/** UC-061 - Quản lý chấp nhận bỏ qua phần thiếu hoặc trả công việc về để nhân viên quét tiếp. */
 export async function resolvePutawayShortage(user, allocationId, lineId, accept) {
   const session = await mongoose.startSession();
+  let reporterId = null;
   try {
     await session.withTransaction(async () => {
       const allocation = await PutawayAllocation.findOne({ _id: allocationId,
@@ -300,6 +506,7 @@ export async function resolvePutawayShortage(user, allocationId, lineId, accept)
       const index = allocation?.lines.findIndex((line) => id(line.lineId) === id(lineId));
       if (index == null || index < 0) fail('TASK_NOT_FOUND', 'Không tìm thấy báo thiếu', 404);
       const line = allocation.lines[index];
+      reporterId = line.shortageReportedByUserId || null;
       if (!pendingIssue(line)) fail('ISSUE_NOT_FOUND', 'Dòng này không có báo thiếu đang chờ');
       const remaining = remainingQuantity(line);
       if (remaining !== line.reportedShortageQuantity) fail('TASK_CHANGED', 'Tiến độ đã đổi, cần đối soát');
@@ -330,11 +537,19 @@ export async function resolvePutawayShortage(user, allocationId, lineId, accept)
       allocationId: id(allocationId), lineId: id(lineId), reason: 'SHORTAGE_RESOLVED' });
     publishRealtime('finished-goods:changed', { warehouseType: 'FINISHED_GOODS', direction: 'PUTAWAY',
       allocationId: id(allocationId), lineId: id(lineId), reason: 'SHORTAGE_RESOLVED' });
+    notifyWorkflow({ actor: user, type: 'STOCK_ALERT',
+      users: reporterId ? [{ userId: reporterId, role: 'WAREHOUSE_STAFF', url: ROLE_PAGES.WAREHOUSE_STAFF.putaway }] : [],
+      roles: reporterId ? {} : { WAREHOUSE_STAFF: ROLE_PAGES.WAREHOUSE_STAFF.putaway },
+      title: `Quản lý đã xử lý báo thiếu: ${task.allocationCode || ''}`.trim(),
+      message: accept
+        ? `Quản lý kho chấp nhận thiếu ${task.skuCode || ''} ô ${task.locationCode || ''}; dòng này không cần xếp thêm.`
+        : `Quản lý kho không chấp nhận báo thiếu ${task.skuCode || ''} ô ${task.locationCode || ''}. Vui lòng tìm và xếp tiếp phần còn lại.`,
+      metadata: { allocationId: id(allocationId), lineId: id(lineId), accept: Boolean(accept) } });
     return task;
   } finally { await session.endSession(); }
 }
 
-/** Summarizes a rack from current unit locations, not historical scan counts. */
+/** UC-022 - Tổng hợp hàng trong một kệ theo vị trí hiện tại của sản phẩm, không theo số lượt quét trong quá khứ. */
 export async function rackContents(rackId) {
   if (!mongoose.isValidObjectId(rackId)) fail('INVALID_ID', 'Kệ không hợp lệ', 400);
   const layout = await WarehouseLayout.findOne({ warehouseType: 'FINISHED_GOODS' }).lean();
@@ -383,7 +598,7 @@ export async function rackContents(rackId) {
     return { binId: bin._id, locationCode: bin.locationCode, warehouseType: bin.warehouseType,
       floorNo: bin.floorNo, binNo: bin.binNo, capacity: bin.maxCapacity,
       actual: actualUnits, pending: pendingUnits,
-      // Raw-material bins track occupancy in mixed units, so free space comes from the stored counter.
+      // Ô kho nguyên phụ liệu theo dõi sức chứa với nhiều đơn vị khác nhau, nên chỗ trống lấy từ bộ đếm đã lưu.
       available: isRaw ? Math.max(0, Number(bin.maxCapacity || 0) - Number(bin.currentOccupancy || 0))
         : Math.max(0, bin.maxCapacity - actualUnits - pendingUnits),
       materials,
@@ -409,7 +624,7 @@ export async function rackContents(rackId) {
     bins: items };
 }
 
-/** Lists roll and lot barcodes in a raw-material bin with their remaining quantity. */
+/** UC-022 - Liệt kê barcode cuộn và lô trong một ô kho nguyên phụ liệu cùng số lượng còn lại. */
 async function binMaterialBarcodes(bin, page, limit) {
   const [rolls, lots] = await Promise.all([
     FabricRoll.find({ locationId: bin._id, isDeleted: { $ne: true },
@@ -440,7 +655,7 @@ async function binMaterialBarcodes(bin, page, limit) {
     units: rows.slice((page - 1) * limit, page * limit) };
 }
 
-/** Paginates current unit barcodes and the employee/time of their accepted putaway scan. */
+/** UC-022 - Phân trang barcode sản phẩm đang ở ô, kèm nhân viên và thời điểm quét xếp được chấp nhận. */
 export async function binUnits(binId, pageInput) {
   if (!mongoose.isValidObjectId(binId)) fail('INVALID_ID', 'Ô không hợp lệ', 400);
   const page = Math.max(1, Math.min(100000, Number(pageInput) || 1));
@@ -454,10 +669,11 @@ export async function binUnits(binId, pageInput) {
     ProductUnit.find({ warehouseId: bin._id, inventoryStatus: 'AVAILABLE' })
       .select('barcode skuId').sort({ _id: 1 }).skip((page - 1) * limit).limit(limit).lean(),
   ]);
+  // UC-064 - Một chiếc có thể có nhiều lượt xếp (nhập lại hàng hoàn): sắp tăng dần để Map giữ lượt xếp mới nhất
   const events = await PutawayScanEvent.find({ productUnitId: { $in: units.map((unit) => unit._id) } })
-    .select('productUnitId actorId createdAt').populate('actorId', 'fullName employeeCode').lean();
+    .sort({ createdAt: 1 }).select('productUnitId actorId createdAt').populate('actorId', 'fullName employeeCode').lean();
   const eventByUnit = new Map(events.map((event) => [id(event.productUnitId), event]));
-  // Name each unit so managers can tell products apart in the barcode list.
+  // Đặt tên cho từng sản phẩm để quản lý phân biệt được trong danh sách barcode.
   const skus = await Sku.find({ _id: { $in: [...new Set(units.map((unit) => id(unit.skuId)))] } })
     .select('skuCode productId color size').lean();
   const products = await Product.find({ _id: { $in: skus.map((sku) => sku.productId) } })
@@ -475,7 +691,7 @@ export async function binUnits(binId, pageInput) {
   }) };
 }
 
-/** Lists unresolved shortages for a manager without loading task details on the staff screen. */
+/** UC-061 - Liệt kê các báo thiếu chưa xử lý cho quản lý mà không tải chi tiết công việc trên màn hình nhân viên. */
 export async function listPutawayIssues() {
   const allocations = await PutawayAllocation.find({ status: 'CONFIRMED',
     'lines.reportedShortageQuantity': { $gt: 0 } }).select('allocationCode lines')
@@ -488,7 +704,7 @@ export async function listPutawayIssues() {
     reportedAt: line.shortageReportedAt })));
 }
 
-/** Reports an already accepted mistaken scan without silently undoing physical stock. */
+/** UC-064 - Báo sự cố cho một lượt quét nhầm đã được chấp nhận mà không tự động hoàn tác tồn kho thật. */
 export async function reportPutawayIncident(user, allocationId, lineId, input) {
   const reason = String(input.reason || '').trim();
   const barcode = String(input.barcode || '').trim();
@@ -504,10 +720,16 @@ export async function reportPutawayIncident(user, allocationId, lineId, input) {
     majorFeature: 'WAREHOUSE_PUTAWAY', subFeature: 'INCIDENT', action: 'REPORT_INCIDENT',
     targetCollection: 'putaway_incidents', targetId: incident._id,
     afterSnapshot: { allocationId, lineId, barcode, reason } });
+  publishRealtime('warehouse-putaway:changed', { allocationId: id(allocationId), lineId: id(lineId), reason: 'INCIDENT_REPORTED' });
+  notifyWorkflow({ actor: user, type: 'STOCK_ALERT', priority: 'HIGH',
+    roles: { WAREHOUSE_MANAGER: '/warehouse/layout' },
+    title: 'Sự cố khi xếp kệ',
+    message: `${user?.fullName || 'Nhân viên kho'} báo sự cố${barcode ? ` (tem ${barcode})` : ''}: ${reason}`,
+    metadata: { incidentId: id(incident._id), allocationId: id(allocationId), lineId: id(lineId) } });
   return incident;
 }
 
-/** Shows manager review items while keeping shortage decisions separate from incidents. */
+/** UC-061 - Hiển thị các mục cần quản lý xem xét, tách riêng quyết định báo thiếu với sự cố. */
 export async function listPutawayIncidents() {
   const incidents = await PutawayIncident.find({ status: 'OPEN' })
     .select('allocationId lineId barcode reason createdAt reportedByUserId')
@@ -517,7 +739,7 @@ export async function listPutawayIncidents() {
     reportedBy: item.reportedByUserId?.fullName || item.reportedByUserId?.employeeCode }));
 }
 
-/** Acknowledges manager review; any stock correction remains a separate audited operation. */
+/** UC-061 - Ghi nhận quản lý đã xem xét; việc điều chỉnh tồn (nếu có) là một thao tác riêng có kiểm toán. */
 export async function reviewPutawayIncident(user, incidentId, note) {
   if (!mongoose.isValidObjectId(incidentId)) fail('INVALID_ID', 'Sự cố không hợp lệ', 400);
   const reviewNote = String(note || '').trim();
@@ -530,5 +752,31 @@ export async function reviewPutawayIncident(user, incidentId, note) {
     majorFeature: 'WAREHOUSE_PUTAWAY', subFeature: 'INCIDENT', action: 'REVIEW_INCIDENT',
     targetCollection: 'putaway_incidents', targetId: incident._id,
     afterSnapshot: { reviewNote } });
+  publishRealtime('warehouse-putaway:changed', { allocationId: id(incident.allocationId), lineId: id(incident.lineId), reason: 'INCIDENT_REVIEWED' });
+  notifyWorkflow({ actor: user, type: 'STOCK_ALERT',
+    users: [{ userId: incident.reportedByUserId, role: 'WAREHOUSE_STAFF', url: ROLE_PAGES.WAREHOUSE_STAFF.putaway }],
+    title: 'Quản lý đã xử lý sự cố xếp kệ',
+    message: `Sự cố "${incident.reason}" đã được xử lý: ${reviewNote}`,
+    metadata: { incidentId: id(incident._id) } });
   return incident;
+}
+
+/** UC-057 - Các tem sẵn có của sản phẩm còn chờ ở khu chưa xếp, thuộc phiếu nhập đã có công việc xếp kệ.
+ * In tem không bao giờ cấp barcode mới hay thay đổi tồn kho. */
+export async function listUnplacedReceiptLabels(receiptId) {
+  const confirmed = await PutawayAllocation.exists({ sourceReceiptId: receiptId, status: 'CONFIRMED' });
+  if (!confirmed) throw Object.assign(new Error('Phiếu chưa có hàng được giao xếp'), { code: 'RECEIPT_NOT_ASSIGNED', status: 404 });
+  const source = await WarehouseLocation.findOne({ warehouseType: 'FINISHED_GOODS',
+    isSystemUnplaced: true, isDeleted: { $ne: true } }).select('_id').lean();
+  const units = source ? await ProductUnit.find({ receivingDocumentId: receiptId,
+    warehouseId: source._id, inventoryStatus: 'AVAILABLE' })
+    .select('barcode skuId').sort({ barcode: 1 })
+    .populate({ path: 'skuId', select: 'skuCode color size productId',
+      populate: { path: 'productId', select: 'productName' } }).lean() : [];
+  return { labels: units.map((unit) => ({
+    barcode: unit.barcode, imageUrl: code128DataUrl(unit.barcode),
+    skuId: String(unit.skuId?._id || ''), skuCode: unit.skuId?.skuCode || '',
+    productName: unit.skuId?.productId?.productName || '',
+    color: unit.skuId?.color || '', size: unit.skuId?.size || '',
+  })), total: units.length };
 }

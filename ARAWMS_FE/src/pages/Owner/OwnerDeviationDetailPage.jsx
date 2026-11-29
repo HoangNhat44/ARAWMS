@@ -312,7 +312,7 @@ export default function OwnerDeviationDetailPage() {
                                   fontWeight: 600,
                                 }}
                               >
-                                {r.rollCode || `C-${rIdx + 1}`}: {r.lengthMeters}m
+                                {r.rollCode || `C-${rIdx + 1}`}: {r.lengthMeters} mét
                               </span>
                             ))}
                           </div>

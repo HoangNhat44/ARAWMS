@@ -72,6 +72,98 @@ export const listSuppliers = async (filters = {}) => {
   });
 };
 
+const escapeRegex = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const normalizeVnPhone = (phone) => {
+  const cleaned = String(phone || '').replace(/[\s.-]+/g, '');
+  if (cleaned.startsWith('+84')) return `0${cleaned.slice(3)}`;
+  if (cleaned.startsWith('84') && cleaned.length === 11) return `0${cleaned.slice(2)}`;
+  return cleaned;
+};
+
+/**
+ * Kiểm tra toàn bộ các trường không được trùng lặp của Nhà cung ứng (Create & Update):
+ * supplierCode, taxCode, supplierName, phone, email, bankInfo.accountNo
+ */
+async function assertSupplierUniqueFields(payload, excludeSupplierId = null) {
+  const baseExclude = excludeSupplierId ? { _id: { $ne: excludeSupplierId } } : {};
+  const checks = [];
+
+  if (payload.supplierCode && String(payload.supplierCode).trim()) {
+    const code = String(payload.supplierCode).trim().toUpperCase();
+    checks.push(
+      Supplier.findOne({ ...baseExclude, supplierCode: new RegExp(`^${escapeRegex(code)}$`, 'i') })
+        .select('supplierCode supplierName')
+        .lean()
+        .then((dup) => (dup ? `Mã nhà cung ứng "${code}" đã tồn tại (${dup.supplierName}).` : null))
+    );
+  }
+
+  if (payload.taxCode && String(payload.taxCode).trim()) {
+    const tax = String(payload.taxCode).trim();
+    checks.push(
+      Supplier.findOne({ ...baseExclude, taxCode: new RegExp(`^${escapeRegex(tax)}$`, 'i') })
+        .select('supplierCode supplierName taxCode')
+        .lean()
+        .then((dup) => (dup ? `Mã số thuế "${tax}" đã được đăng ký cho NCC ${dup.supplierCode} (${dup.supplierName}).` : null))
+    );
+  }
+
+  if (payload.supplierName && String(payload.supplierName).trim()) {
+    const cleanName = String(payload.supplierName).trim().replace(/\s+/g, ' ');
+    checks.push(
+      Supplier.findOne({ ...baseExclude, supplierName: new RegExp(`^${escapeRegex(cleanName)}$`, 'i') })
+        .select('supplierCode supplierName')
+        .lean()
+        .then((dup) => (dup ? `Tên doanh nghiệp "${cleanName}" đã tồn tại (${dup.supplierCode}).` : null))
+    );
+  }
+
+  if (payload.phone && String(payload.phone).trim()) {
+    const normPhone = normalizeVnPhone(payload.phone);
+    const altPhone = normPhone.startsWith('0') ? `+84${normPhone.slice(1)}` : normPhone;
+    checks.push(
+      Supplier.findOne({
+        ...baseExclude,
+        phone: { $in: [normPhone, altPhone, String(payload.phone).trim()] },
+      })
+        .select('supplierCode supplierName phone')
+        .lean()
+        .then((dup) => (dup ? `Số điện thoại "${normPhone}" đã thuộc về NCC ${dup.supplierCode} (${dup.supplierName}).` : null))
+    );
+  }
+
+  if (payload.email && String(payload.email).trim()) {
+    const cleanEmail = String(payload.email).trim().toLowerCase();
+    checks.push(
+      Supplier.findOne({ ...baseExclude, email: new RegExp(`^${escapeRegex(cleanEmail)}$`, 'i') })
+        .select('supplierCode supplierName email')
+        .lean()
+        .then((dup) => (dup ? `Email "${cleanEmail}" đã thuộc về NCC ${dup.supplierCode} (${dup.supplierName}).` : null))
+    );
+  }
+
+  if (payload.bankInfo?.accountNo && String(payload.bankInfo.accountNo).trim()) {
+    const cleanAcc = String(payload.bankInfo.accountNo).replace(/\s+/g, '').toUpperCase();
+    checks.push(
+      Supplier.findOne({
+        ...baseExclude,
+        'bankInfo.accountNo': new RegExp(`^${escapeRegex(cleanAcc)}$`, 'i'),
+      })
+        .select('supplierCode supplierName bankInfo')
+        .lean()
+        .then((dup) => (dup ? `Số tài khoản ngân hàng "${cleanAcc}" đã được đăng ký cho NCC ${dup.supplierCode} (${dup.supplierName}).` : null))
+    );
+  }
+
+  const conflicts = (await Promise.all(checks)).filter(Boolean);
+  if (conflicts.length > 0) {
+    const err = new Error(conflicts.join(' '));
+    err.statusCode = 409;
+    throw err;
+  }
+}
+
 /**
  * UC 02: Add Material Suppliers (<<Extend>>)
  */
@@ -82,33 +174,29 @@ export const createSupplier = async (payload) => {
     code = `SUP-${String(count + 1).padStart(3, '0')}`;
   }
 
-  const existing = await Supplier.findOne({ supplierCode: code });
-  if (existing) {
-    const err = new Error(`Mã nhà cung ứng ${code} đã tồn tại trong hệ thống`);
-    err.statusCode = 409;
-    throw err;
-  }
+  await assertSupplierUniqueFields({ ...payload, supplierCode: code });
 
+  const cleanPhone = normalizeVnPhone(payload.phone);
   const supplier = await Supplier.create({
     supplierCode: code,
-    supplierName: String(payload.supplierName).trim(),
+    supplierName: String(payload.supplierName).trim().replace(/\s+/g, ' '),
     taxCode: payload.taxCode ? String(payload.taxCode).trim() : '',
     representativeName: payload.representativeName ? String(payload.representativeName).trim() : '',
-    representativeRole: payload.representativeRole || 'Giám đốc',
+    representativeRole: payload.representativeRole ? String(payload.representativeRole).trim() : 'Giám đốc',
     contactName: payload.contactName ? String(payload.contactName).trim() : '',
-    phone: String(payload.phone).trim(),
-    email: payload.email ? String(payload.email).trim() : '',
+    phone: cleanPhone,
+    email: payload.email ? String(payload.email).trim().toLowerCase() : '',
     address: payload.address ? String(payload.address).trim() : '',
     supplyCategory: payload.supplyCategory || 'BOTH',
     paymentTermDays: Number(payload.paymentTermDays ?? 30),
     leadTimeDays: Number(payload.leadTimeDays ?? 7),
     bankInfo: {
-      bankName: payload.bankInfo?.bankName || '',
-      accountNo: payload.bankInfo?.accountNo || '',
-      accountHolder: payload.bankInfo?.accountHolder || '',
-      branchName: payload.bankInfo?.branchName || '',
+      bankName: payload.bankInfo?.bankName ? String(payload.bankInfo.bankName).trim() : '',
+      accountNo: payload.bankInfo?.accountNo ? String(payload.bankInfo.accountNo).replace(/\s+/g, '').toUpperCase() : '',
+      accountHolder: payload.bankInfo?.accountHolder ? String(payload.bankInfo.accountHolder).trim().toUpperCase() : '',
+      branchName: payload.bankInfo?.branchName ? String(payload.bankInfo.branchName).trim() : '',
     },
-    notes: payload.notes || '',
+    notes: payload.notes ? String(payload.notes).trim() : '',
     totalPayableDebt: Number(payload.totalPayableDebt || 0),
     isActive: payload.isActive !== undefined ? Boolean(payload.isActive) : true,
   });
@@ -126,6 +214,8 @@ export const updateSupplier = async (supplierId, payload) => {
     err.statusCode = 404;
     throw err;
   }
+
+  await assertSupplierUniqueFields({ ...payload, supplierCode: undefined }, supplier._id);
 
   const updatableFields = [
     'supplierName',
@@ -145,16 +235,26 @@ export const updateSupplier = async (supplierId, payload) => {
 
   updatableFields.forEach((field) => {
     if (payload[field] !== undefined) {
-      supplier[field] = payload[field];
+      if (field === 'supplierName') {
+        supplier[field] = String(payload[field]).trim().replace(/\s+/g, ' ');
+      } else if (field === 'phone') {
+        supplier[field] = normalizeVnPhone(payload[field]);
+      } else if (field === 'email') {
+        supplier[field] = String(payload[field] || '').trim().toLowerCase();
+      } else if (typeof payload[field] === 'string') {
+        supplier[field] = payload[field].trim();
+      } else {
+        supplier[field] = payload[field];
+      }
     }
   });
 
   if (payload.bankInfo) {
     supplier.bankInfo = {
-      bankName: payload.bankInfo.bankName ?? supplier.bankInfo?.bankName ?? '',
-      accountNo: payload.bankInfo.accountNo ?? supplier.bankInfo?.accountNo ?? '',
-      accountHolder: payload.bankInfo.accountHolder ?? supplier.bankInfo?.accountHolder ?? '',
-      branchName: payload.bankInfo.branchName ?? supplier.bankInfo?.branchName ?? '',
+      bankName: payload.bankInfo.bankName !== undefined ? String(payload.bankInfo.bankName).trim() : (supplier.bankInfo?.bankName ?? ''),
+      accountNo: payload.bankInfo.accountNo !== undefined ? String(payload.bankInfo.accountNo).replace(/\s+/g, '').toUpperCase() : (supplier.bankInfo?.accountNo ?? ''),
+      accountHolder: payload.bankInfo.accountHolder !== undefined ? String(payload.bankInfo.accountHolder).trim().toUpperCase() : (supplier.bankInfo?.accountHolder ?? ''),
+      branchName: payload.bankInfo.branchName !== undefined ? String(payload.bankInfo.branchName).trim() : (supplier.bankInfo?.branchName ?? ''),
     };
   }
 
@@ -163,58 +263,10 @@ export const updateSupplier = async (supplierId, payload) => {
 };
 
 /**
- * Helper: List Raw Materials Catalog for Contract Drafting & Inbound Planning
- * Optional filter by supplierId
+ * Helper: List all active Raw Materials in DB for Contract Drafting & Inbound Planning
  */
-export const listRawMaterialsCatalog = async (query = {}) => {
-  const filter = { isActive: true };
-  if (query.supplierId) {
-    filter.supplierId = query.supplierId;
-  }
-  return RawMaterial.find(filter).populate('supplierId', 'supplierCode supplierName').sort({ materialCode: 1 });
-};
-
-/**
- * Helper: Tạo nhanh một nguyên phụ liệu mới từ form hợp đồng và gắn với NCC
- */
-export const createRawMaterialQuick = async (payload) => {
-  const code = String(payload.materialCode || '').trim().toUpperCase();
-  const name = String(payload.materialName || '').trim();
-  const unit = String(payload.unit || 'METER').trim().toUpperCase();
-
-  if (!code) {
-    const err = new Error('Mã nguyên phụ liệu không được để trống.');
-    err.statusCode = 400;
-    throw err;
-  }
-  if (!name) {
-    const err = new Error('Tên nguyên phụ liệu không được để trống.');
-    err.statusCode = 400;
-    throw err;
-  }
-
-  const existing = await RawMaterial.findOne({ materialCode: code });
-  if (existing) {
-    const err = new Error(`Mã nguyên phụ liệu [${code}] đã tồn tại trong hệ thống.`);
-    err.statusCode = 409;
-    throw err;
-  }
-
-  const newMat = await RawMaterial.create({
-    materialCode: code,
-    materialName: name,
-    materialType: payload.materialType || 'FABRIC',
-    category: payload.category || (payload.materialType === 'AUXILIARY' ? 'ACCESSORY' : 'FABRIC_ROLL'),
-    unit,
-    color: payload.color || 'Theo bảng màu chuẩn',
-    gsm: Number(payload.gsm) || 200,
-    widthCm: Number(payload.widthCm) || 160,
-    unitCost: Number(payload.unitCost) || 0,
-    supplierId: payload.supplierId || null,
-    isActive: true,
-  });
-
-  return newMat;
+export const listRawMaterialsCatalog = async () => {
+  return RawMaterial.find({ isActive: true }).sort({ materialCode: 1 });
 };
 
 /**
@@ -371,80 +423,24 @@ export function generateMaterialCodeFromName(name) {
 }
 
 export async function normalizeContractMaterialsAndTotals(payload) {
-  const targetSupplierId =
-    payload.supplierId?._id ||
-    payload.supplierId?.id ||
-    payload.supplierId ||
-    null;
+  const processedContractedMaterials = Array.isArray(payload.contractedMaterials)
+    ? payload.contractedMaterials
+    : [];
 
-  // Tự động kiểm tra và tạo mới các nguyên phụ liệu nếu người dùng nhập mới trực tiếp trên hợp đồng
-  const processedContractedMaterials = [];
-  for (const item of (payload.contractedMaterials || [])) {
-    let rawId = item.rawMaterialId;
-    const isNew = item.isNewMaterial || rawId === '__NEW__' || rawId === '__CREATE_NEW__' || !rawId;
-    // Nếu là nguyên phụ liệu mới (nhập tên mới hoặc có mã)
-    if (isNew && (item.materialNameSnapshot || item.materialName || item.materialCodeSnapshot || item.materialCode)) {
-      const matName = String(item.materialNameSnapshot || item.materialName || '').trim();
-      let matCode = String(item.materialCodeSnapshot || item.materialCode || '').trim().toUpperCase();
-      if (!matCode && matName) {
-        matCode = generateMaterialCodeFromName(matName);
-      }
-
-      // Đảm bảo tính duy nhất của materialCode trong DB
-      let existing = await RawMaterial.findOne({ materialCode: matCode });
-      if (existing && isNew && !item.materialCodeSnapshot) {
-        let suffix = 1;
-        while (existing) {
-          const candidateCode = `${matCode}-${String(suffix).padStart(2, '0')}`;
-          existing = await RawMaterial.findOne({ materialCode: candidateCode });
-          if (!existing) {
-            matCode = candidateCode;
-            break;
-          }
-          suffix += 1;
-        }
-      }
-
-      const unitVal = String(item.unitSnapshot || item.unit || 'METER').trim().toUpperCase();
-      const selectedCategory = item.category || (['METER', 'YARD', 'CÂY VẢI / CUỘN'].includes(unitVal) ? 'FABRIC_ROLL' : 'ACCESSORY');
-      const resolvedMaterialType = item.materialType || (selectedCategory === 'FABRIC_ROLL' ? 'FABRIC' : 'AUXILIARY');
-
-      if (!existing) {
-        existing = await RawMaterial.create({
-          materialCode: matCode,
-          materialName: matName || matCode,
-          materialType: resolvedMaterialType,
-          category: selectedCategory,
-          unit: unitVal,
-          color: item.colorSpec || item.color || 'Theo bảng màu chuẩn',
-          gsm: Number(item.gsm) || 200,
-          widthCm: Number(item.widthCm) || 160,
-          unitCost: Number(item.unitPrice) || 0,
-          supplierId: targetSupplierId,
-          isActive: true,
-        });
-      } else if (!existing.supplierId && targetSupplierId) {
-        existing.supplierId = targetSupplierId;
-        if (item.category) existing.category = item.category;
-        await existing.save();
-      }
-      rawId = existing._id;
-      processedContractedMaterials.push({
-        ...item,
-        rawMaterialId: rawId,
-        materialCodeSnapshot: existing.materialCode,
-        materialNameSnapshot: existing.materialName,
-        unitSnapshot: item.unitSnapshot || existing.unit,
-        isNewMaterial: false,
-      });
-    } else {
-      processedContractedMaterials.push(item);
-    }
-  }
-
-  const materialIds = processedContractedMaterials.map((item) => item.rawMaterialId).filter(Boolean);
+  const materialIds = processedContractedMaterials
+    .map((item) => item.rawMaterialId?._id || item.rawMaterialId?.id || item.rawMaterialId)
+    .filter(Boolean);
   const materialsInDb = await RawMaterial.find({ _id: { $in: materialIds } }).lean();
   const materialMap = new Map(materialsInDb.map((m) => [String(m._id), m]));
+
+  for (let i = 0; i < processedContractedMaterials.length; i += 1) {
+    const rawId = processedContractedMaterials[i]?.rawMaterialId?._id || processedContractedMaterials[i]?.rawMaterialId?.id || processedContractedMaterials[i]?.rawMaterialId;
+    if (!rawId || !materialMap.has(String(rawId))) {
+      const err = new Error(`Dòng ${i + 1}: Nguyên phụ liệu được chọn không tồn tại trong danh mục.`);
+      err.statusCode = 400;
+      throw err;
+    }
+  }
 
   const defaultVatRate = Number(payload.commercialTerms?.vatRatePct ?? 8);
   let subtotalAmount = 0;
@@ -565,6 +561,13 @@ export const draftContractFramework = async (payload, currentUserId) => {
     err.statusCode = 404;
     throw err;
   }
+  if (supplier.isActive === false) {
+    const err = new Error(
+      `Nhà cung ứng ${supplier.supplierCode} (${supplier.supplierName}) đang ở trạng thái ngừng hợp tác, không thể lập hợp đồng mới.`
+    );
+    err.statusCode = 400;
+    throw err;
+  }
 
   const accountantId = await resolveAccountantUserId(currentUserId || payload.draftedByAccountantId);
   const count = await SupplierContract.countDocuments();
@@ -572,9 +575,11 @@ export const draftContractFramework = async (payload, currentUserId) => {
     ? String(payload.contractCode).trim().toUpperCase()
     : `HDK-${new Date().getFullYear()}-${String(count + 1).padStart(3, '0')}`;
 
-  const existingCode = await SupplierContract.findOne({ contractCode });
+  const existingCode = await SupplierContract.findOne({
+    contractCode: new RegExp(`^${escapeRegex(contractCode)}$`, 'i'),
+  }).lean();
   if (existingCode) {
-    const err = new Error(`Mã hợp đồng ${contractCode} đã tồn tại`);
+    const err = new Error(`Số hợp đồng "${contractCode}" đã tồn tại trong hệ thống.`);
     err.statusCode = 409;
     throw err;
   }
@@ -590,6 +595,12 @@ export const draftContractFramework = async (payload, currentUserId) => {
     paymentInstallmentsCount,
     paymentSchedule,
   } = await normalizeContractMaterialsAndTotals(payload);
+
+  if (totalContractAmount <= 0) {
+    const err = new Error('Tổng giá trị hợp đồng phải lớn hơn 0 VND.');
+    err.statusCode = 400;
+    throw err;
+  }
 
   const contract = await SupplierContract.create({
     contractCode,
@@ -614,11 +625,11 @@ export const draftContractFramework = async (payload, currentUserId) => {
         payload.buyerInfo?.companyName ||
         'CÔNG TY TNHH THỜI TRANG & KHO VẬN ARA (ARASTORE)',
       taxCode: payload.buyerInfo?.taxCode || '0109888999',
-      representativeName: payload.buyerInfo?.representativeName || 'Trần Hoàng Chủ Tịch',
+      representativeName: payload.buyerInfo?.representativeName || 'Đinh Trần Duy Hùng',
       representativeRole: payload.buyerInfo?.representativeRole || 'Chủ sở hữu / Giám đốc',
       receivingWarehouseAddress:
         payload.buyerInfo?.receivingWarehouseAddress ||
-        'Kho Tổng Nguyên Phụ Liệu AraStore – KCN Tân Bình, TP.HCM',
+        'Khu tái định cư Ngọc Chi, Vĩnh Thanh, Hà Nội',
     },
     commercialTerms: {
       currency: 'VND',
@@ -858,16 +869,22 @@ export const amendContractVersion = async (contractId, payload, currentUserId) =
 
   // Generate next version contract code, e.g. HD-2026-003-V2
   const baseCode = (origContract.contractCode || 'HDK-2026-001').replace(/-V\d+$/i, '');
-  let nextCode = payload.contractCode
-    ? String(payload.contractCode).trim().toUpperCase()
-    : `${baseCode}-V${nextVersion}`;
+  const userProvidedCode = payload.contractCode ? String(payload.contractCode).trim().toUpperCase() : '';
+  let nextCode = userProvidedCode || `${baseCode}-V${nextVersion}`;
 
-  if (nextCode === origContract.contractCode) {
+  if (nextCode === String(origContract.contractCode || '').toUpperCase()) {
     nextCode = `${baseCode}-V${nextVersion}`;
   }
 
-  const existingWithCode = await SupplierContract.findOne({ contractCode: nextCode });
+  const existingWithCode = await SupplierContract.findOne({
+    contractCode: new RegExp(`^${escapeRegex(nextCode)}$`, 'i'),
+  }).lean();
   if (existingWithCode) {
+    if (userProvidedCode && userProvidedCode !== String(origContract.contractCode || '').toUpperCase()) {
+      const err = new Error(`Số hợp đồng phiên bản mới "${nextCode}" đã tồn tại trong hệ thống.`);
+      err.statusCode = 409;
+      throw err;
+    }
     nextCode = `${baseCode}-V${nextVersion}-${Date.now().toString().slice(-4)}`;
   }
 
@@ -919,7 +936,7 @@ export const amendContractVersion = async (contractId, payload, currentUserId) =
       representativeName:
         payload.buyerInfo?.representativeName ||
         origContract.buyerInfo?.representativeName ||
-        'Trần Hoàng Chủ Tịch',
+        'Đinh Trần Duy Hùng',
       representativeRole:
         payload.buyerInfo?.representativeRole ||
         origContract.buyerInfo?.representativeRole ||
@@ -927,7 +944,7 @@ export const amendContractVersion = async (contractId, payload, currentUserId) =
       receivingWarehouseAddress:
         payload.buyerInfo?.receivingWarehouseAddress ||
         origContract.buyerInfo?.receivingWarehouseAddress ||
-        'Kho Tổng Nguyên Phụ Liệu AraStore – KCN Tân Bình, TP.HCM',
+        'Khu tái định cư Ngọc Chi, Vĩnh Thanh, Hà Nội',
     },
     commercialTerms: {
       currency: 'VND',
@@ -1066,59 +1083,121 @@ export const amendContractVersion = async (contractId, payload, currentUserId) =
       newPlanCode = `${basePlanCode}-V${nextPlanVersion}-${Date.now().toString().slice(-4)}`;
     }
 
-    const normBatches = batchesForNewVersion.map((b, idx) => ({
-      batchNumber: Number(b.batchNumber || idx + 1),
-      batchTitle: b.batchTitle || `Đợt ${idx + 1}/${batchesForNewVersion.length}: Tiếp nhận nguyên liệu`,
-      batchPercentage: Number(b.batchPercentage || (100 / batchesForNewVersion.length).toFixed(1)),
-      scheduledDeliveryDate: b.scheduledDeliveryDate ? new Date(b.scheduledDeliveryDate) : new Date(newVersion.effectiveFrom),
-      status: 'SCHEDULED',
-      notes: b.notes || '',
-      expectedItems: (b.expectedItems || []).map((it, itIdx) => {
-        const itemLineIdx = it.itemIndex !== undefined && it.itemIndex !== null
-          ? Number(it.itemIndex)
-          : itIdx;
-        const cMat =
-          normalizedMaterials[itemLineIdx] ||
-          normalizedMaterials[itIdx] ||
-          normalizedMaterials.find(
-            (cm) => String(cm.rawMaterialId?._id || cm.rawMaterialId) === String(it.rawMaterialId)
-          ) ||
-          normalizedMaterials.find(
-            (cm) => cm.materialCodeSnapshot && cm.materialCodeSnapshot === (it.materialCodeSnapshot || it.materialCode)
-          );
-        const rawRolls = (Array.isArray(it.rollDetails) && it.rollDetails.length > 0)
-          ? it.rollDetails
-          : (Array.isArray(it.selectedRolls) ? it.selectedRolls : []);
-        const rolls = rawRolls.map((r, rIdx) => ({
-          rollIndex: Number(r.rollIndex || rIdx + 1),
-          rollCode: r.rollCode || `C-${String(rIdx + 1).padStart(2, '0')}`,
-          rollQty: Math.max(1, Math.floor(Number(r.rollQty ?? 1) || 1)),
-          lengthMeters: Number(r.lengthMeters || 0),
-          weightKg: Number(r.weightKg || 0),
-          note: r.note || '',
-        }));
-        const sumBatchRolls = rolls.reduce((sum, r) => sum + (Number(r.rollQty ?? 1) || 1), 0);
-        const matId = cMat?.rawMaterialId || it.rawMaterialId;
-        const plannedQty = Number(it.plannedQty || 0);
-        const unitSnapshot = it.unitSnapshot || it.unit || cMat?.unitSnapshot || 'METER';
+    const isBatchLocked = (b) =>
+      Boolean(b && (['VERIFIED_MATCHED', 'RECEIVED'].includes(b.status) || b.deliveryComplianceStatus === 'MATCHED'));
 
+    const origBatchByNumber = new Map(
+      (existingOrigPlan?.batches || []).map((ob, obIdx) => [Number(ob.batchNumber || obIdx + 1), ob])
+    );
+
+    // Đảm bảo không bị xóa mất các đợt đã được Kỹ thuật may nghiệm thu khớp
+    for (const [origNo, origB] of origBatchByNumber.entries()) {
+      if (isBatchLocked(origB)) {
+        const stillPresent = batchesForNewVersion.some(
+          (nb, nbIdx) => Number(nb.batchNumber || nbIdx + 1) === origNo
+        );
+        if (!stillPresent) {
+          const err = new Error(
+            `Đợt ${origNo} đã được Kỹ thuật may nghiệm thu khớp, không thể xóa hoặc hủy khi cập nhật hợp đồng.`
+          );
+          err.statusCode = 400;
+          throw err;
+        }
+      }
+    }
+
+    const normBatches = batchesForNewVersion.map((b, idx) => {
+      const bNum = Number(b.batchNumber || idx + 1);
+      const origBatch = origBatchByNumber.get(bNum);
+
+      // Bảo toàn nguyên trạng 100% các đợt đã nghiệm thu khớp / đã nhập kho — không reset về SCHEDULED
+      if (isBatchLocked(origBatch)) {
+        const plainOrig = typeof origBatch.toObject === 'function' ? origBatch.toObject() : origBatch;
         return {
-          itemIndex: itemLineIdx,
-          rawMaterialId: matId,
-          plannedQty: plannedQty,
-          unitSnapshot: unitSnapshot,
-          rollCount: sumBatchRolls || Number(it.rollCount || 0),
-          rollDetails: rolls,
-          selectedRolls: rolls,
-          actualVerifiedPassedQty: 0,
-          actualDefectiveOrShortQty: 0,
+          batchNumber: bNum,
+          batchTitle: plainOrig.batchTitle || `Đợt ${bNum}/${batchesForNewVersion.length}: Tiếp nhận nguyên liệu`,
+          batchPercentage: Number(plainOrig.batchPercentage || (100 / batchesForNewVersion.length).toFixed(1)),
+          scheduledDeliveryDate: plainOrig.scheduledDeliveryDate
+            ? new Date(plainOrig.scheduledDeliveryDate)
+            : new Date(newVersion.effectiveFrom),
+          status: plainOrig.status || 'VERIFIED_MATCHED',
+          deliveryComplianceStatus: plainOrig.deliveryComplianceStatus || 'MATCHED',
+          verifiedByTechnicianId: plainOrig.verifiedByTechnicianId || null,
+          verifiedAt: plainOrig.verifiedAt || null,
+          supplierDeliveryCode: plainOrig.supplierDeliveryCode || '',
+          deviationSummary: plainOrig.deviationSummary || '',
+          notes: plainOrig.notes || '',
+          expectedItems: (plainOrig.expectedItems || []).map((it, itIdx) => ({
+            itemIndex: it.itemIndex !== undefined && it.itemIndex !== null ? Number(it.itemIndex) : itIdx,
+            rawMaterialId: it.rawMaterialId?._id || it.rawMaterialId,
+            plannedQty: Number(it.plannedQty || 0),
+            unitSnapshot: it.unitSnapshot || 'METER',
+            rollCount: Number(it.rollCount || 0),
+            rollDetails: Array.isArray(it.rollDetails) ? it.rollDetails : [],
+            selectedRolls: Array.isArray(it.selectedRolls) ? it.selectedRolls : [],
+            actualVerifiedPassedQty: Number(it.actualVerifiedPassedQty || 0),
+            actualDefectiveOrShortQty: Number(it.actualDefectiveOrShortQty || 0),
+            defectReason: it.defectReason || '',
+          })),
         };
-      }),
-    }));
+      }
+
+      return {
+        batchNumber: bNum,
+        batchTitle: b.batchTitle || `Đợt ${idx + 1}/${batchesForNewVersion.length}: Tiếp nhận nguyên liệu`,
+        batchPercentage: Number(b.batchPercentage || (100 / batchesForNewVersion.length).toFixed(1)),
+        scheduledDeliveryDate: b.scheduledDeliveryDate ? new Date(b.scheduledDeliveryDate) : new Date(newVersion.effectiveFrom),
+        status: 'SCHEDULED',
+        notes: b.notes || '',
+        expectedItems: (b.expectedItems || []).map((it, itIdx) => {
+          const itemLineIdx = it.itemIndex !== undefined && it.itemIndex !== null
+            ? Number(it.itemIndex)
+            : itIdx;
+          const cMat =
+            normalizedMaterials[itemLineIdx] ||
+            normalizedMaterials[itIdx] ||
+            normalizedMaterials.find(
+              (cm) => String(cm.rawMaterialId?._id || cm.rawMaterialId) === String(it.rawMaterialId)
+            ) ||
+            normalizedMaterials.find(
+              (cm) => cm.materialCodeSnapshot && cm.materialCodeSnapshot === (it.materialCodeSnapshot || it.materialCode)
+            );
+          const rawRolls = (Array.isArray(it.rollDetails) && it.rollDetails.length > 0)
+            ? it.rollDetails
+            : (Array.isArray(it.selectedRolls) ? it.selectedRolls : []);
+          const rolls = rawRolls.map((r, rIdx) => ({
+            rollIndex: Number(r.rollIndex || rIdx + 1),
+            rollCode: r.rollCode || `C-${String(rIdx + 1).padStart(2, '0')}`,
+            rollQty: Math.max(1, Math.floor(Number(r.rollQty ?? 1) || 1)),
+            lengthMeters: Number(r.lengthMeters || 0),
+            weightKg: Number(r.weightKg || 0),
+            note: r.note || '',
+          }));
+          const sumBatchRolls = rolls.reduce((sum, r) => sum + (Number(r.rollQty ?? 1) || 1), 0);
+          const matId = cMat?.rawMaterialId || it.rawMaterialId;
+          const plannedQty = Number(it.plannedQty || 0);
+          const unitSnapshot = it.unitSnapshot || it.unit || cMat?.unitSnapshot || 'METER';
+
+          return {
+            itemIndex: itemLineIdx,
+            rawMaterialId: matId,
+            plannedQty: plannedQty,
+            unitSnapshot: unitSnapshot,
+            rollCount: sumBatchRolls || Number(it.rollCount || 0),
+            rollDetails: rolls,
+            selectedRolls: rolls,
+            actualVerifiedPassedQty: 0,
+            actualDefectiveOrShortQty: 0,
+          };
+        }),
+      };
+    });
 
     // Xây dựng expectedItems cho root plan theo từng dòng của normalizedMaterials
     const planExpectedItems = normalizedMaterials.map((cMat, cIdx) => {
       let totalPlannedQty = 0;
+      let totalVerifiedPassed = 0;
+      let totalVerifiedDefective = 0;
       let allRolls = [];
       normBatches.forEach((batch) => {
         const it =
@@ -1126,6 +1205,8 @@ export const amendContractVersion = async (contractId, payload, currentUserId) =
           batch.expectedItems?.[cIdx];
         if (it) {
           totalPlannedQty += Number(it.plannedQty || 0);
+          totalVerifiedPassed += Number(it.actualVerifiedPassedQty || 0);
+          totalVerifiedDefective += Number(it.actualDefectiveOrShortQty || 0);
           const rolls = it.rollDetails || it.selectedRolls || [];
           if (Array.isArray(rolls) && rolls.length > 0) {
             allRolls.push(...rolls);
@@ -1140,8 +1221,8 @@ export const amendContractVersion = async (contractId, payload, currentUserId) =
         rollCount: allRolls.length || cMat.rollCount || 0,
         rollDetails: allRolls.length > 0 ? allRolls : (cMat.rollDetails || []),
         selectedRolls: allRolls.length > 0 ? allRolls : (cMat.rollDetails || []),
-        actualVerifiedPassedQty: 0,
-        actualDefectiveOrShortQty: 0,
+        actualVerifiedPassedQty: totalVerifiedPassed,
+        actualDefectiveOrShortQty: totalVerifiedDefective,
       };
     });
 
@@ -1199,6 +1280,23 @@ export const updateContractFramework = async (contractId, payload, currentUserId
     );
     err.statusCode = 400;
     throw err;
+  }
+
+  // Nếu bản thảo đổi số hợp đồng, kiểm tra không được trùng với bất kỳ hợp đồng nào khác
+  if (payload.contractCode && String(payload.contractCode).trim()) {
+    const nextDraftCode = String(payload.contractCode).trim().toUpperCase();
+    if (nextDraftCode !== String(contract.contractCode || '').toUpperCase()) {
+      const dupContract = await SupplierContract.findOne({
+        _id: { $ne: contract._id },
+        contractCode: new RegExp(`^${escapeRegex(nextDraftCode)}$`, 'i'),
+      }).lean();
+      if (dupContract) {
+        const err = new Error(`Số hợp đồng "${nextDraftCode}" đã tồn tại trong hệ thống.`);
+        err.statusCode = 409;
+        throw err;
+      }
+      contract.contractCode = nextDraftCode;
+    }
   }
 
   if (payload.contractedMaterials && Array.isArray(payload.contractedMaterials)) {
@@ -1287,6 +1385,13 @@ export const updateContractStatus = async (contractId, payload, currentUserId) =
 
   const prevStatus = contract.status;
   const nextStatus = payload.status;
+
+  if (['TERMINATED', 'SUPERSEDED', 'EXPIRED', 'CANCELLED'].includes(prevStatus)) {
+    const err = new Error(`Không thể thay đổi trạng thái của hợp đồng đã kết thúc (${prevStatus}).`);
+    err.statusCode = 409;
+    throw err;
+  }
+
   contract.status = nextStatus;
 
   if (payload.signedContractDocumentUrl !== undefined) {
@@ -1460,7 +1565,6 @@ export default {
   createSupplier,
   updateSupplier,
   listRawMaterialsCatalog,
-  createRawMaterialQuick,
   listContracts,
   getContractById,
   getContractVersions,

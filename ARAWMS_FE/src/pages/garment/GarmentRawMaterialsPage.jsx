@@ -41,6 +41,8 @@ import {
   Boxes,
 } from 'lucide-react';
 import garmentTechnicalService from '../../services/garmentTechnicalService';
+import { formatUnitVi, translateColorVi } from '../../utils/garmentDisplayVi';
+import './garmentRawMaterials.css';
 
 export default function GarmentRawMaterialsPage() {
   // Tab: 'MATERIALS' | 'CATEGORIES'
@@ -178,7 +180,7 @@ export default function GarmentRawMaterialsPage() {
         setCategoriesList(res.data);
       }
     } catch (err) {
-      showAlert('error', err.message || 'Lỗi khi tải danh mục NPL');
+      showAlert('error', err.message || 'Lỗi khi tải danh mục nguyên phụ liệu');
     } finally {
       setCategoryLoading(false);
     }
@@ -243,7 +245,7 @@ export default function GarmentRawMaterialsPage() {
     }
 
     if (form.materialType === 'FABRIC' && form.unit !== 'METER') {
-      setFormError('Nguyên phụ liệu loại Vải bắt buộc có đơn vị tính là Mét (METER)');
+      setFormError('Nguyên phụ liệu loại Vải bắt buộc có đơn vị tính là Mét');
       return;
     }
 
@@ -266,8 +268,8 @@ export default function GarmentRawMaterialsPage() {
         await garmentTechnicalService.materials.updateMaterial(editingMaterial._id, payload);
         showAlert('success', `Đã cập nhật nguyên phụ liệu "${form.materialName}" thành công!`);
       } else {
-        const { message } = await garmentTechnicalService.materials.createMaterial(payload);
-        showAlert('success', message);
+        await garmentTechnicalService.materials.createMaterial(payload);
+        showAlert('success', `Đã thêm mới nguyên phụ liệu "${form.materialName}" vào hệ thống!`);
       }
 
       setShowCreateModal(false);
@@ -451,7 +453,7 @@ export default function GarmentRawMaterialsPage() {
       )}
 
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
+      <div className="grm-header">
         <div>
           <div style={{
             display: 'inline-flex',
@@ -471,12 +473,9 @@ export default function GarmentRawMaterialsPage() {
           <h1 style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--ara-noir)', margin: 0 }}>
             Kho & Danh Mục Nguyên Phụ Liệu
           </h1>
-          <p style={{ color: 'var(--ara-text-muted)', fontSize: '0.92rem', margin: '0.35rem 0 0', maxWidth: '880px' }}>
-            Quản lý danh mục phân loại và hồ sơ nguyên vật liệu, cấu hình khổ vải, GSM, màu sắc, đơn giá vốn tham chiếu và dọn dẹp đồng bộ cấu hình kho khi xóa nguyên phụ liệu.
-          </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '0.75rem' }}>
+        <div className="grm-header-actions">
           <button
             type="button"
             className="btn-ara-secondary"
@@ -509,12 +508,7 @@ export default function GarmentRawMaterialsPage() {
       </div>
 
       {/* Tabs */}
-      <div style={{
-        display: 'flex',
-        borderBottom: '2px solid var(--ara-border)',
-        marginBottom: '1.25rem',
-        gap: '1.5rem',
-      }}>
+      <div className="grm-tabs">
         <button
           type="button"
           onClick={() => setActiveTab('MATERIALS')}
@@ -562,12 +556,7 @@ export default function GarmentRawMaterialsPage() {
       {activeTab === 'MATERIALS' && (
         <>
           {/* KPI Cards */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-            gap: '1rem',
-            marginBottom: '1.5rem',
-          }}>
+          <div className="grm-kpi-grid">
             <div style={{ background: '#FFFFFF', padding: '1.1rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--ara-border)', boxShadow: 'var(--ara-shadow-sm)' }}>
               <div style={{ fontSize: '0.78rem', color: 'var(--ara-text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
                 Tổng số mặt hàng
@@ -576,7 +565,7 @@ export default function GarmentRawMaterialsPage() {
                 {stats.totalMaterials}
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--ara-text-light)', marginTop: '0.2rem' }}>
-                Trong danh mục kho NPL
+                Trong danh mục kho nguyên phụ liệu
               </div>
             </div>
 
@@ -588,7 +577,7 @@ export default function GarmentRawMaterialsPage() {
                 {stats.fabricMaterials}
               </div>
               <div style={{ fontSize: '0.75rem', color: '#3B82F6', marginTop: '0.2rem' }}>
-                Quản lý theo cuộn, mét, khổ, GSM
+                Quản lý theo cuộn, mét, khổ vải, định lượng
               </div>
             </div>
 
@@ -636,24 +625,13 @@ export default function GarmentRawMaterialsPage() {
           </div>
 
           {/* Filters Toolbar */}
-          <div style={{
-            background: '#FFFFFF',
-            padding: '1rem 1.25rem',
-            borderRadius: 'var(--radius-md)',
-            border: '1px solid var(--ara-border)',
-            marginBottom: '1.25rem',
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '0.85rem',
-          }}>
+          <div className="grm-toolbar">
             {/* Search */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flex: 1, minWidth: '240px' }}>
+            <div className="grm-search-wrap">
               <Search size={17} color="var(--ara-text-muted)" />
               <input
                 type="text"
-                placeholder="Tìm theo mã NPL, tên vật tư, màu sắc..."
+                placeholder="Tìm theo mã nguyên phụ liệu, tên vật tư, màu sắc..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && fetchMaterials()}
@@ -662,7 +640,7 @@ export default function GarmentRawMaterialsPage() {
             </div>
 
             {/* Dropdowns */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+            <div className="grm-filter-group">
               <select
                 value={typeFilter}
                 onChange={(e) => {
@@ -671,9 +649,9 @@ export default function GarmentRawMaterialsPage() {
                 }}
                 style={{ padding: '0.45rem 0.75rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)', fontSize: '0.86rem', background: '#FFFFFF' }}
               >
-                <option value="ALL">Tất cả loại NPL</option>
-                <option value="FABRIC">Chỉ xem Vải (FABRIC)</option>
-                <option value="AUXILIARY">Chỉ xem Phụ liệu (AUXILIARY)</option>
+                <option value="ALL">Tất cả loại nguyên phụ liệu</option>
+                <option value="FABRIC">Chỉ xem Vải</option>
+                <option value="AUXILIARY">Chỉ xem Phụ liệu</option>
               </select>
 
               <select
@@ -732,34 +710,32 @@ export default function GarmentRawMaterialsPage() {
           </div>
 
           {/* Table */}
-          <div style={{ background: '#FFFFFF', borderRadius: 'var(--radius-md)', border: '1px solid var(--ara-border)', overflow: 'hidden', boxShadow: 'var(--ara-shadow-sm)' }}>
-            <div style={{ overflowX: 'auto' }}>
-              <table className="table-ara" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
+          <div className="grm-table-card">
+            <div className="grm-table-wrap">
+              <table className="table-ara grm-table">
                 <thead>
-                  <tr style={{ background: 'var(--ara-bg-surface)', borderBottom: '1px solid var(--ara-border)', color: 'var(--ara-text-muted)', fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                    <th style={{ padding: '0.85rem 1rem' }}>Mã NPL</th>
-                    <th style={{ padding: '0.85rem 1rem' }}>Tên Nguyên Phụ Liệu</th>
-                    <th style={{ padding: '0.85rem 1rem' }}>Phân Loại & ĐVT</th>
-                    <th style={{ padding: '0.85rem 1rem' }}>Quy Cách Kỹ Thuật</th>
-                    <th style={{ padding: '0.85rem 1rem' }}>Nhà Cung Cấp</th>
-                    <th style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>Tồn Kho Thực Tế</th>
-                    <th style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>Khả Dụng</th>
-                    <th style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>Đơn Giá Vốn</th>
-                    <th style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>Trạng Thái</th>
-                    <th style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>Thao Tác</th>
+                  <tr>
+                    <th>Mã &amp; Tên Nguyên Phụ Liệu</th>
+                    <th>Loại &amp; ĐVT</th>
+                    <th>Quy Cách</th>
+                    <th>Nhà Cung Cấp</th>
+                    <th style={{ textAlign: 'right' }}>Tồn / Khả Dụng</th>
+                    <th style={{ textAlign: 'right' }}>Đơn Giá Vốn</th>
+                    <th style={{ textAlign: 'center' }}>Trạng Thái</th>
+                    <th style={{ textAlign: 'right' }}>Thao Tác</th>
                   </tr>
                 </thead>
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={10} style={{ textAlign: 'center', padding: '3rem', color: 'var(--ara-text-muted)' }}>
+                      <td colSpan={8} style={{ textAlign: 'center', padding: '3rem', color: 'var(--ara-text-muted)' }}>
                         <RefreshCw size={24} className="spinning" style={{ margin: '0 auto 0.5rem' }} />
                         <div>Đang tải dữ liệu nguyên phụ liệu...</div>
                       </td>
                     </tr>
                   ) : materials.length === 0 ? (
                     <tr>
-                      <td colSpan={10} style={{ textAlign: 'center', padding: '3.5rem', color: 'var(--ara-text-muted)' }}>
+                      <td colSpan={8} style={{ textAlign: 'center', padding: '3.5rem', color: 'var(--ara-text-muted)' }}>
                         <Package size={36} style={{ margin: '0 auto 0.6rem', opacity: 0.5 }} />
                         <div style={{ fontWeight: 600 }}>Không tìm thấy nguyên phụ liệu nào</div>
                         <div style={{ fontSize: '0.82rem', marginTop: '0.2rem' }}>Thử thay đổi bộ lọc hoặc thêm nguyên phụ liệu mới</div>
@@ -767,8 +743,8 @@ export default function GarmentRawMaterialsPage() {
                     </tr>
                   ) : (
                     materials.map((item) => (
-                      <tr key={item._id} style={{ borderBottom: '1px solid var(--ara-border-subtle)', transition: 'background 0.2s' }}>
-                        <td style={{ padding: '0.85rem 1rem', fontWeight: 700 }}>
+                      <tr key={item._id}>
+                        <td>
                           <button
                             type="button"
                             onClick={() => setViewingMaterial(item)}
@@ -778,25 +754,23 @@ export default function GarmentRawMaterialsPage() {
                               padding: 0,
                               cursor: 'pointer',
                               fontFamily: 'monospace',
-                              fontSize: '0.92rem',
+                              fontSize: '0.84rem',
                               color: 'var(--ara-gold)',
                               textDecoration: 'underline',
                               fontWeight: 700,
+                              display: 'block',
                             }}
                             title="Xem chi tiết nguyên phụ liệu"
                           >
                             {item.materialCode}
                           </button>
-                        </td>
-
-                        <td style={{ padding: '0.85rem 1rem' }}>
-                          <div style={{ fontWeight: 600, color: 'var(--ara-noir)' }}>{item.materialName}</div>
-                          <div style={{ fontSize: '0.75rem', color: 'var(--ara-text-muted)', marginTop: '2px' }}>
+                          <div style={{ fontWeight: 600, color: 'var(--ara-noir)', marginTop: '2px' }}>{item.materialName}</div>
+                          <div style={{ fontSize: '0.74rem', color: 'var(--ara-text-muted)' }}>
                             {getCategoryLabel(item.category)}
                           </div>
                         </td>
 
-                        <td style={{ padding: '0.85rem 1rem' }}>
+                        <td className="grm-nowrap">
                           <span style={{
                             display: 'inline-block',
                             padding: '0.15rem 0.5rem',
@@ -810,24 +784,49 @@ export default function GarmentRawMaterialsPage() {
                             {item.materialType === 'FABRIC' ? 'Vải' : 'Phụ liệu'}
                           </span>
                           <div style={{ fontSize: '0.78rem', color: 'var(--ara-text-muted)' }}>
-                            ĐVT: <strong>{item.unit}</strong>
+                            ĐVT: <strong>{formatUnitVi(item.unit)}</strong>
                           </div>
                         </td>
 
-                        <td style={{ padding: '0.85rem 1rem', fontSize: '0.82rem' }}>
-                          {item.color && <div>Màu: <strong>{item.color}</strong></div>}
+                        <td style={{ fontSize: '0.8rem' }}>
+                          {item.color && <div>Màu: <strong>{translateColorVi(item.color)}</strong></div>}
                           {item.widthCm && <div>Khổ: {item.widthCm} cm</div>}
-                          {item.gsm && <div>GSM: {item.gsm} g/m²</div>}
+                          {item.gsm && <div>Định lượng: {item.gsm} g/m²</div>}
                           {!item.color && !item.widthCm && !item.gsm && (
                             <span style={{ color: 'var(--ara-text-light)' }}>Tiêu chuẩn</span>
                           )}
                         </td>
 
-                        <td style={{ padding: '0.85rem 1rem' }}>
-                          {item.supplierId ? (
+                        <td>
+                          {item.activeSuppliers?.length > 1 ? (
+                            <div title={item.activeSuppliers.map((s) => s.supplierName).join(', ')}>
+                              <div style={{ fontWeight: 600, fontSize: '0.83rem' }}>
+                                {item.activeSuppliers[0].supplierName}
+                              </div>
+                              <span style={{
+                                display: 'inline-block',
+                                marginTop: '2px',
+                                padding: '0.1rem 0.45rem',
+                                borderRadius: '4px',
+                                background: '#FEF3C7',
+                                color: '#92400E',
+                                fontSize: '0.7rem',
+                                fontWeight: 700,
+                              }}>
+                                +{item.activeSuppliers.length - 1} NCC khác
+                              </span>
+                            </div>
+                          ) : item.activeSuppliers?.length === 1 ? (
                             <div>
-                              <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{item.supplierId.supplierName}</div>
-                              <div style={{ fontSize: '0.74rem', color: 'var(--ara-text-muted)' }}>
+                              <div style={{ fontWeight: 600, fontSize: '0.83rem' }}>{item.activeSuppliers[0].supplierName}</div>
+                              <div style={{ fontSize: '0.73rem', color: 'var(--ara-text-muted)' }}>
+                                {item.activeSuppliers[0].supplierCode} {item.activeSuppliers[0].phone ? `· ${item.activeSuppliers[0].phone}` : ''}
+                              </div>
+                            </div>
+                          ) : item.supplierId ? (
+                            <div>
+                              <div style={{ fontWeight: 600, fontSize: '0.83rem' }}>{item.supplierId.supplierName}</div>
+                              <div style={{ fontSize: '0.73rem', color: 'var(--ara-text-muted)' }}>
                                 {item.supplierId.supplierCode} {item.supplierId.phone ? `· ${item.supplierId.phone}` : ''}
                               </div>
                             </div>
@@ -836,8 +835,21 @@ export default function GarmentRawMaterialsPage() {
                           )}
                         </td>
 
-                        <td style={{ padding: '0.85rem 1rem', textAlign: 'right', fontWeight: 600 }}>
-                          {item.onHandQty || 0} {item.unit}
+                        <td className="grm-nowrap" style={{ textAlign: 'right' }}>
+                          <div style={{
+                            fontWeight: 700,
+                            color: item.isLowStock ? '#DC2626' : '#047857',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'flex-end',
+                            gap: '0.25rem',
+                          }}>
+                            {item.isLowStock && <AlertTriangle size={13} />}
+                            {item.availableQty} {formatUnitVi(item.unit)}
+                          </div>
+                          <div style={{ fontSize: '0.72rem', color: 'var(--ara-text-muted)' }}>
+                            Thực tế: {item.onHandQty || 0} · Định mức: {item.safetyStockThreshold}
+                          </div>
                           {Number(item.pendingPutawayQty) > 0 && (
                             <div style={{ fontSize: '0.72rem', color: '#B45309' }}>
                               (+{item.pendingPutawayQty} chờ cất)
@@ -845,28 +857,20 @@ export default function GarmentRawMaterialsPage() {
                           )}
                         </td>
 
-                        <td style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>
-                          <div style={{
-                            fontWeight: 700,
-                            color: item.isLowStock ? '#DC2626' : '#047857',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'flex-end',
-                            gap: '0.3rem',
-                          }}>
-                            {item.isLowStock && <AlertTriangle size={13} />}
-                            {item.availableQty} {item.unit}
-                          </div>
-                          <div style={{ fontSize: '0.72rem', color: 'var(--ara-text-muted)' }}>
-                            Định mức: {item.safetyStockThreshold}
-                          </div>
+                        <td className="grm-nowrap" style={{ textAlign: 'right', fontWeight: 600 }}>
+                          {item.minUnitCost > 0 && item.maxUnitCost > item.minUnitCost ? (
+                            <div>
+                              <div>{formatCurrency(item.minUnitCost)} – {formatCurrency(item.maxUnitCost)}</div>
+                              <div style={{ fontSize: '0.72rem', color: 'var(--ara-text-muted)', fontWeight: 500 }}>
+                                BQ: {formatCurrency(item.weightedAvgUnitCost)}
+                              </div>
+                            </div>
+                          ) : (
+                            formatCurrency(item.weightedAvgUnitCost || item.unitCost)
+                          )}
                         </td>
 
-                        <td style={{ padding: '0.85rem 1rem', textAlign: 'right', fontWeight: 600 }}>
-                          {formatCurrency(item.unitCost)}
-                        </td>
-
-                        <td style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>
+                        <td className="grm-nowrap" style={{ textAlign: 'center' }}>
                           {item.isActive ? (
                             <span style={{ padding: '0.2rem 0.55rem', borderRadius: '4px', background: '#D1FAE5', color: '#065F46', fontSize: '0.75rem', fontWeight: 700 }}>
                               Hoạt động
@@ -878,8 +882,8 @@ export default function GarmentRawMaterialsPage() {
                           )}
                         </td>
 
-                        <td style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.4rem' }}>
+                        <td className="grm-nowrap" style={{ textAlign: 'right' }}>
+                          <div className="grm-actions">
                             <button
                               type="button"
                               className="btn-icon"
@@ -893,7 +897,7 @@ export default function GarmentRawMaterialsPage() {
                               type="button"
                               className="btn-icon"
                               onClick={() => handleOpenEdit(item)}
-                              title="Chỉnh sửa thông số NPL"
+                              title="Chỉnh sửa thông số nguyên phụ liệu"
                               style={{ padding: '0.35rem', borderRadius: '4px', border: '1px solid var(--ara-border)', background: '#FFFFFF', cursor: 'pointer' }}
                             >
                               <Edit3 size={15} color="var(--ara-gold)" />
@@ -902,7 +906,7 @@ export default function GarmentRawMaterialsPage() {
                               type="button"
                               className="btn-icon"
                               onClick={() => handleToggleStatus(item)}
-                              title={item.isActive ? "Chuyển sang Ngừng sử dụng" : "Kích hoạt lại NPL"}
+                              title={item.isActive ? "Chuyển sang Ngừng sử dụng" : "Kích hoạt lại nguyên phụ liệu"}
                               style={{ padding: '0.35rem', borderRadius: '4px', border: '1px solid var(--ara-border)', background: '#FFFFFF', cursor: 'pointer' }}
                             >
                               {item.isActive ? <ToggleRight size={16} color="#059669" /> : <ToggleLeft size={16} color="#9CA3AF" />}
@@ -911,7 +915,7 @@ export default function GarmentRawMaterialsPage() {
                               type="button"
                               className="btn-icon"
                               onClick={() => setDeletingMaterial(item)}
-                              title="Xóa triệt để NPL (dọn dẹp cấu hình kho & lệnh xuất)"
+                              title="Xóa nguyên phụ liệu (dọn dẹp cấu hình kho & lệnh xuất)"
                               style={{ padding: '0.35rem', borderRadius: '4px', border: '1px solid #FECACA', background: '#FEF2F2', cursor: 'pointer' }}
                             >
                               <Trash2 size={15} color="#DC2626" />
@@ -1002,7 +1006,7 @@ export default function GarmentRawMaterialsPage() {
                     <th style={{ padding: '0.85rem 1.1rem' }}>Mã Danh Mục</th>
                     <th style={{ padding: '0.85rem 1.1rem' }}>Tên Danh Mục</th>
                     <th style={{ padding: '0.85rem 1.1rem' }}>Phân Loại</th>
-                    <th style={{ padding: '0.85rem 1.1rem', textAlign: 'center' }}>Số Lượng NPL Chứa</th>
+                    <th style={{ padding: '0.85rem 1.1rem', textAlign: 'center' }}>Số Lượng Nguyên Phụ Liệu</th>
                     <th style={{ padding: '0.85rem 1.1rem' }}>Mô Tả Danh Mục</th>
                     <th style={{ padding: '0.85rem 1.1rem', textAlign: 'right' }}>Thao Tác</th>
                   </tr>
@@ -1067,9 +1071,9 @@ export default function GarmentRawMaterialsPage() {
                                   alignItems: 'center',
                                   gap: '0.3rem',
                                 }}
-                                title="Bấm để xem danh sách các NPL của danh mục này"
+                                title="Bấm để xem danh sách các nguyên phụ liệu của danh mục này"
                               >
-                                {cat.itemCount} NPL <ArrowRight size={12} />
+                                {cat.itemCount} mặt hàng <ArrowRight size={12} />
                               </button>
                             ) : (
                               <span style={{
@@ -1080,7 +1084,7 @@ export default function GarmentRawMaterialsPage() {
                                 fontSize: '0.78rem',
                                 fontWeight: 700,
                               }}>
-                                0 NPL (Trống)
+                                0 mặt hàng (Trống)
                               </span>
                             )}
                           </td>
@@ -1105,7 +1109,7 @@ export default function GarmentRawMaterialsPage() {
                                 type="button"
                                 className="btn-icon"
                                 onClick={() => setDeletingCategory(cat)}
-                                title={hasItems ? `Còn ${cat.itemCount} NPL. Phải xóa hết NPL trước khi xóa danh mục!` : "Xóa danh mục"}
+                                title={hasItems ? `Còn ${cat.itemCount} mặt hàng. Phải xóa hết nguyên phụ liệu trước khi xóa danh mục!` : "Xóa danh mục"}
                                 style={{
                                   padding: '0.35rem',
                                   borderRadius: '4px',
@@ -1144,25 +1148,8 @@ export default function GarmentRawMaterialsPage() {
           zIndex: 9999,
           padding: '1rem',
         }}>
-          <div style={{
-            background: '#FFFFFF',
-            borderRadius: 'var(--radius-md)',
-            width: '100%',
-            maxWidth: '800px',
-            maxHeight: '92vh',
-            display: 'flex',
-            flexDirection: 'column',
-            boxShadow: 'var(--ara-shadow-lg)',
-            overflow: 'hidden',
-          }}>
-            <div style={{
-              padding: '1.2rem 1.5rem',
-              borderBottom: '1px solid var(--ara-border)',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              background: 'var(--ara-bg-surface)',
-            }}>
+          <div className="grm-modal-dialog">
+            <div className="grm-modal-header">
               <div>
                 <div style={{ fontSize: '0.78rem', color: 'var(--ara-gold)', fontWeight: 700, textTransform: 'uppercase' }}>
                   {editingMaterial ? 'Cập Nhật Nguyên Phụ Liệu' : 'Khai Báo Nguyên Phụ Liệu Mới'}
@@ -1180,8 +1167,8 @@ export default function GarmentRawMaterialsPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSubmitForm} style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
-              <div style={{ padding: '1.5rem', overflowY: 'auto', flex: 1 }}>
+            <form onSubmit={handleSubmitForm} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+              <div className="grm-modal-body">
                 {formError && (
                   <div style={{
                     padding: '0.75rem 1rem',
@@ -1200,17 +1187,17 @@ export default function GarmentRawMaterialsPage() {
                   </div>
                 )}
 
-                <div style={{ marginBottom: '1.5rem' }}>
+                <div style={{ marginBottom: '1.35rem' }}>
                   <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--ara-noir)', marginBottom: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                     <Tag size={16} color="var(--ara-gold)" /> 1. Thông Tin Phân Loại & Tên Gọi
                   </h3>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+                  <div className="grm-form-grid-2">
+                    <div className="grm-field">
+                      <label className="grm-label">
                         Loại nguyên phụ liệu <span style={{ color: '#DC2626' }}>*</span>
                       </label>
-                      <div style={{ display: 'flex', gap: '1rem', marginTop: '0.4rem' }}>
+                      <div className="grm-radio-group">
                         <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', fontSize: '0.9rem' }}>
                           <input
                             type="radio"
@@ -1218,7 +1205,7 @@ export default function GarmentRawMaterialsPage() {
                             checked={form.materialType === 'FABRIC'}
                             onChange={() => handleTypeChange('FABRIC')}
                           />
-                          Vải (FABRIC)
+                          Vải
                         </label>
                         <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', fontSize: '0.9rem' }}>
                           <input
@@ -1227,19 +1214,19 @@ export default function GarmentRawMaterialsPage() {
                             checked={form.materialType === 'AUXILIARY'}
                             onChange={() => handleTypeChange('AUXILIARY')}
                           />
-                          Phụ liệu (AUXILIARY)
+                          Phụ liệu
                         </label>
                       </div>
                     </div>
 
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+                    <div className="grm-field">
+                      <label className="grm-label">
                         Danh mục phân loại <span style={{ color: '#DC2626' }}>*</span>
                       </label>
                       <select
+                        className="grm-select"
                         value={form.category}
                         onChange={(e) => setForm({ ...form, category: e.target.value })}
-                        style={{ width: '100%', padding: '0.55rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)', fontSize: '0.9rem' }}
                       >
                         {meta.categories
                           .filter((c) => (form.materialType === 'FABRIC' ? c.type === 'FABRIC' : c.type === 'AUXILIARY'))
@@ -1252,59 +1239,58 @@ export default function GarmentRawMaterialsPage() {
                     </div>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '1rem' }}>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>
-                        Mã NPL{!editingMaterial && ' (để trống để tự sinh)'}
+                  <div className="grm-form-grid-code-name">
+                    <div className="grm-field">
+                      <label className="grm-label">
+                        Mã nguyên phụ liệu {!editingMaterial && '(tự sinh nếu trống)'}
                       </label>
                       <input
                         type="text"
-                        placeholder={form.materialType === 'FABRIC' ? 'NVL-VAI-COTTON-TRANG-001' : 'NPL-CHI-MAY-DEN-001'}
+                        className="grm-input"
+                        placeholder={form.materialType === 'FABRIC' ? "RM-FAB-xxxxx" : "RM-AUX-xxxxx"}
                         value={form.materialCode}
                         onChange={(e) => setForm({ ...form, materialCode: e.target.value.toUpperCase() })}
-                        style={{ width: '100%', padding: '0.55rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)', fontSize: '0.9rem', fontFamily: 'monospace' }}
+                        style={{ fontFamily: 'monospace' }}
                       />
                     </div>
 
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+                    <div className="grm-field">
+                      <label className="grm-label">
                         Tên nguyên phụ liệu <span style={{ color: '#DC2626' }}>*</span>
                       </label>
                       <input
                         type="text"
-                        placeholder="Ví dụ: Vải Cotton Single Jersey 100%, Chỉ may 40/2..."
+                        className="grm-input"
+                        placeholder="Ví dụ: Vải cotton dệt trơn 100%, Chỉ may 40/2..."
                         value={form.materialName}
                         onChange={(e) => setForm({ ...form, materialName: e.target.value })}
-                        style={{ width: '100%', padding: '0.55rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)', fontSize: '0.9rem' }}
                       />
                     </div>
                   </div>
                 </div>
 
-                <div style={{ marginBottom: '1.5rem', borderTop: '1px solid var(--ara-border-subtle)', paddingTop: '1.25rem' }}>
+                <div style={{ marginBottom: '0.5rem', borderTop: '1px solid var(--ara-border-subtle)', paddingTop: '1.15rem' }}>
                   <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--ara-noir)', marginBottom: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                     <Sliders size={16} color="var(--ara-gold)" /> 2. Đơn Vị Tính & Thông Số Kỹ Thuật
                   </h3>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+                  <div className="grm-form-grid-specs">
+                    <div className="grm-field">
+                      <label className="grm-label">
                         Đơn vị tính <span style={{ color: '#DC2626' }}>*</span>
                       </label>
                       {form.materialType === 'FABRIC' ? (
-                        <div>
-                          <input
-                            type="text"
-                            value="METER (Mét)"
-                            disabled
-                            style={{ width: '100%', padding: '0.55rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)', background: '#F3F4F6', color: '#6B7280', fontSize: '0.9rem', fontWeight: 600 }}
-                          />
-                        </div>
+                        <input
+                          type="text"
+                          className="grm-input"
+                          value="Mét"
+                          disabled
+                        />
                       ) : (
                         <select
+                          className="grm-select"
                           value={form.unit}
                           onChange={(e) => setForm({ ...form, unit: e.target.value })}
-                          style={{ width: '100%', padding: '0.55rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)', fontSize: '0.9rem' }}
                         >
                           {meta.units.map((u) => (
                             <option key={u.value} value={u.value}>
@@ -1315,44 +1301,38 @@ export default function GarmentRawMaterialsPage() {
                       )}
                     </div>
 
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>
-                        Màu sắc:
-                      </label>
+                    <div className="grm-field">
+                      <label className="grm-label">Màu sắc</label>
                       <input
                         type="text"
+                        className="grm-input"
                         placeholder="Trắng, Đen, Xanh..."
                         value={form.color}
                         onChange={(e) => setForm({ ...form, color: e.target.value })}
-                        style={{ width: '100%', padding: '0.55rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)', fontSize: '0.9rem' }}
                       />
                     </div>
 
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>
-                        Khổ rộng (cm):
-                      </label>
+                    <div className="grm-field">
+                      <label className="grm-label">Khổ rộng (cm)</label>
                       <input
                         type="number"
+                        className="grm-input"
                         min="0"
                         placeholder="160"
                         value={form.widthCm}
                         onChange={(e) => setForm({ ...form, widthCm: e.target.value })}
-                        style={{ width: '100%', padding: '0.55rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)', fontSize: '0.9rem' }}
                       />
                     </div>
 
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>
-                        Định lượng GSM (g/m²):
-                      </label>
+                    <div className="grm-field">
+                      <label className="grm-label">Định lượng vải (g/m²)</label>
                       <input
                         type="number"
+                        className="grm-input"
                         min="0"
                         placeholder="220"
                         value={form.gsm}
                         onChange={(e) => setForm({ ...form, gsm: e.target.value })}
-                        style={{ width: '100%', padding: '0.55rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)', fontSize: '0.9rem' }}
                       />
                     </div>
                   </div>
@@ -1384,7 +1364,7 @@ export default function GarmentRawMaterialsPage() {
                   </div>
 
                   <div style={{
-                    marginTop: '1.25rem',
+                    marginTop: '1.1rem',
                     padding: '0.75rem 0.9rem',
                     background: '#F8FAFC',
                     border: '1px solid #E2E8F0',
@@ -1395,20 +1375,13 @@ export default function GarmentRawMaterialsPage() {
                     alignItems: 'center',
                     gap: '0.45rem',
                   }}>
-                    <Info size={15} color="#94A3B8" />
-                    <span>Lưu ý: Định mức tồn kho, đơn giá vốn tham chiếu và nhà cung cấp do Chủ xưởng (Owner) trực tiếp cấu hình.</span>
+                    <Info size={15} color="#94A3B8" style={{ flexShrink: 0 }} />
+                    <span>Lưu ý: Định mức tồn kho, đơn giá vốn tham chiếu và nhà cung cấp do Chủ doanh nghiệp trực tiếp cấu hình.</span>
                   </div>
                 </div>
               </div>
 
-              <div style={{
-                padding: '1rem 1.5rem',
-                borderTop: '1px solid var(--ara-border)',
-                display: 'flex',
-                justifyContent: 'flex-end',
-                gap: '0.75rem',
-                background: 'var(--ara-bg-surface)',
-              }}>
+              <div className="grm-modal-footer">
                 <button
                   type="button"
                   className="btn-ara-secondary"
@@ -1424,7 +1397,7 @@ export default function GarmentRawMaterialsPage() {
                   style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}
                 >
                   {actionLoading ? <RefreshCw size={15} className="spinning" /> : <CheckCircle2 size={15} />}
-                  {editingMaterial ? 'Lưu cập nhật NPL' : 'Tạo mới NPL'}
+                  {editingMaterial ? 'Lưu cập nhật nguyên phụ liệu' : 'Tạo mới nguyên phụ liệu'}
                 </button>
               </div>
             </form>
@@ -1501,7 +1474,7 @@ export default function GarmentRawMaterialsPage() {
                 <div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--ara-text-muted)', textTransform: 'uppercase' }}>Khả dụng cho may</div>
                   <div style={{ fontSize: '1.45rem', fontWeight: 700, color: viewingMaterial.isLowStock ? '#DC2626' : '#047857' }}>
-                    {viewingMaterial.availableQty} {viewingMaterial.unit}
+                    {viewingMaterial.availableQty} {formatUnitVi(viewingMaterial.unit)}
                   </div>
                   {viewingMaterial.isLowStock && (
                     <div style={{ fontSize: '0.72rem', color: '#B91C1C', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '2px' }}>
@@ -1513,21 +1486,21 @@ export default function GarmentRawMaterialsPage() {
                 <div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--ara-text-muted)', textTransform: 'uppercase' }}>Tồn thực tế trong kho</div>
                   <div style={{ fontSize: '1.45rem', fontWeight: 700, color: 'var(--ara-noir)' }}>
-                    {viewingMaterial.onHandQty || 0} {viewingMaterial.unit}
+                    {viewingMaterial.onHandQty || 0} {formatUnitVi(viewingMaterial.unit)}
                   </div>
                 </div>
 
                 <div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--ara-text-muted)', textTransform: 'uppercase' }}>Chờ cất vào kệ</div>
                   <div style={{ fontSize: '1.45rem', fontWeight: 700, color: '#B45309' }}>
-                    {viewingMaterial.pendingPutawayQty || 0} {viewingMaterial.unit}
+                    {viewingMaterial.pendingPutawayQty || 0} {formatUnitVi(viewingMaterial.unit)}
                   </div>
                 </div>
 
                 <div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--ara-text-muted)', textTransform: 'uppercase' }}>Đang giữ chỗ lệnh xuất</div>
                   <div style={{ fontSize: '1.45rem', fontWeight: 700, color: '#4B5563' }}>
-                    {viewingMaterial.reservedQty || 0} {viewingMaterial.unit}
+                    {viewingMaterial.reservedQty || 0} {formatUnitVi(viewingMaterial.unit)}
                   </div>
                 </div>
               </div>
@@ -1541,32 +1514,117 @@ export default function GarmentRawMaterialsPage() {
               }}>
                 <div style={{ background: '#F9FAFB', padding: '0.85rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)' }}>
                   <span style={{ color: 'var(--ara-text-muted)', display: 'block', fontSize: '0.75rem' }}>Phân loại & Danh mục</span>
-                  <strong>{viewingMaterial.materialType === 'FABRIC' ? 'Vải (FABRIC)' : 'Phụ liệu (AUXILIARY)'}</strong>
+                  <strong>{viewingMaterial.materialType === 'FABRIC' ? 'Vải' : 'Phụ liệu'}</strong>
                   <div style={{ fontSize: '0.8rem', color: 'var(--ara-text-muted)' }}>{getCategoryLabel(viewingMaterial.category)}</div>
                 </div>
 
                 <div style={{ background: '#F9FAFB', padding: '0.85rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)' }}>
                   <span style={{ color: 'var(--ara-text-muted)', display: 'block', fontSize: '0.75rem' }}>Quy cách kỹ thuật</span>
-                  <div>Màu: <strong>{viewingMaterial.color || 'Tiêu chuẩn'}</strong></div>
+                  <div>Màu: <strong>{translateColorVi(viewingMaterial.color) || 'Tiêu chuẩn'}</strong></div>
                   <div>Khổ: <strong>{viewingMaterial.widthCm ? `${viewingMaterial.widthCm} cm` : '—'}</strong></div>
-                  <div>GSM: <strong>{viewingMaterial.gsm ? `${viewingMaterial.gsm} g/m²` : '—'}</strong></div>
+                  <div>Định lượng: <strong>{viewingMaterial.gsm ? `${viewingMaterial.gsm} g/m²` : '—'}</strong></div>
                 </div>
 
                 <div style={{ background: '#F9FAFB', padding: '0.85rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)' }}>
                   <span style={{ color: 'var(--ara-text-muted)', display: 'block', fontSize: '0.75rem' }}>Định mức & Giá vốn</span>
                   <div>Đơn giá vốn: <strong>{formatCurrency(viewingMaterial.unitCost)}</strong></div>
-                  <div>Tồn an toàn: <strong>{viewingMaterial.safetyStockThreshold} {viewingMaterial.unit}</strong></div>
-                  <div>Ngưỡng FIFO: <strong>{viewingMaterial.fifoAgingThresholdDays} ngày</strong></div>
+                  <div>Tồn an toàn: <strong>{viewingMaterial.safetyStockThreshold} {formatUnitVi(viewingMaterial.unit)}</strong></div>
+                  <div>Ngưỡng lưu kho (nhập trước - xuất trước): <strong>{viewingMaterial.fifoAgingThresholdDays} ngày</strong></div>
                 </div>
 
                 <div style={{ background: '#F9FAFB', padding: '0.85rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)' }}>
-                  <span style={{ color: 'var(--ara-text-muted)', display: 'block', fontSize: '0.75rem' }}>Nhà cung cấp</span>
-                  <strong>{viewingMaterial.supplierId?.supplierName || 'Chưa liên kết'}</strong>
-                  {viewingMaterial.supplierId?.phone && (
-                    <div style={{ fontSize: '0.78rem', color: 'var(--ara-text-muted)' }}>SĐT: {viewingMaterial.supplierId.phone}</div>
+                  <span style={{ color: 'var(--ara-text-muted)', display: 'block', fontSize: '0.75rem' }}>Nhà cung cấp đang tồn kho</span>
+                  {viewingMaterial.activeSuppliers?.length > 0 ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '2px' }}>
+                      {viewingMaterial.activeSuppliers.map((sup, idx) => (
+                        <div key={sup._id || idx} style={{ fontSize: '0.84rem' }}>
+                          <strong>{sup.supplierName}</strong>
+                          {sup.supplierCode ? <span style={{ color: 'var(--ara-text-muted)', marginLeft: 4 }}>({sup.supplierCode})</span> : null}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <>
+                      <strong>{viewingMaterial.supplierId?.supplierName || 'Chưa có tồn theo NCC'}</strong>
+                      {viewingMaterial.supplierId?.phone && (
+                        <div style={{ fontSize: '0.78rem', color: 'var(--ara-text-muted)' }}>Số điện thoại: {viewingMaterial.supplierId.phone}</div>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
+
+              {viewingMaterial.costBreakdown?.length > 0 && (
+                <div style={{
+                  marginBottom: '1.25rem',
+                  border: '1px solid var(--ara-border)',
+                  borderRadius: 'var(--radius-sm)',
+                  overflow: 'hidden',
+                }}>
+                  <div style={{
+                    padding: '0.65rem 0.9rem',
+                    background: 'var(--ara-bg-surface)',
+                    borderBottom: '1px solid var(--ara-border)',
+                    fontSize: '0.83rem',
+                    fontWeight: 700,
+                    color: 'var(--ara-noir)',
+                  }}>
+                    Chi tiết tồn kho theo Nhà cung cấp &amp; Mức giá (FIFO)
+                  </div>
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                      <thead>
+                        <tr style={{ background: '#F8FAFC', borderBottom: '1px solid var(--ara-border)', color: 'var(--ara-text-muted)' }}>
+                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left' }}>Nhà cung cấp</th>
+                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'center' }}>Số cuộn / lô</th>
+                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right' }}>Tồn hiện tại</th>
+                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right' }}>Đơn giá nhập</th>
+                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right' }}>Giá trị tồn</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {viewingMaterial.costBreakdown.map((row, rIdx) => (
+                          <tr key={rIdx} style={{ borderBottom: '1px solid var(--ara-border-subtle)' }}>
+                            <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600 }}>
+                              {row.supplierName}
+                              {row.supplierCode && (
+                                <span style={{ color: 'var(--ara-text-muted)', fontWeight: 400, marginLeft: 4 }}>({row.supplierCode})</span>
+                              )}
+                            </td>
+                            <td style={{ padding: '0.55rem 0.75rem', textAlign: 'center' }}>
+                              {row.count} {row.kind === 'ROLL' ? 'cuộn' : 'lô'}
+                            </td>
+                            <td style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 600 }}>
+                              {Number(row.qty || 0).toLocaleString('vi-VN')} {formatUnitVi(viewingMaterial.unit)}
+                            </td>
+                            <td style={{ padding: '0.55rem 0.75rem', textAlign: 'right' }}>
+                              {formatCurrency(row.unitCost)}
+                            </td>
+                            <td style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 700, color: 'var(--ara-gold)' }}>
+                              {formatCurrency(row.totalValue)}
+                            </td>
+                          </tr>
+                        ))}
+                        <tr style={{ background: '#FAF7F2', fontWeight: 700 }}>
+                          <td style={{ padding: '0.55rem 0.75rem' }}>Tổng cộng</td>
+                          <td style={{ padding: '0.55rem 0.75rem', textAlign: 'center' }}>
+                            {viewingMaterial.costBreakdown.reduce((s, r) => s + r.count, 0)} {viewingMaterial.materialType === 'FABRIC' ? 'cuộn' : 'lô'}
+                          </td>
+                          <td style={{ padding: '0.55rem 0.75rem', textAlign: 'right' }}>
+                            {viewingMaterial.costBreakdown.reduce((s, r) => s + Number(r.qty || 0), 0).toLocaleString('vi-VN')} {formatUnitVi(viewingMaterial.unit)}
+                          </td>
+                          <td style={{ padding: '0.55rem 0.75rem', textAlign: 'right', color: 'var(--ara-text-muted)' }}>
+                            BQ: {formatCurrency(viewingMaterial.weightedAvgUnitCost || viewingMaterial.unitCost)}
+                          </td>
+                          <td style={{ padding: '0.55rem 0.75rem', textAlign: 'right', color: '#047857' }}>
+                            {formatCurrency(viewingMaterial.totalTrackedValue || 0)}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
 
               <div style={{
                 padding: '0.9rem',
@@ -1580,7 +1638,7 @@ export default function GarmentRawMaterialsPage() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem' }}>
                   <Info size={16} color="var(--ara-gold)" />
                   <span>
-                    Mặt hàng này đang liên kết với <strong>{viewingMaterial.activeLotsCount || 0}</strong> lô kho (Lots) và <strong>{viewingMaterial.activeRollsCount || 0}</strong> cuộn vải trong hệ thống WMS.
+                    Mặt hàng này đang liên kết với <strong>{viewingMaterial.activeLotsCount || 0}</strong> lô kho và <strong>{viewingMaterial.activeRollsCount || 0}</strong> cuộn vải trong hệ thống quản lý kho.
                   </span>
                 </div>
               </div>
@@ -1616,7 +1674,7 @@ export default function GarmentRawMaterialsPage() {
                   cursor: 'pointer',
                   marginRight: 'auto',
                 }}
-                title="Xóa triệt để NPL"
+                title="Xóa nguyên phụ liệu"
               >
                 <Trash2 size={15} /> Xóa nguyên phụ liệu
               </button>
@@ -1694,10 +1752,10 @@ export default function GarmentRawMaterialsPage() {
               }}>
                 <div style={{ fontWeight: 700, color: 'var(--ara-noir)' }}>{deletingMaterial.materialName}</div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--ara-text-muted)', marginTop: '2px' }}>
-                  Mã NPL: <strong>{deletingMaterial.materialCode}</strong> · Danh mục: {getCategoryLabel(deletingMaterial.category)}
+                  Mã nguyên phụ liệu: <strong>{deletingMaterial.materialCode}</strong> · Danh mục: {getCategoryLabel(deletingMaterial.category)}
                 </div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--ara-text-muted)' }}>
-                  Tồn kho hiện tại: <strong>{deletingMaterial.onHandQty || 0} {deletingMaterial.unit}</strong>
+                  Tồn kho hiện tại: <strong>{deletingMaterial.onHandQty || 0} {formatUnitVi(deletingMaterial.unit)}</strong>
                 </div>
               </div>
 
@@ -1713,7 +1771,7 @@ export default function GarmentRawMaterialsPage() {
                 <ul style={{ margin: '0.35rem 0 0', paddingLeft: '1.2rem' }}>
                   <li>Mặt hàng này sẽ <strong>mất hoàn toàn</strong> khỏi kho nguyên phụ liệu.</li>
                   <li>Cấu hình kho (lô tồn kho, cuộn vải) của mặt hàng này sẽ được <strong>xóa và giải phóng ô kệ</strong>.</li>
-                  <li>Các dòng vật tư tương ứng trong các <strong>lệnh xuất NPL (DRAFT)</strong> cũng sẽ được tự động dọn dẹp sạch sẽ.</li>
+                  <li>Các dòng vật tư tương ứng trong các <strong>lệnh xuất nguyên phụ liệu (nháp)</strong> cũng sẽ được tự động dọn dẹp sạch sẽ.</li>
                 </ul>
               </div>
             </div>
@@ -1844,7 +1902,7 @@ export default function GarmentRawMaterialsPage() {
                           checked={categoryForm.materialType === 'FABRIC'}
                           onChange={() => setCategoryForm({ ...categoryForm, materialType: 'FABRIC' })}
                         />
-                        Nhóm Vải (FABRIC)
+                        Nhóm Vải
                       </label>
                       <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', fontSize: '0.9rem' }}>
                         <input
@@ -1853,7 +1911,7 @@ export default function GarmentRawMaterialsPage() {
                           checked={categoryForm.materialType === 'AUXILIARY'}
                           onChange={() => setCategoryForm({ ...categoryForm, materialType: 'AUXILIARY' })}
                         />
-                        Nhóm Phụ liệu (AUXILIARY)
+                        Nhóm Phụ liệu
                       </label>
                     </div>
                   </div>
@@ -1866,7 +1924,7 @@ export default function GarmentRawMaterialsPage() {
                     </label>
                     <input
                       type="text"
-                      placeholder="Ví dụ: ELASTIC, RIBBON, LINING..."
+                      placeholder="Ví dụ: DAY_THUN, RUY_BANG, VAI_LOT..."
                       value={categoryForm.categoryCode}
                       onChange={(e) => setCategoryForm({ ...categoryForm, categoryCode: e.target.value.toUpperCase() })}
                       style={{ width: '100%', padding: '0.55rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)', fontSize: '0.9rem', fontFamily: 'monospace' }}
@@ -1950,7 +2008,7 @@ export default function GarmentRawMaterialsPage() {
             }}>
               <AlertTriangle size={22} color={(deletingCategory.itemCount || 0) > 0 ? '#DC2626' : '#B45309'} />
               <h3 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>
-                {(deletingCategory.itemCount || 0) > 0 ? 'Chặn Xóa Danh Mục NPL' : 'Xác Nhận Xóa Danh Mục NPL'}
+                {(deletingCategory.itemCount || 0) > 0 ? 'Chặn Xóa Danh Mục Nguyên Phụ Liệu' : 'Xác Nhận Xóa Danh Mục Nguyên Phụ Liệu'}
               </h3>
             </div>
 
@@ -1982,7 +2040,7 @@ export default function GarmentRawMaterialsPage() {
                 }}>
                   <strong>* Quy định an toàn hệ thống:</strong>
                   <p style={{ margin: '0.35rem 0 0' }}>
-                    Danh mục này vẫn còn <strong>{deletingCategory.itemCount} nguyên phụ liệu</strong>. Bạn phải <strong>xóa hết tất cả {deletingCategory.itemCount} nguyên phụ liệu này</strong> trong tab "Kho & Danh sách NPL" trước khi được phép xóa danh mục!
+                    Danh mục này vẫn còn <strong>{deletingCategory.itemCount} nguyên phụ liệu</strong>. Bạn phải <strong>xóa hết tất cả {deletingCategory.itemCount} nguyên phụ liệu này</strong> trong mục "Danh sách Nguyên Phụ Liệu" trước khi được phép xóa danh mục!
                   </p>
                 </div>
               ) : (
@@ -2019,7 +2077,7 @@ export default function GarmentRawMaterialsPage() {
                   }}
                   style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}
                 >
-                  <ArrowRight size={15} /> Đi tới xóa NPL trong danh mục này
+                  <ArrowRight size={15} /> Đi tới xóa nguyên phụ liệu trong danh mục này
                 </button>
               ) : (
                 <button

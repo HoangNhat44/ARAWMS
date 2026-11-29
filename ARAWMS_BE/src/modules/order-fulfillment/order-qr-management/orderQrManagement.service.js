@@ -2,65 +2,63 @@
  * File: orderQrManagement.service.js
  * Author: Duy Anh
  * Date: 2026-10-21
- * Description: Looks up real orders and manages their QR tokens.
+ * Mô tả: UC-091 - Tra cứu đơn hàng thật và quản lý mã QR (token) của đơn để in tem / soạn hàng.
  */
 import { randomBytes } from 'node:crypto';
 import mongoose from 'mongoose';
 import SalesOrder from '../../../models/SalesOrder.model.js';
 import Sku from '../../../models/Sku.model.js';
 import Product from '../../../models/Product.model.js';
-import OrderQrToken from '../../../models/OrderQrToken.js';
 import FinishedGoodsBatch from '../../../models/FinishedGoodsBatch.model.js';
 import WarehouseLocation from '../../../models/WarehouseLocation.model.js';
 import { usablePickLocationFilter } from './orderReservation.service.js';
 import { ensurePackingIndexes } from '../packing-verification/packingIndexes.js';
-import { canViewOrder, canIssueQr } from '../../../common/services/orderAccessService.js';
-import { uploadOrderQrImage, orderQrImageUrl, removeOrderQrImage } from '../../../common/services/orderQrImageStorage.js';
+import { canViewOrder, canIssueQr, hasCarrierWaybill } from '../../../common/services/orderAccessService.js';
+import { qrDataUrl } from '../../../common/services/codeImageRenderer.js';
+import { carrierCodAmount, requiredNoteLabel, shippingSender } from '../../../common/services/shippingLabelData.js';
 
 const QR_PREFIX = 'PACK:v1:';
 const TOKEN_PATTERN = /^[a-f0-9]{64}$/;
-const blockedStatuses = new Set(['CANCELLED', 'RETURNED']);
+const blockedStatuses = new Set(['CANCELLED', 'RETURNED', 'RETURN_COMPLETED']);
 
-/** Generates a QR value carrying only a random 256-bit token. */
+/** Sinh giá trị QR chỉ chứa một token ngẫu nhiên 256-bit. */
 export const generateOrderQrValue = () => `${QR_PREFIX}${randomBytes(32).toString('hex')}`;
 
-/** Accepts only the configured QR prefix followed by its token format. */
+/** Chỉ chấp nhận đúng tiền tố QR đã cấu hình và định dạng token của nó. */
 export const parseQrValue = (value) => {
   if (typeof value !== 'string' || !value.startsWith(QR_PREFIX)) return null;
   const token = value.slice(QR_PREFIX.length);
   return TOKEN_PATTERN.test(token) ? token : null;
 };
 
+// Đọc thông tin QR (kèm token ẩn) của đơn
 const embeddedQr = (orderId) => SalesOrder.findById(orderId).select('+qr.token').lean();
 
-/** Repairs QR records issued before image storage was introduced. */
-async function ensureQrImage(order, record) {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    if (!record || record.revokedAt) return { error: 'QR_REVOKED' };
-    if (record.qrImagePublicId) return { qrValue: `${QR_PREFIX}${record.token}`,
-      qrImageUrl: orderQrImageUrl(record.qrImagePublicId) };
-    const publicId = await uploadOrderQrImage(order.orderCode, `${QR_PREFIX}${record.token}`, record.token);
-    const updated = await SalesOrder.findOneAndUpdate(
-      { _id: order._id, 'qr.token': record.token, 'qr.revokedAt': null,
-        $or: [{ 'qr.qrImagePublicId': null }, { 'qr.qrImagePublicId': { $exists: false } }] },
-      { $set: { 'qr.qrImagePublicId': publicId } }, { new: true, timestamps: false }).select('+qr.token');
-    if (updated) return { qrValue: `${QR_PREFIX}${record.token}`, qrImageUrl: orderQrImageUrl(publicId) };
-    record = (await embeddedQr(order._id))?.qr;
-  }
-  throw new Error('Không thể đồng bộ ảnh QR đơn hàng');
-}
+/** Ảnh QR được vẽ từ token lưu trong MongoDB ở mỗi lần gọi; không tải ảnh lên đâu cả. */
+const qrResponse = (token) => {
+  const qrValue = `${QR_PREFIX}${token}`;
+  return { qrValue, qrImageUrl: qrDataUrl(qrValue) };
+};
 
-/** Projects an order into customer-facing label and packing fields.
- * Resolves display values for SKU lines and omits internal cost and reservation details.
+/** Chuyển đơn hàng thành các trường dùng cho tem và đóng gói.
+ * Lấy giá trị hiển thị cho các dòng SKU và bỏ đi giá vốn, thông tin giữ hàng nội bộ.
  */
-export const publicOrderDetail = (order) => ({
+export const publicOrderDetail = (order) => {
+  const fulfillment = order.warehouseFulfillment || {};
+  const financial = order.financialSummary || {};
+  // Đơn bán tại quầy không đi GHN nên không có vận đơn, thu hộ hay hướng dẫn giao hàng.
+  const shipsByCarrier = order.orderType !== 'POS_DIRECT';
+  const waybillCode = fulfillment.waybillCode || order.shipping?.carrierCode || null;
+  return {
   id: String(order._id),
   orderCode: order.orderCode,
+  orderType: order.orderType || null,
   status: order.status,
   channel: order.channel || null,
-  externalOrderNo: order.externalOrderNo || null,
+  externalOrderNo: order.externalOrderNo || order.sourceDetails?.externalOrderCode || null,
   createdAt: order.createdAt || null,
   confirmedAt: order.confirmedAt || null,
+  sender: shipsByCarrier ? shippingSender() : null,
   customer: order.customer ? {
     code: order.customer.code || null,
     name: order.customer.name || null,
@@ -73,27 +71,36 @@ export const publicOrderDetail = (order) => ({
     address: order.recipient
       ? [order.recipient.addressLine, order.recipient.ward, order.recipient.district, order.recipient.province].filter(Boolean).join(', ')
       : order.shippingRecipient.address,
+    // Khu vực giao (phường, quận) in riêng trên tem để shipper phân tuyến nhanh.
+    area: order.recipient ? [order.recipient.ward, order.recipient.district].filter(Boolean).join(', ') || null : null,
   } : null,
   paymentMethod: order.paymentMethod || null,
   paymentStatus: order.paymentStatus || null,
-  shipping: order.shipping ? {
-    carrierCode: order.shipping.carrierCode || null,
-    carrierName: order.shipping.marketplaceCarrierName || null,
-    feeCustomer: order.shipping.feeCustomer ?? null,
+  shipping: shipsByCarrier ? {
+    carrierName: fulfillment.carrierName || order.shipping?.marketplaceCarrierName || 'GHN',
+    waybillCode,
+    // Giữ tên cũ cho màn đóng hàng đang đọc carrierCode.
+    carrierCode: waybillCode,
+    carrierStatusName: fulfillment.ghnStatusName || null,
+    expectedDeliveryAt: fulfillment.ghnExpectedDeliveryTime || order.expectedDeliveryAt || null,
+    feeCustomer: financial.shippingFee ?? order.shipping?.feeCustomer ?? null,
+    requiredNote: requiredNoteLabel(),
   } : null,
   amounts: (order.amounts || order.financialSummary) ? {
-    subtotal: order.amounts?.subtotal ?? order.financialSummary?.itemsSubtotal ?? null,
-    discount: order.amounts?.discount ?? order.financialSummary?.discountAmount ?? null,
-    total: order.amounts?.total ?? order.financialSummary?.totalOrderAmount ?? null,
-    codAmount: order.amounts?.codAmount ?? order.financialSummary?.expectedCodAmount ?? null,
+    subtotal: order.amounts?.subtotal ?? financial.itemsSubtotal ?? null,
+    discount: order.amounts?.discount ?? financial.discountAmount ?? null,
+    shippingFee: financial.shippingFee ?? null,
+    total: order.amounts?.total ?? financial.totalOrderAmount ?? null,
+    // Số shipper thu phải khớp cod_amount đã gửi GHN (không gồm phí ship), không dùng expectedCodAmount.
+    codAmount: order.amounts?.codAmount ?? (shipsByCarrier && order.financialSummary ? carrierCodAmount(order) : null),
   } : null,
   items: order.items.map((item) => ({
     skuId: String(item.skuId),
     skuCode: item.skuCode || null,
-    name: item.name || order.variantDetails?.[String(item.skuId)]?.productName || null,
-    color: order.variantDetails?.[String(item.skuId)]?.color?.name ||
+    name: item.name || item.productName || order.variantDetails?.[String(item.skuId)]?.productName || null,
+    color: item.color || order.variantDetails?.[String(item.skuId)]?.color?.name ||
       order.variantDetails?.[String(item.skuId)]?.color || null,
-    size: order.variantDetails?.[String(item.skuId)]?.size?.name ||
+    size: item.size || order.variantDetails?.[String(item.skuId)]?.size?.name ||
       order.variantDetails?.[String(item.skuId)]?.size || null,
     quantity: item.quantity ?? item.orderedQty,
     unitPrice: item.unitPrice ?? item.unitSalePrice ?? null,
@@ -101,13 +108,17 @@ export const publicOrderDetail = (order) => ({
     lineTotal: item.lineTotal ?? ((item.orderedQty != null && item.unitSalePrice != null)
       ? item.orderedQty * item.unitSalePrice : null),
   })),
-  note: order.note || null,
+  // Model lưu ghi chú ở `notes`; `note` chỉ còn để tương thích dữ liệu cũ.
+  note: order.notes || order.note || null,
   packingStatus: order.warehouseFulfillment?.packagingVideoUrl || order.packing?.videoPublicId
     ? 'VIDEO_SAVED' : order.packing?.isComplete ? 'LEGACY_COMPLETE' : 'NOT_STARTED',
   packagingVideoUrl: order.warehouseFulfillment?.packagingVideoUrl || null,
-});
+  // UC-100 - Link video kiểm hàng hoàn (khui kiện) của lần kiểm gần nhất, hiển thị cạnh video đóng hàng
+  returnUnboxingVideoUrl: order.warehouseFulfillment?.returnUnboxingVideoUrl || null,
+  };
+};
 
-/** Finds an active MongoDB order and enriches its SKU display details. */
+/** Tìm đơn MongoDB đang hoạt động và bổ sung thông tin hiển thị của SKU. */
 export const findOrder = async (idOrCode) => {
   if (typeof idOrCode !== 'string' || !idOrCode.trim()) return null;
   const value = idOrCode.trim();
@@ -128,8 +139,8 @@ export const findOrder = async (idOrCode) => {
   return order;
 };
 
-/** Lists only orders visible to the user and marks QR eligibility. */
-/** Sums unreserved shelved stock for SKUs on reserved lines that still lack a batch/location pick. */
+/** UC-091 - Chỉ liệt kê các đơn người dùng được xem và đánh dấu đơn đủ điều kiện cấp QR. */
+/** Tổng tồn trên kệ chưa giữ của các SKU ở dòng đã giữ hàng nhưng chưa có lô/vị trí lấy hàng. */
 const availableShelfStockBySku = async (orders) => {
   const skuIds = [...new Set(orders.filter((order) => ['CONFIRMED_RESERVED', 'PICKING'].includes(order.status))
     .flatMap((order) => order.items.filter((item) => !item.fifoPickList?.length).map((item) => String(item.skuId))))];
@@ -145,33 +156,29 @@ const availableShelfStockBySku = async (orders) => {
   return new Map(rows.map((row) => [String(row._id), row.available]));
 };
 
+// UC-091 - Danh sách đơn để soạn hàng và in tem QR
 export const listOrdersForQr = async (user) => {
   const isAdmin = user.roles?.some((role) => ['OWNER', 'ADMIN'].includes(role));
   const isSales = user.roles?.some((role) => ['SELLER', 'SALES'].includes(role));
   const isWarehouse = user.roles?.includes('WAREHOUSE_STAFF') || user.roles?.includes('WAREHOUSE_MANAGER');
   const query = isAdmin || isWarehouse ? {} : isSales ? { sellerId: user._id } : null;
   const realOrders = query === null ? [] : await SalesOrder.find({ ...query, isDeleted: { $ne: true } })
-    .select('_id orderCode status shippingRecipient.name recipient.name items.skuId items.quantity items.orderedQty items.fifoPickList.batchId items.fifoPickList.locationId items.fifoPickList.allocatedQty createdAt')
+    .select('_id orderCode status orderType warehouseFulfillment.waybillCode warehouseFulfillment.carrierName shippingRecipient.name recipient.name items.skuId items.quantity items.orderedQty items.fifoPickList.batchId items.fifoPickList.locationId items.fifoPickList.allocatedQty createdAt')
     .sort({ createdAt: -1 }).lean();
   const visibleRealOrders = realOrders.filter((order) => canViewOrder(user, order));
   const qrOrders = visibleRealOrders.length ? await SalesOrder.find({
     _id: { $in: visibleRealOrders.map((order) => order._id) },
   }).select('_id qr.revokedAt +qr.token').lean() : [];
-  const embeddedIds = new Set(qrOrders.filter((order) => order.qr?.token).map((order) => String(order._id)));
-  const tokens = realOrders.length ? await OrderQrToken.find({
-    orderId: { $in: visibleRealOrders.map((order) => order._id) }, revokedAt: null,
-  }).select('orderId').lean() : [];
-  const issuedReal = new Set([
-    ...qrOrders.filter((order) => order.qr?.token && !order.qr.revokedAt).map((order) => String(order._id)),
-    ...tokens.filter((token) => !embeddedIds.has(String(token.orderId))).map((token) => String(token.orderId)),
-  ]);
+  const issuedReal = new Set(
+    qrOrders.filter((order) => order.qr?.token && !order.qr.revokedAt).map((order) => String(order._id)));
   const shelfStock = await availableShelfStockBySku(visibleRealOrders);
   return visibleRealOrders.map((order) => {
-    // ADMIN can issue QR for any eligible status
-    // Others must meet canIssueQr requirements + status check
+    // ADMIN được cấp QR cho mọi đơn ở trạng thái hợp lệ
+    // Người khác phải thỏa điều kiện canIssueQr và kiểm tra trạng thái
+    // UC-091, UC-093 - Đơn giao hàng chưa có mã vận đơn GHN thì không được tạo / lấy tem
     const eligibleStatus = ['CONFIRMED_RESERVED', 'PICKING', 'PACKED'].includes(order.status);
     const canIssue = isAdmin 
-      ? eligibleStatus && !blockedStatuses.has(order.status)
+      ? eligibleStatus && !blockedStatuses.has(order.status) && hasCarrierWaybill(order)
       : canIssueQr(user, order) && eligibleStatus;
     
     return {
@@ -180,8 +187,14 @@ export const listOrdersForQr = async (user) => {
       itemCount: order.items.reduce((sum, item) => sum + (item.quantity ?? item.orderedQty ?? 0), 0),
       createdAt: order.createdAt, hasQr: issuedReal.has(String(order._id)),
       canIssueQr: canIssue,
-      // Same rule the packing station applies; lines without a pick are allocated at scan time from shelved stock.
-      canPack: ['CONFIRMED_RESERVED', 'PICKING'].includes(order.status) && order.items?.length > 0 &&
+      // UC-091 - Chỉ đơn chưa đóng hàng mới được chọn tạo / lấy tem hàng loạt; đơn đã đóng xong (Sẵn sàng vận chuyển)
+      // chỉ lấy tem từng đơn trong "Xem đơn" → "Tạo / lấy tem đơn này".
+      canBulkIssueQr: canIssue && order.status !== 'PACKED',
+      // Cùng quy tắc trạm đóng gói áp dụng; dòng chưa có vị trí lấy sẽ được phân bổ lúc quét từ tồn trên kệ.
+      // UC-091, UC-093 - Mã vận đơn GHN của đơn (rỗng nếu GHN chưa trả về) để hiển thị trong danh sách
+      waybillCode: order.warehouseFulfillment?.waybillCode || '',
+      // UC-091, UC-092 - Sẵn sàng đóng khi đã giữ hàng, đủ hàng trên kệ và đã có mã vận đơn GHN
+      canPack: hasCarrierWaybill(order) && ['CONFIRMED_RESERVED', 'PICKING'].includes(order.status) && order.items?.length > 0 &&
         order.items.every((item) => item.fifoPickList?.length
           ? item.fifoPickList.every((pick) => pick.batchId && pick.locationId && pick.allocatedQty > 0) &&
             item.fifoPickList.reduce((sum, pick) => sum + pick.allocatedQty, 0) === (item.orderedQty ?? item.quantity)
@@ -190,7 +203,7 @@ export const listOrdersForQr = async (user) => {
   });
 };
 
-/** Returns or creates a QR token for a reserved or packed order. */
+/** UC-091 - Trả về hoặc tạo token QR cho đơn đã giữ hàng hoặc đã đóng gói. */
 export const issueQr = async (order, userId) => {
   if (!['CONFIRMED_RESERVED', 'PICKING', 'PACKED'].includes(order.status)) {
     return { error: 'ORDER_NOT_CONFIRMED' };
@@ -199,64 +212,41 @@ export const issueQr = async (order, userId) => {
   await ensurePackingIndexes();
   let record = (await embeddedQr(order._id))?.qr;
   if (!record?.token) {
-    const legacy = await OrderQrToken.findOne({ orderId: order._id }).select('+token').lean();
-    const initial = legacy ? { token: legacy.token, revokedAt: legacy.revokedAt,
-      issuedBy: legacy.issuedBy, qrImagePublicId: legacy.qrImagePublicId } :
-      { token, revokedAt: null, issuedBy: userId };
+    const initial = { token, revokedAt: null, issuedBy: userId };
     await SalesOrder.updateOne({ _id: order._id, 'qr.token': { $exists: false } },
       { $set: { qr: initial } }, { timestamps: false });
     record = (await embeddedQr(order._id))?.qr;
   }
   if (!record) return { error: 'QR_NOT_FOUND' };
   if (record.revokedAt) return { error: 'QR_REVOKED' };
-  return ensureQrImage(order, record);
+  return qrResponse(record.token);
 };
 
-/** Replaces an order token so previously printed QR labels stop resolving. */
+/** Thay token của đơn để các tem QR đã in trước đó không còn dùng được. */
 export const replaceQr = async (order, userId) => {
   if (!['CONFIRMED_RESERVED', 'PICKING', 'PACKED'].includes(order.status)) {
     return { error: 'ORDER_NOT_CONFIRMED' };
   }
   const token = generateOrderQrValue().slice(QR_PREFIX.length);
   await ensurePackingIndexes();
-  const qrValue = `${QR_PREFIX}${token}`;
-  const publicId = await uploadOrderQrImage(order.orderCode, qrValue, token);
-  const legacyPrevious = await OrderQrToken.findOne({ orderId: order._id }).select('qrImagePublicId').lean();
-  let previous;
-  try {
-    previous = await SalesOrder.findOneAndUpdate(
-      { _id: order._id },
-      { $set: { qr: { token, revokedAt: null, issuedBy: userId, qrImagePublicId: publicId } } },
-      { new: false, timestamps: false }
-    ).select('+qr.token');
-    if (!previous) throw new Error('Order disappeared while replacing QR');
-  } catch (error) {
-    await removeOrderQrImage(publicId).catch((cleanupError) =>
-      console.error('[Order QR] Could not remove failed upload', cleanupError));
-    throw error;
-  }
-  const previousPublicId = previous?.qr?.qrImagePublicId || legacyPrevious?.qrImagePublicId;
-  if (previousPublicId && previousPublicId !== publicId) {
-    await removeOrderQrImage(previousPublicId).catch((error) =>
-      console.error('[Order QR] Could not remove replaced image', error));
-  }
-  return { qrValue, qrImageUrl: orderQrImageUrl(publicId) };
+  const replaced = await SalesOrder.updateOne(
+    { _id: order._id },
+    { $set: { qr: { token, revokedAt: null, issuedBy: userId } } },
+    { timestamps: false }
+  );
+  if (!replaced.matchedCount) throw new Error('Order disappeared while replacing QR');
+  return qrResponse(token);
 };
 
-/** Resolves a live token to its real order without exposing customer data in the QR.
- * Unknown or revoked tokens and cancelled or returned orders are rejected.
+/** Đọc token còn hiệu lực ra đơn hàng thật mà không để lộ dữ liệu khách hàng trong QR.
+ * Token không tồn tại / đã thu hồi và đơn đã hủy / đã hoàn đều bị từ chối.
  */
 export const resolveQr = async (value) => {
   const token = parseQrValue(value);
   if (!token) return { error: 'INVALID_QR' };
-  let order = await SalesOrder.findOne({ 'qr.token': token, 'qr.revokedAt': null,
+  const order = await SalesOrder.findOne({ 'qr.token': token, 'qr.revokedAt': null,
     isDeleted: { $ne: true } }).lean();
-  if (!order) {
-    const legacy = await OrderQrToken.findOne({ token, revokedAt: null }).select('orderId');
-    if (!legacy) return { error: 'QR_NOT_FOUND' };
-    order = await SalesOrder.findOne({ _id: legacy.orderId, isDeleted: { $ne: true } }).select('+qr.token').lean();
-    if (order?.qr?.token) return { error: 'QR_NOT_FOUND' };
-  }
-  if (!order || blockedStatuses.has(order.status)) return { error: 'ORDER_NOT_PACKABLE' };
+  if (!order) return { error: 'QR_NOT_FOUND' };
+  if (blockedStatuses.has(order.status)) return { error: 'ORDER_NOT_PACKABLE' };
   return { order: publicOrderDetail(order) };
 };

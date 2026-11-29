@@ -21,7 +21,7 @@ export const labels = {
   // Nguyễn Ngọc Huy-HE171157, 2-11-2026: UC-12/13/19, phản hồi 7 - Nhãn nghiệp vụ tiếng Việt phổ thông.
   SCHEDULED: 'Chờ hàng về', IN_INSPECTION: 'Đang kiểm hàng', VERIFIED_MATCHED: 'Kiểm hàng đạt', DEVIATION_REPORTED: 'Có chênh lệch', RESOLVED_SUPERSEDED: 'Đã thay kế hoạch',
   AVAILABLE: 'Còn đủ hàng', LOW_STOCK: 'Dưới mức tối thiểu', OUT_OF_STOCK: 'Hết hàng khả dụng', STANDARD: 'Định mức chuẩn',
-  PENDING: 'Chờ xử lý', CONFIRMED_RESERVED: 'Đã giữ hàng', PICKING: 'Đang lấy hàng', PACKED: 'Đã đóng gói', HANDED_OVER_CARRIER: 'Đã giao vận chuyển', DELIVERED: 'Đã giao khách', RETURN_REQUESTED: 'Khách yêu cầu hoàn', RETURNED: 'Đã hoàn hàng', WAITING_SCAN: 'Chờ nhập hoặc xuất kho', WAITING_QC: 'Chờ kiểm chất lượng', QC_PASSED: 'Kiểm chất lượng đạt', QC_FAILED: 'Kiểm chất lượng không đạt',
+  PENDING: 'Chờ xử lý', CONFIRMED_RESERVED: 'Đã giữ hàng', PICKING: 'Đang lấy hàng', PACKED: 'Đã đóng gói', HANDED_OVER_CARRIER: 'Đã giao vận chuyển', DELIVERED: 'Đã giao khách', RETURN_REQUESTED: 'Khách yêu cầu hoàn', RETURNED: 'Hoàn thành công', PARTIALLY_RETURNED: 'Hoàn một phần', RETURN_FAILED: 'Hoàn không thành công', DEFECTIVE: 'Hàng lỗi', WAITING_SCAN: 'Chờ nhập hoặc xuất kho', WAITING_QC: 'Chờ kiểm chất lượng', QC_PASSED: 'Kiểm chất lượng đạt', QC_FAILED: 'Kiểm chất lượng không đạt',
   REQUESTED: 'Chờ nhận hàng hoàn', UNBOXED_INSPECTED: 'Đã kiểm hàng hoàn', ACCOUNTANT_APPROVED: 'Đã duyệt hoàn tiền', FROZEN_COUNTING: 'Đang kiểm đếm',
   INBOUND_PUTAWAY: 'Nhập kho', OUTBOUND_ISSUE_CUTTING: 'Xuất nguyên liệu để cắt', REMNANT_RETURN_PUTAWAY: 'Nhập vải dư', ORDER_RESERVE: 'Giữ hàng cho đơn', ORDER_CANCEL_RELEASE: 'Bỏ giữ hàng', ORDER_PACK_DEDUCT: 'Xuất hàng bán', RETURN_RESTOCK: 'Nhập lại hàng hoàn', DEFECT_DISPOSAL: 'Xử lý hàng lỗi', STOCKTAKE_ADJUSTMENT: 'Điều chỉnh sau kiểm kê',
   VARIANCE_REVIEW: 'Chờ duyệt kiểm kê', APPROVED_PENDING_ADJUSTMENT: 'Đã duyệt, chờ điều chỉnh', APPROVED_COMPLETED: 'Kiểm kê hoàn tất',
@@ -31,7 +31,7 @@ export const labels = {
   IN_DEVELOPMENT: 'Đang phát triển', SAMPLE_READY: 'Mẫu đã sẵn sàng', UNDER_REVIEW: 'Đang xem xét', APPROVED: 'Đã duyệt', REJECTED: 'Từ chối',
   CASH_IN: 'Thu', CASH_OUT: 'Chi', NOT_STARTED: 'Chưa bắt đầu', DONE: 'Hoàn tất', BLOCKED: 'Đang tạm dừng',
   RAW_MATERIAL: 'Nguyên vật liệu', FINISHED_GOODS: 'Thành phẩm', DEFECT_QUARANTINE: 'Hàng cách ly',
-  METER: 'Mét', KG: 'Kg', PIECE: 'Cái', SPOOL: 'Cuộn', BOX: 'Hộp',
+  METER: 'Mét', METERS: 'Mét', MET: 'Mét', M: 'Mét', KG: 'Kg', PIECE: 'Cái', SPOOL: 'Cuộn', BOX: 'Hộp',
   SUPPLIER_DEPOSIT: 'Đặt cọc nhà cung cấp', SUPPLIER_INSTALLMENT: 'Thanh toán nhà cung cấp', CARRIER_COD_PAYOUT: 'Nhận tiền thu hộ',
   CUSTOMER_RETURN_REFUND: 'Hoàn tiền khách', SURCHARGE_REVENUE: 'Thu phụ phí', CARRIER_DISPUTE_COMPENSATION: 'Bồi thường vận chuyển', OPERATIONAL_EXPENSE: 'Chi phí vận hành',
   CUTTING: 'Cắt', SEWING: 'May', FINISHING: 'Hoàn thiện', QC: 'Kiểm định chất lượng', PACKING: 'Đóng gói',
@@ -104,3 +104,23 @@ export function Table({ headings, children, empty = false, mobileCards = true, c
 }
 /** Hiển thị một chỉ số đã định dạng kèm ghi chú giải thích nếu có. */
 export const Metric = ({ label, value, note }) => <Card className="owner-metric"><Statistic title={label} value={value} />{note && <p className="owner-method">{note}</p>}</Card>;
+
+const formatIsoVi = (isoStr) => {
+  if (!isoStr || typeof isoStr !== 'string') return '';
+  const parts = isoStr.slice(0, 10).split('-');
+  return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : isoStr;
+};
+
+/** Tạo nhãn khoảng thời gian đang lọc (và kỳ đối chiếu nếu bật So sánh) cho tiêu đề các khối Dashboard. */
+export const formatPeriodRange = (from, to, compareFrom, compareTo, comparison) => {
+  const main = from && to ? `${formatIsoVi(from)} – ${formatIsoVi(to)}` : '';
+  if (!main) return '';
+  if (comparison === 'on' && compareFrom && compareTo) {
+    return `${main} · So với ${formatIsoVi(compareFrom)} – ${formatIsoVi(compareTo)}`;
+  }
+  return main;
+};
+
+export const PeriodBadge = ({ periodLabel }) => (
+  periodLabel ? <span className="owner-period-badge">{periodLabel}</span> : null
+);

@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { useOwnerResource } from '../../hooks/useOwnerResource';
 import { WmsField, WmsSelect } from '../../components/ui/WmsControls';
-import { ResourceState, Table, money, quantity } from './OwnerUI';
+import { ResourceState, Table, money, quantity, PeriodBadge } from './OwnerUI';
 import { SeriesPlot, Columns } from './OwnerCharts';
 const metrics = { revenue: 'Tiền hàng sau giảm giá và trả hàng', orderValue: 'Tổng giá trị đơn hàng', orders: 'Số đơn hàng', returns: 'Số yêu cầu hoàn', shipping: 'Phí vận chuyển', paid: 'Số đơn đã thanh toán', unpaid: 'Số đơn chưa thanh toán', late: 'Số đơn giao trễ' };
 /** Đổi hai mốc ISO thành nhãn ngày theo thứ tự ngày, tháng, năm dùng trên biểu đồ. */
@@ -15,15 +15,19 @@ const channelColors = { FACEBOOK: '#315d48', SHOPEE: '#a66c28', TIKTOK: '#466c9b
  * API trend tổng hợp từng tháng trong đúng khoảng ngày, kể cả tháng đầu/cuối chỉ xem một phần.
  * Đổi chỉ số hoặc dạng biểu đồ chỉ đổi cách vẽ; dữ liệu tải lại khi ngày/nguồn bán/thanh toán đổi.
  */
-export default function AnnualAnalytics({ from, to, salesChannel, paymentStatus }) {
+export default function AnnualAnalytics({ from, to, salesChannel, paymentStatus, periodLabel }) {
   const [metric, setMetric] = useState('orderValue'); const [kind, setKind] = useState('line');
   const daily = Date.parse(to) - Date.parse(from) < 31 * 86400000;
   const resource = useOwnerResource('operations-report/trend', { from, to, salesChannel, paymentStatus, bucket: daily ? 'day' : 'month' });
   // Kỳ ngắn chia theo ngày; kỳ dài chia theo tháng. Chỉ số tiền hiển thị bằng đồng.
   const currency = ['revenue', 'orderValue', 'shipping'].includes(metric); const format = currency ? money : quantity;
   const rows = (resource.data?.points || []).map((r) => ({ label: r.label, current: r[metric] }));
-  const title = `${metrics[metric]} · ${from} – ${to}`;
-  return <section className="owner-content-panel owner-annual-analytics"><h2>Xu hướng trong kỳ</h2>
+  const title = `${metrics[metric]} · ${dateRange(from, to)}`;
+  return <section className="owner-content-panel owner-annual-analytics">
+    <div className="owner-section-head">
+      <h2>Xu hướng trong kỳ</h2>
+      <PeriodBadge periodLabel={periodLabel || dateRange(from, to)} />
+    </div>
     <div className="owner-filters"><WmsField>Chỉ số<WmsSelect value={metric} onChange={(e) => setMetric(e.target.value)}>{Object.entries(metrics).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</WmsSelect></WmsField>
     <WmsField>Dạng biểu đồ<WmsSelect value={kind} onChange={(e) => setKind(e.target.value)}><option value="column">Biểu đồ cột</option><option value="line">Biểu đồ đường</option></WmsSelect></WmsField></div>
     <ResourceState resource={resource}>{resource.data && <><SeriesPlot rows={rows} title={title} currency={currency} kind={kind} categoryLabel={daily ? 'Ngày ghi nhận' : 'Tháng ghi nhận'} unitLabel={metric === 'returns' ? 'yêu cầu hoàn' : 'đơn hàng'} series={[{ key: 'current', label: 'Kỳ đang xem' }]} />
@@ -33,10 +37,10 @@ export default function AnnualAnalytics({ from, to, salesChannel, paymentStatus 
 // UC-13: Tỷ trọng chỉ dùng số không âm; tên đầy đủ trên thanh ngang, các số tiền vẫn có đơn vị đồng.
 // Bộ chọn chỉ số nằm trong thẻ biểu đồ; tiêu đề cố định giúp hai thẻ cạnh nhau thẳng hàng.
 /** Hiển thị chỉ số bán hàng được chọn theo từng nguồn. Chuyển cách hiển thị theo dữ liệu của chỉ số. */
-export function SalesSourceChart({ channels, labels }) {
+export function SalesSourceChart({ channels, labels, periodLabel }) {
   const [metric, setMetric] = useState('orderValue');
   const options = { revenue: metrics.revenue, orderValue: metrics.orderValue, refunded: 'Giá trị hàng trả đã duyệt', orders: metrics.orders, paid: metrics.paid, unpaid: metrics.unpaid, late: metrics.late, shipping: metrics.shipping };
-  return <Columns title="Kết quả theo nguồn bán"
+  return <Columns title={periodLabel ? `Kết quả theo nguồn bán (${periodLabel})` : 'Kết quả theo nguồn bán'}
     controls={<WmsField>Chỉ số theo nguồn bán<WmsSelect value={metric} onChange={(e) => setMetric(e.target.value)}>{Object.entries(options).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</WmsSelect></WmsField>} allowDonut defaultKind="donut" currency={['revenue', 'orderValue', 'refunded', 'shipping'].includes(metric)} categoryLabel="Nguồn bán" unitLabel="đơn hàng" rows={channels.map((r) => ({ label: labels[r.channel], value: r[metric] }))} />;
 }
 

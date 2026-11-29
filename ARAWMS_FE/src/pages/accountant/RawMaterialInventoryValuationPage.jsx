@@ -37,6 +37,7 @@ import accountantProcurementApi from '../../services/accountantProcurementApi.js
 import './rawMaterialValuation.css';
 
 // Formatter tiền tệ VNĐ
+// Định dạng giá trị tiền tệ sang đơn vị VND
 const formatVND = (val) => {
   if (val === undefined || val === null || isNaN(val)) return '0 ₫';
   return new Intl.NumberFormat('vi-VN', {
@@ -47,6 +48,7 @@ const formatVND = (val) => {
 };
 
 // Formatter số lượng
+// Định dạng số lượng có dấu phân cách hàng nghìn
 const formatNumber = (val) => {
   if (val === undefined || val === null || isNaN(val)) return '0';
   return new Intl.NumberFormat('vi-VN').format(val);
@@ -67,21 +69,29 @@ const CATEGORY_LABELS = {
   OTHER: 'Vật tư phụ khác',
 };
 
+// Xác định màu hiển thị số lượng: 0 -> đỏ, < 5 -> vàng, >= 5 -> xanh (đồng bộ semantic palette Kế toán)
+const getStockQtyColor = (val) => {
+  const num = Number(val || 0);
+  if (num <= 0) return 'var(--wms-danger, #A62626)';
+  if (num < 5) return 'var(--wms-warning, #B45309)';
+  return 'var(--wms-success, #1E6B47)';
+};
+
 // Map đơn vị tính
 const UNIT_LABELS = {
-  METER: 'Mét (m)',
-  MET: 'Mét (m)',
-  YARD: 'Yard (yd)',
-  KG: 'Kilogram (kg)',
-  KILOGRAM: 'Kilogram (kg)',
+  METER: 'Mét',
+  MET: 'Mét',
+  YARD: 'Yard',
+  KG: 'Kg',
+  KILOGRAM: 'Kg',
   ROLL: 'Cuộn',
   CUON: 'Cuộn',
-  PIECE: 'Cái / Chiếc',
-  CAI: 'Cái / Chiếc',
+  PIECE: 'Cái',
+  CAI: 'Cái',
   BOX: 'Hộp',
   HOP: 'Hộp',
-  PACK: 'Gói / Bịch',
-  GOI: 'Gói / Bịch',
+  PACK: 'Gói',
+  GOI: 'Gói',
   SET: 'Bộ',
   BO: 'Bộ',
 };
@@ -111,6 +121,7 @@ export default function RawMaterialInventoryValuationPage() {
   const [exportingExcel, setExportingExcel] = useState(false);
 
   // 1. Tải Summary & Metadata
+  // [UC-110] View Total Raw Material Inventory Value - Tải tổng hợp định giá tồn kho nguyên vật liệu & bộ lọc
   const fetchSummaryAndMetadata = useCallback(async () => {
     try {
       setLoadingSummary(true);
@@ -128,6 +139,7 @@ export default function RawMaterialInventoryValuationPage() {
   }, []);
 
   // 2. Tải danh sách nguyên phụ liệu theo bộ lọc & phân trang
+  // [UC-110] View Total Raw Material Inventory Value - Tải danh sách định giá chi tiết từng cuộn vải/phụ liệu
   const fetchMaterialList = useCallback(
     async (targetPage = 1) => {
       try {
@@ -169,12 +181,14 @@ export default function RawMaterialInventoryValuationPage() {
   }, [selectedType, selectedCategory, selectedSupplier, stockStatus, sortBy]);
 
   // Handle Search Submit
+  // [UC-110] Thực thi tìm kiếm nguyên phụ liệu theo từ khóa và đặt lại phân trang về trang 1
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     fetchMaterialList(1);
   };
 
   // Copy helper
+  // Sao chép mã nguyên vật liệu vào clipboard và hiện phản hồi ngắn
   const handleCopy = (text) => {
     if (!text) return;
     navigator.clipboard.writeText(text);
@@ -183,6 +197,7 @@ export default function RawMaterialInventoryValuationPage() {
   };
 
   // 3. Xuất file Excel báo cáo định giá nguyên phụ liệu
+  // [UC-110] View Total Raw Material Inventory Value - Xuất báo cáo Excel định giá tồn kho nguyên vật liệu
   const handleExportExcel = async () => {
     try {
       setExportingExcel(true);
@@ -235,7 +250,7 @@ export default function RawMaterialInventoryValuationPage() {
         'Tồn Kho Thực Tế',
         'Đã Giữ Chỗ Xuất May',
         'Tồn Khả Dụng',
-        'Đơn Giá Mua Vốn (unitCost)',
+        'Đơn Giá Mua Vốn',
         'Tổng Giá Trị Tồn Kho (₫)',
         'Nhà Cung Cấp Mặc Định',
         'Trạng Thái Tồn',
@@ -283,8 +298,8 @@ export default function RawMaterialInventoryValuationPage() {
           item.stockStatus === 'OUT_OF_STOCK'
             ? 'Hết hàng'
             : item.stockStatus === 'LOW_STOCK'
-            ? 'Chạm đáy an toàn'
-            : 'Đủ tồn kho',
+              ? 'Chạm đáy an toàn'
+              : 'Đủ tồn kho',
         ]);
 
         row.height = 20;
@@ -366,7 +381,7 @@ export default function RawMaterialInventoryValuationPage() {
         catSheet.getRow(1).font = { bold: true };
         summaryData.typeBreakdown.forEach((t) => {
           catSheet.addRow([
-            t.materialType === 'FABRIC' ? 'Vải cuộn chính/lót (FABRIC)' : 'Phụ liệu may (AUXILIARY)',
+            t.materialType === 'FABRIC' ? 'Vải cuộn chính/lót' : 'Phụ liệu may',
             t.count,
             t.totalQty,
             t.totalValue,
@@ -394,7 +409,7 @@ export default function RawMaterialInventoryValuationPage() {
       window.URL.revokeObjectURL(url);
     } catch (err) {
       console.error('Lỗi khi xuất file Excel:', err);
-      alert('Có lỗi xảy ra khi tạo file Excel: ' + err.message);
+      alert('Có lỗi xảy ra khi tạo tệp Excel: ' + err.message);
     } finally {
       setExportingExcel(false);
     }
@@ -408,12 +423,10 @@ export default function RawMaterialInventoryValuationPage() {
       <div className="ara-rmv-header">
         <div className="ara-rmv-title-box">
           <h2 className="ara-rmv-title">
-            <Layers size={22} color="#4f46e5" />
-            Định Giá Tồn Kho Nguyên Phụ Liệu (Raw Materials)
+            <Layers size={22} color="var(--wms-accent, #8A6A46)" />
+            Định Giá Tồn Kho Nguyên Phụ Liệu
           </h2>
-          <p className="ara-rmv-subtitle">
-            UC 11 · Kiểm soát tổng giá trị tài sản kho vải cuộn & phụ liệu may mặc, hàng đã giữ chỗ lệnh may, hàng chờ cất kệ và cơ cấu tỷ trọng tài sản.
-          </p>
+
         </div>
 
         <div className="ara-rmv-actions">
@@ -436,7 +449,7 @@ export default function RawMaterialInventoryValuationPage() {
             className="ara-rmv-btn ara-rmv-btn-success"
             onClick={handleExportExcel}
             disabled={exportingExcel || materials.length === 0}
-            title="Xuất bảng định giá ra file Excel (.xlsx)"
+            title="Xuất bảng định giá ra tệp Excel (.xlsx)"
           >
             <FileSpreadsheet size={15} />
             <span>{exportingExcel ? 'Đang tạo Excel...' : 'Xuất Excel'}</span>
@@ -444,164 +457,111 @@ export default function RawMaterialInventoryValuationPage() {
         </div>
       </div>
 
-      {/* 2. Top Metric Cards */}
+      {/* 2. Top Metric Cards (4 thẻ tổng quan đồng bộ với các cột bảng) */}
       <div className="ara-rmv-metrics-grid">
-        {/* Card 1: Tổng giá trị tài sản kho NVL */}
+        {/* Card 1: Tổng giá trị tồn kho NVL */}
         <div className="ara-rmv-metric-card">
           <div className="ara-rmv-metric-header">
-            <span className="ara-rmv-metric-label">Tổng giá trị tồn kho NVL</span>
+            <span className="ara-rmv-metric-label">Tổng giá trị tồn</span>
             <div className="ara-rmv-metric-icon indigo">
               <Layers size={18} />
             </div>
           </div>
           <div className="ara-rmv-metric-value">{formatVND(summary.totalAssetValue)}</div>
           <div className="ara-rmv-metric-subtext">
-            <span>{formatNumber(summary.totalOnHandQty)} đơn vị tồn kho</span>
+            <span>
+              {formatNumber(summary.totalMaterialCount)} mã NVL • {formatNumber(summary.totalOnHandQty)} tồn thực tế
+            </span>
           </div>
         </div>
 
-        {/* Card 2: Giá trị khả dụng xuất may */}
+        {/* Card 2: Khả dụng sẵn sàng may */}
         <div className="ara-rmv-metric-card">
           <div className="ara-rmv-metric-header">
-            <span className="ara-rmv-metric-label">Khả dụng sẵn sàng may</span>
+            <span className="ara-rmv-metric-label">Khả dụng</span>
             <div className="ara-rmv-metric-icon green">
               <Scissors size={18} />
             </div>
           </div>
-          <div className="ara-rmv-metric-value">{formatVND(summary.totalAvailableValue)}</div>
+          <div className="ara-rmv-metric-value" style={{ color: 'var(--wms-success, #1E6B47)' }}>
+            {formatVND(summary.totalAvailableValue)}
+          </div>
           <div className="ara-rmv-metric-subtext">
-            <span>{formatNumber(summary.totalAvailableQty)} đơn vị sẵn sàng cắt may</span>
+            <span>{formatNumber(summary.totalAvailableQty)} đơn vị sẵn sàng cấp phát</span>
           </div>
         </div>
 
-        {/* Card 3: Đã giữ chỗ cho lệnh may */}
-        <div className="ara-rmv-metric-card">
+        {/* Card 3: Chạm đáy an toàn */}
+        <div
+          className="ara-rmv-metric-card is-clickable"
+          onClick={() => setStockStatus(stockStatus === 'LOW_STOCK' ? 'ALL' : 'LOW_STOCK')}
+          title="Bấm để lọc danh sách nguyên phụ liệu chạm đáy"
+        >
           <div className="ara-rmv-metric-header">
-            <span className="ara-rmv-metric-label">Đã giữ chỗ lệnh may</span>
+            <span className="ara-rmv-metric-label">Chạm đáy an toàn</span>
             <div className="ara-rmv-metric-icon amber">
-              <BookmarkCheck size={18} />
+              <AlertTriangle size={18} />
             </div>
           </div>
-          <div className="ara-rmv-metric-value">{formatVND(summary.totalReservedValue)}</div>
+          <div className="ara-rmv-metric-value" style={{ color: 'var(--wms-warning, #B45309)' }}>
+            {formatNumber(summary.lowStockCount || 0)} mã
+          </div>
           <div className="ara-rmv-metric-subtext">
-            <span>{formatNumber(summary.totalReservedQty)} đơn vị đang chờ xuất kho</span>
+            <span>Tồn thấp dưới ngưỡng an toàn</span>
           </div>
         </div>
 
-        {/* Card 4: Tồn kho vải cuộn (FABRIC) */}
-        <div className="ara-rmv-metric-card">
+        {/* Card 4: Hết hàng */}
+        <div
+          className="ara-rmv-metric-card is-clickable"
+          onClick={() => setStockStatus(stockStatus === 'OUT_OF_STOCK' ? 'ALL' : 'OUT_OF_STOCK')}
+          title="Bấm để lọc danh sách nguyên phụ liệu hết hàng"
+        >
           <div className="ara-rmv-metric-header">
-            <span className="ara-rmv-metric-label">Tồn kho Vải cuộn</span>
-            <div className="ara-rmv-metric-icon blue">
-              <Boxes size={18} />
+            <span className="ara-rmv-metric-label">Hết hàng</span>
+            <div className="ara-rmv-metric-icon red">
+              <Package size={18} />
             </div>
           </div>
-          <div className="ara-rmv-metric-value">
-            {formatVND(summaryData?.typeBreakdown?.find((t) => t.materialType === 'FABRIC')?.totalValue || 0)}
+          <div className="ara-rmv-metric-value" style={{ color: 'var(--wms-danger, #A62626)' }}>
+            {formatNumber(summary.outOfStockCount || 0)} mã
           </div>
           <div className="ara-rmv-metric-subtext">
-            <span>
-              {summary.fabricCount} mã vải (
-              {summaryData?.typeBreakdown?.find((t) => t.materialType === 'FABRIC')?.valueSharePercent || '0'}
-              % vốn)
-            </span>
-          </div>
-        </div>
-
-        {/* Card 5: Tồn kho Phụ liệu (AUXILIARY) */}
-        <div className="ara-rmv-metric-card">
-          <div className="ara-rmv-metric-header">
-            <span className="ara-rmv-metric-label">Tồn kho Phụ liệu may</span>
-            <div className="ara-rmv-metric-icon purple">
-              <Tag size={18} />
-            </div>
-          </div>
-          <div className="ara-rmv-metric-value">
-            {formatVND(summaryData?.typeBreakdown?.find((t) => t.materialType === 'AUXILIARY')?.totalValue || 0)}
-          </div>
-          <div className="ara-rmv-metric-subtext">
-            <span>
-              {summary.auxiliaryCount} mã phụ liệu (
-              {summaryData?.typeBreakdown?.find((t) => t.materialType === 'AUXILIARY')?.valueSharePercent || '0'}
-              % vốn)
-            </span>
+            <span>Tồn thực tế bằng 0</span>
           </div>
         </div>
       </div>
 
-      {/* 3. Structure Grid: Loại & Danh mục */}
-      <div className="ara-rmv-structure-grid">
-        {/* Phân nhóm Vải vs Phụ liệu */}
-        <div className="ara-rmv-struct-card">
-          <div className="ara-rmv-struct-header">
-            <span className="ara-rmv-struct-title">
-              <Boxes size={16} color="#4f46e5" />
-              Nhóm nguyên phụ liệu:
-            </span>
-          </div>
-          <div className="ara-rmv-pills-row">
-            <button
-              type="button"
-              className={`ara-rmv-pill ${selectedType === 'ALL' ? 'active' : ''}`}
-              onClick={() => setSelectedType('ALL')}
-            >
-              <span>Tất cả</span>
-              <span className="share">({summary.totalMaterialCount || 0})</span>
-            </button>
-            <button
-              type="button"
-              className={`ara-rmv-pill ${selectedType === 'FABRIC' ? 'active' : ''}`}
-              onClick={() => setSelectedType('FABRIC')}
-            >
-              <span>Vải cuộn</span>
-              <span className="share">
-                ({summaryData?.typeBreakdown?.find((t) => t.materialType === 'FABRIC')?.valueSharePercent || '0'}%)
-              </span>
-            </button>
-            <button
-              type="button"
-              className={`ara-rmv-pill ${selectedType === 'AUXILIARY' ? 'active' : ''}`}
-              onClick={() => setSelectedType('AUXILIARY')}
-            >
-              <span>Phụ liệu</span>
-              <span className="share">
-                ({summaryData?.typeBreakdown?.find((t) => t.materialType === 'AUXILIARY')?.valueSharePercent || '0'}%)
-              </span>
-            </button>
-          </div>
+      {/* 3. Phân bổ tỷ trọng theo Danh mục */}
+      <div className="ara-rmv-struct-card">
+        <div className="ara-rmv-struct-header">
+          <span className="ara-rmv-struct-title">
+            <Tag size={16} color="var(--wms-accent, #8A6A46)" />
+            Tỷ trọng theo danh mục:
+          </span>
         </div>
-
-        {/* Phân bổ theo danh mục chi tiết */}
-        <div className="ara-rmv-struct-card">
-          <div className="ara-rmv-struct-header">
-            <span className="ara-rmv-struct-title">
-              <Tag size={16} color="#4f46e5" />
-              Tỷ trọng theo danh mục:
-            </span>
-            <span style={{ fontSize: 12, color: '#64748b' }}>Bấm để lọc nhanh</span>
-          </div>
-          <div className="ara-rmv-pills-row">
+        <div className="ara-rmv-pills-row">
+          <button
+            type="button"
+            className={`ara-rmv-pill ${selectedCategory === 'ALL' ? 'active' : ''}`}
+            onClick={() => setSelectedCategory('ALL')}
+          >
+            <span>Tất cả</span>
+            <span className="share">({summary.totalMaterialCount || 0})</span>
+          </button>
+          {(summaryData?.categoryBreakdown || []).map((cat) => (
             <button
               type="button"
-              className={`ara-rmv-pill ${selectedCategory === 'ALL' ? 'active' : ''}`}
-              onClick={() => setSelectedCategory('ALL')}
+              key={cat.category}
+              className={`ara-rmv-pill ${selectedCategory === cat.category ? 'active' : ''}`}
+              onClick={() => setSelectedCategory(cat.category)}
             >
-              <span>Tất cả</span>
+              <span>{CATEGORY_LABELS[cat.category] || cat.category}</span>
+              <span className="share">
+                {formatVND(cat.totalValue)} ({cat.valueSharePercent}%)
+              </span>
             </button>
-            {(summaryData?.categoryBreakdown || []).map((cat) => (
-              <button
-                type="button"
-                key={cat.category}
-                className={`ara-rmv-pill ${selectedCategory === cat.category ? 'active' : ''}`}
-                onClick={() => setSelectedCategory(cat.category)}
-              >
-                <span>{CATEGORY_LABELS[cat.category] || cat.category}</span>
-                <span className="share">
-                  {formatVND(cat.totalValue)} ({cat.valueSharePercent}%)
-                </span>
-              </button>
-            ))}
-          </div>
+          ))}
         </div>
       </div>
 
@@ -614,22 +574,11 @@ export default function RawMaterialInventoryValuationPage() {
             <input
               type="search"
               className="ara-rmv-search-input"
-              placeholder="Tìm kiếm mã NVL, tên vải/phụ liệu, màu sắc..."
+              placeholder="Tìm kiếm mã NVL, tên nguyên phụ liệu, màu sắc..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
           </div>
-
-          {/* Type Select */}
-          <select
-            className="ara-rmv-select"
-            value={selectedType}
-            onChange={(e) => setSelectedType(e.target.value)}
-          >
-            <option value="ALL">Tất cả loại NVL</option>
-            <option value="FABRIC">Vải cuộn (FABRIC)</option>
-            <option value="AUXILIARY">Phụ liệu (AUXILIARY)</option>
-          </select>
 
           {/* Category Select */}
           <select
@@ -667,11 +616,9 @@ export default function RawMaterialInventoryValuationPage() {
           >
             <option value="TOTAL_VALUE_DESC">Giá trị tồn: Cao → Thấp</option>
             <option value="TOTAL_VALUE_ASC">Giá trị tồn: Thấp → Cao</option>
-            <option value="ON_HAND_DESC">Tồn kho: Nhiều → Ít</option>
-            <option value="ON_HAND_ASC">Tồn kho: Ít → Nhiều</option>
-            <option value="COST_DESC">Đơn giá vốn: Cao → Thấp</option>
-            <option value="COST_ASC">Đơn giá vốn: Thấp → Cao</option>
-            <option value="NAME_ASC">Tên nguyên liệu: A → Z</option>
+            <option value="ON_HAND_DESC">Tồn thực tế: Nhiều → Ít</option>
+            <option value="ON_HAND_ASC">Tồn thực tế: Ít → Nhiều</option>
+            <option value="NAME_ASC">Tên nguyên phụ liệu: A → Z</option>
           </select>
 
           <button type="submit" className="ara-rmv-btn ara-rmv-btn-primary">
@@ -720,35 +667,45 @@ export default function RawMaterialInventoryValuationPage() {
       <div className="ara-rmv-table-card">
         <div className="ara-rmv-table-responsive">
           <table className="ara-rmv-table">
+            <colgroup>
+              <col style={{ width: '4%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '18%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '6%' }} />
+              <col style={{ width: '8%' }} />
+              <col style={{ width: '7%' }} />
+              <col style={{ width: '12%' }} />
+              <col style={{ width: '11%' }} />
+              <col style={{ width: '9%' }} />
+              <col style={{ width: '5%' }} />
+            </colgroup>
             <thead>
               <tr>
-                <th style={{ width: 45, textAlign: 'center' }}>STT</th>
-                <th>Mã Nguyên Phụ Liệu</th>
-                <th>Tên Nguyên Liệu & Quy Cách</th>
-                <th style={{ textAlign: 'center' }}>Loại</th>
-                <th>Danh Mục</th>
-                <th style={{ textAlign: 'center' }}>Đơn Vị</th>
+                <th style={{ textAlign: 'center' }}>STT</th>
+                <th>Mã Nguyên phụ liệu</th>
+                <th>Tên nguyên phụ liệu</th>
+                <th>Danh mục</th>
+                <th style={{ textAlign: 'center' }}>Đơn vị</th>
                 <th className="ara-rmv-table-num">Tồn thực tế</th>
-                <th className="ara-rmv-table-num">Giữ chỗ may</th>
                 <th className="ara-rmv-table-num">Khả dụng</th>
-                <th className="ara-rmv-table-num">Đơn giá vốn</th>
-                <th className="ara-rmv-table-num">Tổng giá trị tồn (₫)</th>
-                <th>Nhà Cung Cấp</th>
+                <th className="ara-rmv-table-num">Tổng giá trị tồn</th>
+                <th>Nhà cung cấp</th>
                 <th style={{ textAlign: 'center' }}>Trạng thái</th>
-                <th style={{ textAlign: 'center', width: 60 }}>Chi tiết</th>
+                <th style={{ textAlign: 'center' }}>Chi tiết</th>
               </tr>
             </thead>
             <tbody>
               {loadingList ? (
                 <tr>
-                  <td colSpan="14" style={{ textAlign: 'center', padding: '40px 0', color: '#64748b' }}>
+                  <td colSpan="11" style={{ textAlign: 'center', padding: '40px 0', color: '#64748b' }}>
                     <RefreshCw size={24} className="spin" style={{ margin: '0 auto 10px', display: 'block' }} />
                     <span>Đang tải danh sách định giá nguyên vật liệu...</span>
                   </td>
                 </tr>
               ) : materials.length === 0 ? (
                 <tr>
-                  <td colSpan="14" style={{ textAlign: 'center', padding: '48px 0', color: '#94a3b8' }}>
+                  <td colSpan="11" style={{ textAlign: 'center', padding: '48px 0', color: '#94a3b8' }}>
                     <Package size={36} style={{ margin: '0 auto 10px', color: '#cbd5e1', display: 'block' }} />
                     <p style={{ fontWeight: 600, color: '#475569', margin: 0 }}>Không tìm thấy nguyên phụ liệu nào phù hợp</p>
                     <small>Vui lòng thử điều chỉnh lại từ khóa tìm kiếm hoặc bộ lọc danh mục.</small>
@@ -761,109 +718,101 @@ export default function RawMaterialInventoryValuationPage() {
 
                   return (
                     <tr key={item._id}>
-                      <td style={{ textAlign: 'center', color: '#94a3b8', fontSize: 12 }}>
+                      <td data-label="STT" style={{ textAlign: 'center', color: '#94a3b8', fontSize: 12 }}>
                         {(pagination.page - 1) * pagination.limit + idx + 1}
                       </td>
 
-                      {/* Mã NVL */}
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span className="ara-rmv-code">{item.materialCode}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopy(item.materialCode)}
-                            title="Sao chép mã"
-                            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: '#94a3b8' }}
-                          >
-                            {copiedCode === item.materialCode ? <Check size={12} color="#16a34a" /> : <Copy size={12} />}
-                          </button>
-                        </div>
+                      {/* Mã Nguyên phụ liệu */}
+                      <td data-label="Mã nguyên phụ liệu">
+                        <span className="ara-rmv-code">{item.materialCode}</span>
                       </td>
 
-                      {/* Tên NVL & Quy cách */}
-                      <td>
+                      {/* Tên nguyên phụ liệu */}
+                      <td data-label="Tên nguyên phụ liệu">
                         <div className="ara-rmv-mat-name" title={item.materialName}>
                           {item.materialName}
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3, fontSize: 11.5, color: '#64748b' }}>
-                          {item.color && <span>Màu: <strong>{item.color}</strong></span>}
-                          {item.gsm && <span>| {item.gsm} gsm</span>}
-                          {item.widthCm && <span>| Khổ {item.widthCm}cm</span>}
-                        </div>
-                      </td>
-
-                      {/* Loại NVL */}
-                      <td style={{ textAlign: 'center' }}>
-                        <span className={`ara-rmv-badge ${item.materialType === 'FABRIC' ? 'ara-rmv-badge-fabric' : 'ara-rmv-badge-aux'}`}>
-                          {item.materialType === 'FABRIC' ? 'Vải' : 'Phụ liệu'}
-                        </span>
+                        {(item.color || item.gsm || item.widthCm) && (
+                          <div className="ara-rmv-mat-meta">
+                            {item.color && <span>Màu: <strong>{item.color}</strong></span>}
+                            {item.gsm && <span>| {item.gsm} gsm</span>}
+                            {item.widthCm && <span>| Khổ {item.widthCm}cm</span>}
+                          </div>
+                        )}
                       </td>
 
                       {/* Danh mục */}
-                      <td>
-                        <span style={{ fontSize: 12, color: '#334155' }}>
+                      <td data-label="Danh mục">
+                        <span className="ara-rmv-cell-text">
                           {CATEGORY_LABELS[item.category] || item.category}
                         </span>
                       </td>
 
-                      {/* Đơn vị tính */}
-                      <td style={{ textAlign: 'center' }}>
+                      {/* Đơn vị */}
+                      <td data-label="Đơn vị" style={{ textAlign: 'center' }}>
                         <span className="ara-rmv-badge ara-rmv-badge-unit">
                           {UNIT_LABELS[item.unit] || item.unit}
                         </span>
                       </td>
 
                       {/* Tồn thực tế */}
-                      <td className="ara-rmv-table-num" style={{ fontWeight: 600 }}>
+                      <td
+                        data-label="Tồn thực tế"
+                        className="ara-rmv-table-num"
+                        style={{ color: getStockQtyColor(item.onHandQty), fontWeight: 700 }}
+                      >
                         {formatNumber(item.onHandQty)}
                       </td>
 
-                      {/* Giữ chỗ xuất may */}
-                      <td className="ara-rmv-table-num" style={{ color: item.reservedQty > 0 ? '#d97706' : '#94a3b8' }}>
-                        {formatNumber(item.reservedQty)}
-                      </td>
-
                       {/* Khả dụng */}
-                      <td className="ara-rmv-table-num" style={{ color: item.availableQty > 0 ? '#16a34a' : '#94a3b8', fontWeight: 700 }}>
+                      <td
+                        data-label="Khả dụng"
+                        className="ara-rmv-table-num"
+                        style={{ color: getStockQtyColor(item.availableQty), fontWeight: 700 }}
+                      >
                         {formatNumber(item.availableQty)}
                       </td>
 
-                      {/* Đơn giá mua vốn */}
-                      <td className="ara-rmv-table-num" style={{ color: '#475569' }}>
-                        {formatVND(item.unitCost)}
-                      </td>
-
-                      {/* Tổng giá trị vốn */}
-                      <td className="ara-rmv-table-num ara-rmv-val-bold" style={{ color: '#4f46e5' }}>
+                      {/* Tổng giá trị tồn */}
+                      <td data-label="Tổng giá trị tồn" className="ara-rmv-table-num ara-rmv-val-bold" style={{ color: 'var(--wms-accent-hover, #6E5233)' }}>
                         {formatVND(item.totalAssetValue)}
                       </td>
 
                       {/* Nhà cung cấp */}
-                      <td style={{ fontSize: 12, color: '#475569', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={item.supplier?.supplierName || '—'}>
-                        {item.supplier?.supplierName || '—'}
+                      <td
+                        data-label="Nhà cung cấp"
+                        className="ara-rmv-supplier-cell"
+                        title={
+                          item.activeSuppliers?.length > 0
+                            ? item.activeSuppliers.map((s) => s.supplierName).join(', ')
+                            : (item.supplier?.supplierName || '—')
+                        }
+                      >
+                        {item.activeSuppliers?.length > 1
+                          ? `${item.activeSuppliers[0].supplierName} (+${item.activeSuppliers.length - 1} NCC)`
+                          : (item.activeSuppliers?.[0]?.supplierName || item.supplier?.supplierName || '—')}
                       </td>
 
-                      {/* Trạng thái tồn */}
-                      <td style={{ textAlign: 'center' }}>
+                      {/* Trạng thái */}
+                      <td data-label="Trạng thái" style={{ textAlign: 'center' }}>
                         {isOut ? (
-                          <span className="ara-rmv-badge" style={{ background: '#fee2e2', color: '#b91c1c' }}>Hết hàng</span>
+                          <span className="ara-rmv-badge" style={{ background: 'var(--wms-danger-bg, #FCE4E4)', color: 'var(--wms-danger, #A62626)' }}>Hết hàng</span>
                         ) : isLow ? (
-                          <span className="ara-rmv-badge" style={{ background: '#fef3c7', color: '#b45309' }}>Chạm đáy</span>
+                          <span className="ara-rmv-badge" style={{ background: 'var(--wms-warning-bg, #FEF0C7)', color: 'var(--wms-warning, #B45309)' }}>Chạm đáy</span>
                         ) : (
-                          <span className="ara-rmv-badge" style={{ background: '#dcfce7', color: '#15803d' }}>Bình thường</span>
+                          <span className="ara-rmv-badge" style={{ background: 'var(--wms-success-bg, #E3F5EC)', color: 'var(--wms-success, #1E6B47)' }}>Bình thường</span>
                         )}
                       </td>
 
-                      {/* Nút xem chi tiết */}
-                      <td style={{ textAlign: 'center' }}>
+                      {/* Chi tiết */}
+                      <td data-label="Chi tiết" style={{ textAlign: 'center' }}>
                         <button
                           type="button"
-                          className="ara-rmv-btn"
-                          style={{ padding: '4px 8px' }}
+                          className="ara-rmv-btn ara-rmv-btn-icon"
                           title="Xem chi tiết nguyên liệu này"
                           onClick={() => setSelectedMaterial(item)}
                         >
-                          <Eye size={14} color="#4f46e5" />
+                          <Eye size={14} color="var(--wms-accent-hover, #6E5233)" />
                         </button>
                       </td>
                     </tr>
@@ -970,12 +919,16 @@ export default function RawMaterialInventoryValuationPage() {
                 </div>
 
                 <div className="ara-rmv-modal-box">
-                  <span className="ara-rmv-modal-box-label">Giá vốn đơn vị (unitCost)</span>
+                  <span className="ara-rmv-modal-box-label">Giá vốn đơn vị</span>
                   <span className="ara-rmv-modal-box-value" style={{ color: '#0f172a' }}>
-                    {formatVND(selectedMaterial.unitCost)} / {UNIT_LABELS[selectedMaterial.unit] || selectedMaterial.unit}
+                    {selectedMaterial.minUnitCost > 0 && selectedMaterial.maxUnitCost > selectedMaterial.minUnitCost
+                      ? `${formatVND(selectedMaterial.minUnitCost)} – ${formatVND(selectedMaterial.maxUnitCost)}`
+                      : `${formatVND(selectedMaterial.unitCost)} / ${UNIT_LABELS[selectedMaterial.unit] || selectedMaterial.unit}`}
                   </span>
                   <small style={{ color: '#64748b', fontSize: 11 }}>
-                    Đơn giá mua vào từ hợp đồng / NCC
+                    {selectedMaterial.minUnitCost > 0 && selectedMaterial.maxUnitCost > selectedMaterial.minUnitCost
+                      ? `Bình quân tồn: ${formatVND(selectedMaterial.weightedAvgUnitCost)} / ${UNIT_LABELS[selectedMaterial.unit] || selectedMaterial.unit}`
+                      : 'Đơn giá mua vào từ hợp đồng / NCC'}
                   </small>
                 </div>
 
@@ -1027,9 +980,55 @@ export default function RawMaterialInventoryValuationPage() {
                 </div>
               </div>
 
+              {/* Chi tiết tồn theo Nhà cung cấp & Mức giá (FIFO) */}
+              {selectedMaterial.costBreakdown?.length > 0 && (
+                <div style={{ border: '1px solid #e2e8f0', borderRadius: 8, overflow: 'hidden' }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: '#1e293b', padding: '10px 14px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                    Chi Tiết Tồn Kho Theo Nhà Cung Cấp &amp; Mức Giá (FIFO)
+                  </div>
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+                      <thead>
+                        <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#64748b' }}>
+                          <th style={{ padding: '7px 10px', textAlign: 'left' }}>Nhà cung cấp</th>
+                          <th style={{ padding: '7px 10px', textAlign: 'center' }}>Số cuộn / lô</th>
+                          <th style={{ padding: '7px 10px', textAlign: 'right' }}>Tồn hiện tại</th>
+                          <th style={{ padding: '7px 10px', textAlign: 'right' }}>Đơn giá nhập</th>
+                          <th style={{ padding: '7px 10px', textAlign: 'right' }}>Giá trị tồn</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {selectedMaterial.costBreakdown.map((row, idx) => (
+                          <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                            <td style={{ padding: '7px 10px', fontWeight: 600 }}>{row.supplierName}</td>
+                            <td style={{ padding: '7px 10px', textAlign: 'center' }}>
+                              {row.count} {row.kind === 'ROLL' ? 'cuộn' : 'lô'}
+                            </td>
+                            <td style={{ padding: '7px 10px', textAlign: 'right', fontWeight: 600 }}>
+                              {formatNumber(row.qty)} {UNIT_LABELS[selectedMaterial.unit] || selectedMaterial.unit}
+                            </td>
+                            <td style={{ padding: '7px 10px', textAlign: 'right' }}>{formatVND(row.unitCost)}</td>
+                            <td style={{ padding: '7px 10px', textAlign: 'right', fontWeight: 700, color: '#6E5233' }}>
+                              {formatVND(row.totalValue)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
               {/* Thông số kỹ thuật & Nhà cung cấp */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12, color: '#475569', background: '#f1f5f9', padding: '10px 14px', borderRadius: 6 }}>
-                <div>Nhà cung cấp đối tác: <strong>{selectedMaterial.supplier?.supplierName || 'Chưa liên kết'}</strong></div>
+                <div>
+                  Nhà cung cấp đối tác:{' '}
+                  <strong>
+                    {selectedMaterial.activeSuppliers?.length > 0
+                      ? selectedMaterial.activeSuppliers.map((s) => s.supplierName).join(', ')
+                      : (selectedMaterial.supplier?.supplierName || 'Chưa liên kết')}
+                  </strong>
+                </div>
                 {selectedMaterial.color && <div>Màu sắc: <strong>{selectedMaterial.color}</strong></div>}
                 {selectedMaterial.gsm && <div>Định lượng vải: <strong>{selectedMaterial.gsm} gsm</strong></div>}
                 {selectedMaterial.widthCm && <div>Khổ vải: <strong>{selectedMaterial.widthCm} cm</strong></div>}

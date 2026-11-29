@@ -3,7 +3,7 @@
  * @title        : Notification Template Service
  * @author       : Nguyễn Quang Huy
  * @createdDate  : 2026-10-29
- * @lastModified : 2026-10-29
+ * @lastModified : 2026-11-14
  * @description  : Định dạng và phát các tin nhắn thông báo tự động (Receipt confirmation,
  *                 Post-purchase Waybill notifications) cho khách hàng qua Facebook Messenger
  *                 Send API (sử dụng MESSAGE_TAG: POST_PURCHASE_UPDATE tuân thủ chính sách 24h)
@@ -68,31 +68,83 @@ export const buildOrderConfirmationText = (order) => {
 /**
  * Tạo mẫu tin nhắn thông báo đã chốt đơn thành công
  * @param {Object} order - Bản ghi SalesOrder
+ * @param {string} [waybillCode] - Mã vận đơn GHN nếu đã tạo
  * @returns {string}
  */
-export const buildOrderConfirmedSuccessText = (order) => {
+export const buildOrderConfirmedSuccessText = (order, waybillCode) => {
+  const code = waybillCode || order?.warehouseFulfillment?.waybillCode || '';
+  const cod = formatMoney(order?.financialSummary?.expectedCodAmount || order?.financialSummary?.totalOrderAmount || 0);
   return (
     `🎉 XÁC NHẬN CHỐT ĐƠN THÀNH CÔNG!\n` +
     `━━━━━━━━━━━━━━━━━━━━━\n` +
-    `AraStore đã nhận được xác nhận chốt đơn #${order.orderCode} từ quý khách.\n` +
-    `Đơn hàng đã được chuyển sang bộ phận kho để chuẩn bị và đóng gói cẩn thận.\n` +
-    `Chúng tôi sẽ gửi thông báo kèm mã vận đơn ngay khi kiện hàng được bàn giao cho đơn vị vận chuyển. Cảm ơn quý khách đã tin chọn AraStore! 🌸`
+    `Mã đơn hàng: #${order.orderCode}\n` +
+    (code ? `Mã vận đơn GHN: ${code}\n` : '') +
+    `Tổng thu hộ: ${cod}\n` +
+    `━━━━━━━━━━━━━━━━━━━━━\n` +
+    `AraStore đã xác nhận chốt đơn #${order.orderCode} và giữ hàng trong kho cho quý khách.\n` +
+    `Đơn hàng đã được chuyển sang bộ phận kho để chuẩn bị và đóng gói cẩn thận. Cảm ơn quý khách đã tin chọn AraStore! 🌸`
+  );
+};
+
+/**
+ * Tạo mẫu tin nhắn hỏi xác nhận lại khách hàng trước khi hủy đơn
+ * @param {Object} order - Bản ghi SalesOrder
+ * @param {string} [reason] - Lý do dự kiến hủy
+ * @returns {string}
+ */
+export const buildOrderCancelInquiryText = (order, reason = '') => {
+  const cod = formatMoney(order?.financialSummary?.expectedCodAmount || order?.financialSummary?.totalOrderAmount || 0);
+  return (
+    `❓ XÁC NHẬN TRƯỚC KHI HỦY ĐƠN HÀNG\n` +
+    `━━━━━━━━━━━━━━━━━━━━━\n` +
+    `Mã đơn hàng: #${order.orderCode}\n` +
+    `Tổng tiền: ${cod}\n` +
+    (reason ? `Lý do dự kiến: ${reason}\n` : '') +
+    `━━━━━━━━━━━━━━━━━━━━━\n` +
+    `Quý khách có chắc chắn muốn HỦY đơn hàng #${order.orderCode} không ạ? Vui lòng phản hồi xác nhận hoặc chọn nút bên dưới để AraStore hỗ trợ ngay nhé!`
+  );
+};
+
+/**
+ * Tạo mẫu tin nhắn thông báo đơn hàng đã được hủy
+ * @param {Object} order - Bản ghi SalesOrder
+ * @param {string} [cancelReason] - Lý do hủy đơn
+ * @returns {string}
+ */
+export const buildOrderCancelledText = (order, cancelReason = '') => {
+  const code = order?.warehouseFulfillment?.waybillCode || '';
+  const cod = formatMoney(order?.financialSummary?.expectedCodAmount || order?.financialSummary?.totalOrderAmount || 0);
+  return (
+    `❌ THÔNG BÁO HỦY ĐƠN HÀNG #${order.orderCode}\n` +
+    `━━━━━━━━━━━━━━━━━━━━━\n` +
+    `Mã đơn hàng: #${order.orderCode}\n` +
+    (code ? `Mã vận đơn GHN: ${code}\n` : '') +
+    `Tổng tiền: ${cod}\n` +
+    `Trạng thái: Đã hủy\n` +
+    (cancelReason ? `Lý do: ${cancelReason}\n` : '') +
+    `━━━━━━━━━━━━━━━━━━━━━\n` +
+    `Đơn hàng #${order.orderCode} của quý khách đã được hủy thành công. Nếu cần đặt lại hoặc đổi sản phẩm khác, quý khách cứ nhắn cho AraStore nhé!`
   );
 };
 
 /**
  * Tạo mẫu tin nhắn thông báo đóng gói xong kèm mã vận đơn
  * @param {Object} order - Bản ghi SalesOrder
- * @param {string} waybillCode - Mã vận đơn
+ * @param {string} [waybillCode] - Mã vận đơn
  * @returns {string}
  */
 export const buildPackingCompletedText = (order, waybillCode) => {
+  const code = waybillCode || order?.warehouseFulfillment?.waybillCode || 'Đang cập nhật';
+  const cod = formatMoney(order?.financialSummary?.expectedCodAmount || order?.financialSummary?.totalOrderAmount || 0);
   return (
     `📦 ĐƠN HÀNG #${order.orderCode} ĐÃ ĐƯỢC ĐÓNG GÓI XONG!\n` +
     `━━━━━━━━━━━━━━━━━━━━━\n` +
-    `Mã vận đơn GHN: ${waybillCode}\n` +
+    `Mã đơn hàng: #${order.orderCode}\n` +
+    `Mã vận đơn GHN: ${code}\n` +
+    `Tổng thu hộ: ${cod}\n` +
     `Đơn vị vận chuyển: Giao Hàng Nhanh\n` +
-    `Kiện hàng của bạn đang được bàn giao cho bưu tá. Thời gian giao hàng dự kiến từ 2-3 ngày làm việc.\n` +
+    `━━━━━━━━━━━━━━━━━━━━━\n` +
+    `Kiện hàng của bạn đã được đóng gói cẩn thận và đang chờ bàn giao cho bưu tá. Thời gian giao hàng dự kiến từ 2-3 ngày làm việc.\n` +
     `Quý khách vui lòng chú ý điện thoại để bưu tá liên hệ giao hàng nhé!`
   );
 };
@@ -232,9 +284,7 @@ export const sendOrderNotificationToChat = async ({
 }) => {
   try {
     const cleanMessageText = String(messageText || '')
-      .replace(/\s*\((ready_to_pick|picking|money_collect_picking|picked|storing|transporting|sorting|delivering|money_collect_delivering|delivered|delivery_fail|waiting_to_return|return|returned|cancel|exception|GHN|COD|TMĐT)\)/gi, '')
-      .replace(/\s*\(GHN\)/gi, '')
-      .replace(/\s*\(COD\)/gi, '');
+      .replace(/[ \t]?\((?:ready_to_pick|picking|money_collect_picking|picked|storing|transporting|sorting|delivering|money_collect_delivering|delivered|delivery_fail|waiting_to_return|return|returned|cancel|exception|GHN|COD|TMĐT)\)/gi, '');
 
     let convId = conversationId || order.conversationId;
 
@@ -252,6 +302,18 @@ export const sendOrderNotificationToChat = async ({
 
     const conversation = await ChatConversation.findById(convId).populate('customerId');
     if (!conversation) return null;
+
+    // [DEDUPLICATION / CHỐNG LẶP TIN NHẮN TỰ ĐỘNG]
+    // Nếu trong vòng 45 giây gần nhất, hội thoại này đã có 1 tin nhắn tự động giống hệt nội dung
+    const recentDuplicate = await ChatMessage.findOne({
+      conversationId: convId,
+      messageText: cleanMessageText,
+      sentAt: { $gte: new Date(Date.now() - 45000) },
+    });
+    if (recentDuplicate) {
+      console.log(`🛡️ [Deduplication] Bỏ qua gửi tin tự động trùng lặp cho đơn ${order?.orderCode}: "${cleanMessageText.slice(0, 50)}..."`);
+      return recentDuplicate;
+    }
 
     const customer = conversation.customerId;
     let fbMessageId = null;
@@ -283,6 +345,20 @@ export const sendOrderNotificationToChat = async ({
                 },
               ],
             }),
+            ...(notificationType === 'CANCEL_INQUIRY' && {
+              quick_replies: [
+                {
+                  content_type: 'text',
+                  title: '❌ Xác nhận hủy đơn',
+                  payload: `CANCEL_ORDER_${order._id}`,
+                },
+                {
+                  content_type: 'text',
+                  title: '✅ Giữ lại đơn hàng',
+                  payload: `KEEP_ORDER_${order._id}`,
+                },
+              ],
+            }),
           },
         };
 
@@ -291,7 +367,7 @@ export const sendOrderNotificationToChat = async ({
           standardPayload,
           {
             params: { access_token: pageToken },
-            timeout: 10000,
+            timeout: 5000,
           }
         );
 
@@ -305,7 +381,8 @@ export const sendOrderNotificationToChat = async ({
         const errData = fbErr.response?.data?.error || {};
         console.warn('⚠️ [Meta Messenger Standard Send Failed]:', errData.message || fbErr.message);
 
-        if (errData.code === 10 || errData.error_subcode === 2018278) {
+        const is24hWindowError = errData.code === 10 || errData.error_subcode === 2018278;
+        if (is24hWindowError) {
           deliveryStatus = 'FAILED_24H_EXPIRED';
           deliveryError = 'Tin nhắn gửi ngoài khoảng thời gian cho phép 24h của Meta.';
         } else {
@@ -313,34 +390,36 @@ export const sendOrderNotificationToChat = async ({
           deliveryError = errData.message || fbErr.message;
         }
 
-        // 2. Fallback nếu ngoài khung 24h: Thử lại với MESSAGE_TAG (chú ý: Meta cấm quick_replies khi dùng tag)
-        try {
-          const tagPayload = {
-            recipient: { id: customer.facebookPsid },
-            messaging_type: 'MESSAGE_TAG',
-            tag: 'POST_PURCHASE_UPDATE',
-            message: {
-              text: cleanMessageText,
-            },
-          };
+        // 2. Chỉ thử fallback MESSAGE_TAG khi thực sự bị chặn bởi khung 24h Meta (tránh nhân đôi độ trễ khi timeout/lỗi mạng/token hết hạn)
+        if (is24hWindowError) {
+          try {
+            const tagPayload = {
+              recipient: { id: customer.facebookPsid },
+              messaging_type: 'MESSAGE_TAG',
+              tag: 'POST_PURCHASE_UPDATE',
+              message: {
+                text: cleanMessageText,
+              },
+            };
 
-          const fbTagRes = await axios.post(
-            'https://graph.facebook.com/v19.0/me/messages',
-            tagPayload,
-            {
-              params: { access_token: pageToken },
-              timeout: 10000,
+            const fbTagRes = await axios.post(
+              'https://graph.facebook.com/v19.0/me/messages',
+              tagPayload,
+              {
+                params: { access_token: pageToken },
+                timeout: 5000,
+              }
+            );
+
+            if (fbTagRes.data?.message_id) {
+              fbMessageId = fbTagRes.data.message_id;
+              deliveryStatus = 'DELIVERED';
+              deliveryError = null;
+              console.log(`✅ [Meta Messenger Success] Gửi tin tự động thành công (Fallback Tag), msgId: ${fbMessageId}`);
             }
-          );
-
-          if (fbTagRes.data?.message_id) {
-            fbMessageId = fbTagRes.data.message_id;
-            deliveryStatus = 'DELIVERED';
-            deliveryError = null;
-            console.log(`✅ [Meta Messenger Success] Gửi tin tự động thành công (Fallback Tag), msgId: ${fbMessageId}`);
+          } catch (tagErr) {
+            console.error('❌ [Meta Messenger Fallback Tag Failed]:', tagErr.response?.data?.error || tagErr.message);
           }
-        } catch (tagErr) {
-          console.error('❌ [Meta Messenger Fallback Tag Failed]:', tagErr.response?.data?.error || tagErr.message);
         }
       }
     } else {
@@ -364,11 +443,10 @@ export const sendOrderNotificationToChat = async ({
     conversation.lastMessageAt = new Date();
     await conversation.save();
 
-    // Phát socket realtime cho Seller UI
+    // Phát socket realtime cho Seller UI (tái sử dụng bản ghi conversation đã populate sẵn customerId)
     try {
       emitNewMessage(conversation._id, newMsg);
-      const populated = await ChatConversation.findById(conversation._id).populate('customerId').lean();
-      emitConversationUpdated(populated || conversation);
+      emitConversationUpdated(conversation.toObject ? conversation.toObject() : conversation);
     } catch (sockErr) {
       console.warn('⚠️ Lỗi socket notification:', sockErr.message);
     }
@@ -383,6 +461,8 @@ export const sendOrderNotificationToChat = async ({
 export default {
   buildOrderConfirmationText,
   buildOrderConfirmedSuccessText,
+  buildOrderCancelInquiryText,
+  buildOrderCancelledText,
   buildPackingCompletedText,
   buildGhnStatusUpdateText,
   sendOrderNotificationToChat,

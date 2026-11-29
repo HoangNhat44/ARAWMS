@@ -1,13 +1,12 @@
 /*
  * File: outboundExecution.service.js
- * Description: Manages material issue drafts and atomically deducts checked physical sources.
+ * Mô tả: UC-058, UC-059, UC-060 - Quản lý phiếu xuất nguyên phụ liệu nháp và trừ tồn nguyên tử các nguồn thật đã kiểm tra; quy trình duyệt - soạn hàng - bàn giao.
  */
 import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
-import { isFractionalMaterialUnit } from '../../../common/constants/materialUnits.js';
+import { isFractionalMaterialUnit, materialUnitLabel } from '../../../common/constants/materialUnits.js';
 import FabricRoll from '../../../models/FabricRoll.model.js';
 import MaterialStockLot from '../../../models/MaterialStockLot.model.js';
-import MaterialOutbound from '../../../models/MaterialOutbound.model.js';
 import MaterialTicket from '../../../models/MaterialTicket.model.js';
 import RawMaterial from '../../../models/RawMaterial.model.js';
 import WarehouseLocation from '../../../models/WarehouseLocation.model.js';
@@ -16,15 +15,21 @@ import InventoryTransaction from '../../../models/InventoryTransaction.model.js'
 import User from '../../../models/User.model.js';
 import WarehouseLayout from '../../../models/WarehouseLayout.model.js';
 import { publishRealtime } from '../../../common/services/realtime.js';
+import { notifyWorkflow, ROLE_PAGES } from '../../../common/services/workflowNotify.js';
 import { canAccessLocation, hasWholeWarehouseAccess } from '../../../common/services/warehouseAccess.js';
+import { assertWarehouseUnlockedForStocktake } from '../../../common/services/stocktakeLockGuard.js';
+import { syncRawMaterialUnitCost } from '../../../common/services/materialCostBreakdown.service.js';
 
+// Các hàm tiện ích: chuyển id, làm tròn, so sánh số, tạo lỗi, kiểm tra điều kiện nghiệp vụ
 const id = (value) => String(value || '');
 const round = (value) => Math.round((Number(value) + Number.EPSILON) * 1000) / 1000;
 const equal = (a, b) => Math.abs(Number(a) - Number(b)) < 0.0001;
 const error = (message, code, status = 400) => Object.assign(new Error(message), { code, status });
 const requireRule = (condition, message, code, status) => { if (!condition) throw error(message, code, status); };
+// Kiểm tra vai trò được thao tác xuất kho và quyền truy cập vị trí kho
 const permitted = (user) => user?.roles?.some((role) => ['OWNER', 'ADMIN', 'WAREHOUSE_MANAGER', 'WAREHOUSE_STAFF'].includes(role));
 const access = (location, user) => canAccessLocation(location, user);
+// Kiểm tra số lượng theo đơn vị (mét / kg cho phép số lẻ, đơn vị đếm phải là số nguyên)
 const quantity = (value, unit) => {
   const n = Number(value);
   const scale = isFractionalMaterialUnit(unit) ? 1000 : 1;
@@ -32,6 +37,7 @@ const quantity = (value, unit) => {
     Math.abs(n * scale - Math.round(n * scale)) < 0.000001, 'Số lượng không hợp lệ theo đơn vị quản lý', 'INVALID_QUANTITY');
   return round(n);
 };
+// Ẩn các trường nhạy cảm (đơn giá nhập) trước khi trả phiếu về client
 const safeTicket = (ticket) => {
   const plain = ticket.toObject ? ticket.toObject() : ticket;
   delete plain.confirmationKey;
@@ -39,13 +45,86 @@ const safeTicket = (ticket) => {
 };
 const outboundTicketFilter = { ticketType: 'OUTBOUND_WAREHOUSE' };
 
-/** Resolves friendly Vietnamese rack name ("Kệ vải", "Kệ hộp", etc.) avoiding repeating bare codes */
+/** Thông báo chuyển bước xuất NPL giữa Quản lý kho, Nhân viên kho và Nhân viên kỹ thuật. */
+const notifyOutboundStep = (ticket, step, user, extra = '') => {
+  const code = ticket.ticketCode || 'phiếu xuất';
+  const fromTechnician = ticket.ticketType === 'OUTBOUND_FOR_CUTTING';
+  const technician = fromTechnician && ticket.createdByUserId
+    ? [{ userId: ticket.createdByUserId, role: 'GARMENT_TECHNICIAN', url: ROLE_PAGES.GARMENT_TECHNICIAN.outboundRequest }] : [];
+  const staff = ticket.assignedStaffId
+    ? [{ userId: ticket.assignedStaffId, role: 'WAREHOUSE_STAFF', url: ROLE_PAGES.WAREHOUSE_STAFF.outbound }] : [];
+  const manager = { WAREHOUSE_MANAGER: ROLE_PAGES.WAREHOUSE_MANAGER.outbound };
+  const metadata = { ticketId: id(ticket._id), ticketCode: code, status: ticket.status };
+  const messages = {
+    ASSIGNED: [
+      { users: staff, title: `Nhiệm vụ lấy hàng mới: ${code}`,
+        message: `Quản lý kho đã giao cho bạn lấy hàng phiếu xuất ${code}.`, priority: 'HIGH' },
+      { users: technician, title: `Yêu cầu xuất ${code} đã được duyệt`,
+        message: `Quản lý kho đã duyệt và giao ${ticket.assignedStaffName || 'nhân viên kho'} lấy hàng.` },
+    ],
+    SHORTAGE: [{ roles: manager, title: `Báo thiếu hàng: ${code}`, priority: 'HIGH',
+      message: `${user?.fullName || 'Nhân viên kho'} báo thiếu hàng khi lấy phiếu ${code}.${extra ? ` Lý do: ${extra}` : ''}` }],
+    SHORTAGE_RESOLVED: [{ users: staff, title: `Đã xử lý sai lệch: ${code}`,
+      message: `Quản lý kho đã xử lý báo thiếu của phiếu ${code}. Bạn có thể tiếp tục lấy hàng.` }],
+    REALLOCATED: [{ users: staff, title: `Nguồn lấy hàng thay đổi: ${code}`,
+      message: `Quản lý kho đã phân bổ lại nguồn lấy hàng cho phiếu ${code}. Vui lòng kiểm tra lại vị trí.` }],
+    COMPLETED: [
+      { users: technician, title: `Đã bàn giao NPL: ${code}`, priority: 'HIGH',
+        message: `Kho đã xuất và bàn giao nguyên phụ liệu phiếu ${code}${ticket.recipient ? ` cho ${ticket.recipient}` : ''}.` },
+      { roles: manager, title: `Hoàn tất xuất kho: ${code}`,
+        message: `${user?.fullName || 'Nhân viên kho'} đã xác nhận bàn giao và xuất kho phiếu ${code}.` },
+    ],
+  };
+  for (const item of messages[step] || []) {
+    notifyWorkflow({ type: 'OUTBOUND_REQUEST', metadata, actor: user, ...item });
+  }
+};
+
+/** Kiểm tra và gửi cảnh báo tồn kho thấp khi tồn khả dụng nguyên phụ liệu tụt xuống ngưỡng an toàn. */
+const notifyLowMaterialStock = async (ticket, user) => {
+  const materialIds = [...new Set((ticket?.lines || []).map((line) => id(line.rawMaterialId)).filter(Boolean))];
+  if (!materialIds.length) return;
+  try {
+    const materials = await RawMaterial.find({ _id: { $in: materialIds }, isDeleted: { $ne: true } })
+      .select('materialCode materialName unit onHandQty safetyStockThreshold')
+      .lean();
+    for (const mat of materials) {
+      const threshold = Number(mat.safetyStockThreshold || 0);
+      const onHand = Number(mat.onHandQty || 0);
+      if (threshold > 0 && onHand <= threshold) {
+        await notifyWorkflow({
+          type: 'STOCK_ALERT',
+          priority: 'HIGH',
+          actor: user,
+          roles: {
+            WAREHOUSE_MANAGER: ROLE_PAGES.WAREHOUSE_MANAGER.outbound,
+            OWNER: '/owner/material-valuation',
+          },
+          title: `Cảnh báo tồn kho an toàn: ${mat.materialCode}`,
+          message: `Nguyên phụ liệu "${mat.materialName}" (${mat.materialCode}) còn ${onHand} ${materialUnitLabel(mat.unit)}, đã chạm/dưới ngưỡng tồn an toàn (${threshold} ${materialUnitLabel(mat.unit)}) sau phiếu xuất ${ticket.ticketCode || ''}.`,
+          metadata: {
+            materialId: id(mat._id),
+            materialCode: mat.materialCode,
+            onHandQty: onHand,
+            safetyStockThreshold: threshold,
+            ticketId: id(ticket._id),
+            ticketCode: ticket.ticketCode,
+          },
+        });
+      }
+    }
+  } catch (err) {
+    console.error('[notifyLowMaterialStock] Lỗi gửi cảnh báo tồn kho thấp:', err.message);
+  }
+};
+
+/** Lấy tên kệ dễ hiểu bằng tiếng Việt ("Kệ vải", "Kệ hộp"...) thay vì lặp lại mã thô */
 export const resolveRackName = (rackName, rackCode, material, locationCode) => {
   const cleanName = String(rackName || '').trim();
   const cleanCode = String(rackCode || '').trim().toUpperCase();
   const cleanLoc = String(locationCode || '').trim().toUpperCase();
 
-  // If rackName is already a valid descriptive name (not equal to raw code)
+  // Nếu rackName đã là tên mô tả hợp lệ (khác mã thô) thì dùng luôn
   if (
     cleanName &&
     cleanName.toUpperCase() !== cleanCode &&
@@ -60,11 +139,11 @@ export const resolveRackName = (rackName, rackCode, material, locationCode) => {
     return cleanName.startsWith('Kệ ') || cleanName.startsWith('kệ ') ? cleanName : `Kệ ${cleanName}`;
   }
 
-  // Location code / rack code hints
+  // Gợi ý theo mã vị trí / mã kệ
   if (cleanLoc.includes('VAI') || cleanCode.includes('VAI')) return 'Kệ vải';
   if (cleanLoc.includes('HOP') || cleanCode.includes('HOP') || cleanCode.includes('PK')) return 'Kệ hộp';
 
-  // Material type / unit hints
+  // Gợi ý theo loại nguyên phụ liệu / đơn vị
   const matType = material?.materialType || material?.type;
   const unit = String(material?.unit || '').toUpperCase();
   const matName = String(material?.materialName || material?.name || '').toLowerCase();
@@ -90,7 +169,7 @@ export const resolveRackName = (rackName, rackCode, material, locationCode) => {
   return unit === 'METER' ? 'Kệ vải' : 'Kệ hộp';
 };
 
-/** Lists usable materials and physical sources without exposing receipt unit costs. */
+/** Liệt kê nguyên phụ liệu dùng được và các nguồn thật, không để lộ đơn giá nhập. */
 export async function getOutboundOptions(user) {
   requireRule(permitted(user), 'Không có quyền xuất kho nguyên phụ liệu', 'FORBIDDEN', 403);
   const locations = await WarehouseLocation.find({ warehouseType: 'RAW_MATERIAL', status: { $in: ['ACTIVE', 'FULL'] },
@@ -122,7 +201,7 @@ export async function getOutboundOptions(user) {
       available: round(Math.max(0, (onHandQty || 0) - (reservedQty || 0) - (pendingPutawayQty || 0))) })), sources };
 }
 
-/** Returns a scoped list; separate units remain on their own lines. */
+/** Trả về danh sách phiếu trong phạm vi được phép; các đơn vị khác nhau nằm ở dòng riêng. */
 export async function listOutbounds(query, user) {
   requireRule(permitted(user), 'Không có quyền xem phiếu xuất', 'FORBIDDEN', 403);
   const filter = { isDeleted: { $ne: true } };
@@ -137,15 +216,8 @@ export async function listOutbounds(query, user) {
     if (query.to) filter.issueDate.$lte = new Date(`${query.to}T23:59:59Z`);
     requireRule(Object.values(filter.issueDate).every((date) => !Number.isNaN(date.getTime())), 'Ngày lọc không hợp lệ', 'INVALID_DATE');
   }
-  const [current, legacy] = await Promise.all([
-    MaterialTicket.find({ ...filter, ...outboundTicketFilter }).populate('createdByUserId', 'fullName')
-      .populate('confirmedByUserId', 'fullName').sort({ createdAt: -1 }).limit(200).lean(),
-    MaterialOutbound.find(filter).populate('createdByUserId', 'fullName')
-      .populate('confirmedByUserId', 'fullName').sort({ createdAt: -1 }).limit(200).lean(),
-  ]);
-  const currentIds = new Set(current.map((ticket) => id(ticket._id)));
-  const tickets = [...current, ...legacy.filter((ticket) => !currentIds.has(id(ticket._id)))]
-    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 200);
+  const tickets = await MaterialTicket.find({ ...filter, ...outboundTicketFilter }).populate('createdByUserId', 'fullName')
+    .populate('confirmedByUserId', 'fullName').sort({ createdAt: -1 }).limit(200).lean();
   const allowed = hasWholeWarehouseAccess(user) ? null : await WarehouseLocation.find({ _id: { $in: user.warehouseIds } }).select('zoneCode').lean();
   const zones = allowed && new Set(allowed.map((location) => location.zoneCode));
   const search = String(query.search || '').trim().toLocaleLowerCase('vi');
@@ -154,18 +226,17 @@ export async function listOutbounds(query, user) {
       .some((value) => String(value || '').toLocaleLowerCase('vi').includes(search)))).map((ticket) => safeTicket({ ...ticket, lines: ticket.lines || [] }));
 }
 
-/** Reads only tickets belonging to a warehouse the user can access. */
+/** Chỉ đọc các phiếu thuộc kho mà người dùng được truy cập. */
 export async function getOutbound(ticketId, user) {
   requireRule(mongoose.isValidObjectId(ticketId), 'Mã phiếu không hợp lệ', 'INVALID_TICKET');
-  const ticket = await MaterialTicket.findOne({ _id: ticketId, ...outboundTicketFilter }) ||
-    await MaterialOutbound.findById(ticketId);
+  const ticket = await MaterialTicket.findOne({ _id: ticketId, ...outboundTicketFilter });
   requireRule(ticket, 'Không tìm thấy phiếu xuất', 'TICKET_NOT_FOUND', 404);
   const locations = await WarehouseLocation.find({ warehouseType: 'RAW_MATERIAL', zoneCode: ticket.warehouseCode }).select('_id').lean();
   requireRule(locations.some((location) => access(location, user)), 'Không có quyền xem kho này', 'FORBIDDEN', 403);
   return ticket;
 }
 
-/** Saves an unreserved draft; changed source quantities lose physical check marks. */
+/** Lưu phiếu nháp chưa giữ hàng; nguồn nào bị đổi số lượng sẽ mất dấu đã kiểm tra thực tế. */
 export async function saveOutbound(ticketId, input, user) {
   requireRule(permitted(user), 'Không có quyền lập phiếu xuất', 'FORBIDDEN', 403);
   const warehouseCode = String(input.warehouseCode || '').trim();
@@ -234,7 +305,7 @@ export async function saveOutbound(ticketId, input, user) {
   return existing;
 }
 
-/** A barcode identifies a chosen source; the operator explicitly attests its picked quantity. */
+/** Barcode xác định nguồn đã chọn; người thao tác xác nhận rõ số lượng đã lấy. */
 export async function checkOutboundSource(ticketId, input, user) {
   const ticket = await getOutbound(ticketId, user);
   requireRule(ticket.status === 'DRAFT', 'Phiếu không còn là bản nháp', 'TICKET_LOCKED', 409);
@@ -256,6 +327,7 @@ export async function checkOutboundSource(ticketId, input, user) {
   return ticket;
 }
 
+// Kiểm tra lại một nguồn (cuộn / lô) còn đúng vị trí, đúng nguyên phụ liệu và đủ số lượng
 async function verifySource(source, line, warehouseCode, user, session) {
   const location = await WarehouseLocation.findById(source.locationId).session(session || null);
   requireRule(location && location.warehouseType === 'RAW_MATERIAL' && location.zoneCode === warehouseCode &&
@@ -274,7 +346,7 @@ async function verifySource(source, line, warehouseCode, user, session) {
   return { location, object };
 }
 
-/** Rechecks every source and commits all deductions or none in one MongoDB transaction. */
+/** UC-058 - Kiểm tra lại mọi nguồn và trừ tồn tất cả hoặc không gì cả trong một transaction MongoDB. */
 export async function confirmOutbound(ticketId, input, user) {
   requireRule(permitted(user), 'Không có quyền xuất kho', 'FORBIDDEN', 403);
   const key = String(input.confirmationKey || '').trim();
@@ -283,12 +355,12 @@ export async function confirmOutbound(ticketId, input, user) {
   let result;
   try {
     await session.withTransaction(async () => {
-      const ticket = await MaterialTicket.findOne({ _id: ticketId, ...outboundTicketFilter }).session(session) ||
-        await MaterialOutbound.findById(ticketId).session(session);
+      const ticket = await MaterialTicket.findOne({ _id: ticketId, ...outboundTicketFilter }).session(session);
       requireRule(ticket, 'Không tìm thấy phiếu xuất', 'TICKET_NOT_FOUND', 404);
       if (ticket.status === 'COMPLETED' && ticket.confirmationKey === key) { result = ticket; return; }
       requireRule(ticket.status === 'DRAFT', 'Phiếu đã xác nhận hoặc hủy', 'TICKET_LOCKED', 409);
       requireRule(Number(input.version) === ticket.version, 'Bản nháp đã thay đổi, hãy tải lại', 'VERSION_CONFLICT', 409);
+      await assertWarehouseUnlockedForStocktake('RAW_MATERIAL', 'xác nhận xuất kho', session);
       requireRule(input.reviewed === true, 'Cần xác nhận đã kiểm tra bàn giao', 'REVIEW_REQUIRED');
       requireRule(ticket.department?.trim() && ticket.recipient?.trim() && ticket.purpose?.trim(),
         'Điền đủ thông tin bàn giao', 'REQUIRED_HANDOVER');
@@ -324,7 +396,7 @@ export async function confirmOutbound(ticketId, input, user) {
             rawMaterialId: line.rawMaterialId, ...(source.kind === 'ROLL'
               ? { fabricRollId: source.objectId } : { materialStockLotId: source.objectId }),
             locationId: location._id, transactionType: 'OUTBOUND_ISSUE_CUTTING',
-            referenceModel: ticket.ticketType === 'OUTBOUND_WAREHOUSE' ? 'MaterialTicket' : 'MaterialOutbound',
+            referenceModel: 'MaterialTicket',
             referenceId: ticket._id, quantityChange: -source.quantity, onHandBefore: before,
             onHandAfter: round(before - source.quantity), performedByUserId: user._id,
             note: `${ticket.ticketCode} · ${ticket.department} · ${source.barcode}` }], { session });
@@ -338,6 +410,7 @@ export async function confirmOutbound(ticketId, input, user) {
             { $add: [{ $ifNull: ['$reservedQty', 0] }, { $ifNull: ['$pendingPutawayQty', 0] }] }] }, amount] } },
         { $inc: { onHandQty: -amount } }, { session });
         requireRule(updated.matchedCount === 1, 'Tồn nguyên phụ liệu đã thay đổi', 'MATERIAL_STOCK_CHANGED', 409);
+        await syncRawMaterialUnitCost(materialId, session);
       }
       ticket.status = 'COMPLETED';
       ticket.confirmationKey = key;
@@ -348,10 +421,13 @@ export async function confirmOutbound(ticketId, input, user) {
       result = ticket;
     });
   } finally { await session.endSession(); }
+  if (result?.status === 'COMPLETED') {
+    await notifyLowMaterialStock(result, user);
+  }
   return result;
 }
 
-/** Cancelling an unconfirmed draft never changes stock. */
+/** Hủy phiếu nháp chưa xác nhận không bao giờ làm đổi tồn kho. */
 export async function cancelOutbound(ticketId, user) {
   const ticket = await getOutbound(ticketId, user);
   requireRule(ticket.status === 'DRAFT', 'Chỉ được hủy bản nháp', 'TICKET_LOCKED', 409);
@@ -364,10 +440,10 @@ export async function cancelOutbound(ticketId, user) {
 }
 
 /**
- * Workflow: Garment Technician request -> Warehouse Manager approves & assigns -> Warehouse Staff picks & scans -> Handover & Outbound confirmation.
+ * Quy trình: Kỹ thuật may gửi yêu cầu -> Quản lý kho duyệt & phân công -> Nhân viên kho soạn & quét -> Bàn giao & xác nhận xuất kho.
  */
 
-/** Lists outbound requests sent from Garment Technician or other departments. */
+/** UC-059 - Liệt kê yêu cầu xuất kho do Kỹ thuật may hoặc bộ phận khác gửi. */
 export async function listOutboundRequests(query, user) {
   requireRule(permitted(user), 'Không có quyền xem yêu cầu xuất kho', 'FORBIDDEN', 403);
   const filter = {
@@ -413,12 +489,12 @@ export async function listOutboundRequests(query, user) {
     });
 }
 
-/** Returns warehouse staff list for manager assignment dropdown. */
+/** UC-058 - Trả về danh sách nhân viên kho cho ô chọn phân công của quản lý. */
 export async function getStaffUsers(user) {
   requireRule(permitted(user), 'Không có quyền truy cập', 'FORBIDDEN', 403);
   const users = await User.find({
     status: 'ACTIVE',
-    // Only warehouse staff pick goods; listing owners/managers made them the default assignee.
+    // Chỉ nhân viên kho đi lấy hàng; nếu liệt kê cả chủ cửa hàng / quản lý thì họ bị chọn làm người nhận việc mặc định.
     roleCode: 'WAREHOUSE_STAFF',
   })
     .select('_id fullName employeeCode email roleCode')
@@ -427,7 +503,7 @@ export async function getStaffUsers(user) {
   return users;
 }
 
-/** Gets single outbound request detail enriched with line remaining qty and FIFO source recommendations. */
+/** UC-059 - Xem chi tiết một yêu cầu xuất, kèm số lượng còn lại từng dòng và gợi ý nguồn lấy theo FIFO. */
 export async function getOutboundRequestDetail(ticketId, user) {
   requireRule(mongoose.isValidObjectId(ticketId), 'Mã yêu cầu không hợp lệ', 'INVALID_TICKET');
   const ticket = await MaterialTicket.findById(ticketId)
@@ -437,7 +513,7 @@ export async function getOutboundRequestDetail(ticketId, user) {
     .lean();
   requireRule(ticket, 'Không tìm thấy yêu cầu xuất kho', 'TICKET_NOT_FOUND', 404);
 
-  // 1. Fetch all locations and layout in RAW_MATERIAL warehouse
+  // 1. Lấy tất cả vị trí và sơ đồ của kho NGUYÊN PHỤ LIỆU
   const [locations, layout] = await Promise.all([
     WarehouseLocation.find({
       warehouseType: 'RAW_MATERIAL',
@@ -456,12 +532,13 @@ export async function getOutboundRequestDetail(ticketId, user) {
   });
 
   const byLocation = new Map(locations.map((loc) => [id(loc._id), loc]));
+  // Lấy tên kệ hiển thị cho một vị trí
   const getRackName = (loc, targetMat, targetLine) => {
     const layoutName = loc?.rackCode ? rackNameByCode.get(String(loc.rackCode).trim().toUpperCase()) : null;
     return resolveRackName(loc?.rackName || layoutName, loc?.rackCode, targetMat || targetLine, loc?.locationCode);
   };
 
-  // 2. Resolve all raw materials related to the ticket lines
+  // 2. Lấy các nguyên phụ liệu liên quan tới các dòng của phiếu
   const rawMaterialInputs = (ticket.lines || []).map((l) => ({
     id: l.rawMaterialId,
     code: l.materialCode,
@@ -485,7 +562,7 @@ export async function getOutboundRequestDetail(ticketId, user) {
 
   const allMatIds = allMaterials.map((m) => m._id);
 
-  // 3. Query all rolls, lots, completed receipts, stock barcodes, and inventory transactions
+  // 3. Truy vấn cuộn vải, lô, phiếu nhập đã hoàn tất, barcode tồn kho và giao dịch tồn kho
   const [rolls, lots, receiptTickets, stockBarcodes, txBalances] = await Promise.all([
     FabricRoll.find({
       rawMaterialId: { $in: allMatIds },
@@ -547,7 +624,7 @@ export async function getOutboundRequestDetail(ticketId, user) {
     const lineSources = [];
     const seenLocationLotKeys = new Set();
 
-    // A. Fabric Rolls
+    // A. Cuộn vải
     rolls.filter((r) => lineMatIdSet.has(id(r.rawMaterialId))).forEach((r) => {
       const avail = round(Math.max(0, (r.currentLengthMeters || 0) - (r.pendingReturnQty || 0)));
       if (avail > 0) {
@@ -572,7 +649,7 @@ export async function getOutboundRequestDetail(ticketId, user) {
       }
     });
 
-    // B. Lots from MaterialStockLot (Auxiliary materials, e.g. buttons, zippers, threads)
+    // B. Lô trong MaterialStockLot (phụ liệu, ví dụ cúc, khóa kéo, chỉ)
     lots.filter((l) => lineMatIdSet.has(id(l.rawMaterialId))).forEach((l) => {
       const totalLotQty = l.currentQty != null && l.currentQty > 0 ? l.currentQty : (l.initialQty || 0);
       const barcode = l.lotBarcode || l.supplierLotCode || barcodeByStockObjectId.get(id(l._id)) || `LOT-${l._id.toString().slice(-6)}`;
@@ -625,7 +702,7 @@ export async function getOutboundRequestDetail(ticketId, user) {
       }
     });
 
-    // C. Lots & Rolls from completed MaterialTicket receiptLines
+    // C. Lô và cuộn từ receiptLines của các MaterialTicket đã hoàn tất
     receiptTickets.forEach((rt) => {
       (rt.receiptLines || []).forEach((rl) => {
         if (lineMatIdSet.has(id(rl.rawMaterialId))) {
@@ -683,7 +760,7 @@ export async function getOutboundRequestDetail(ticketId, user) {
       });
     });
 
-    // D. InventoryTransaction ledger balances by location
+    // D. Số dư theo sổ giao dịch tồn kho (InventoryTransaction) theo vị trí
     txBalances.forEach((tb) => {
       if (lineMatIdSet.has(id(tb._id.rawMaterialId)) && tb.netQty > 0) {
         const locId = id(tb._id.locationId);
@@ -708,7 +785,7 @@ export async function getOutboundRequestDetail(ticketId, user) {
       }
     });
 
-    // E. Fallback: If lineSources is empty, check all occupied locations or raw-material shelves
+    // E. Dự phòng: nếu lineSources rỗng thì xét tất cả vị trí đang có hàng hoặc kệ nguyên phụ liệu
     const onHand = mat ? Math.max(0, (mat.onHandQty || 0) - (mat.reservedQty || 0) - (mat.pendingPutawayQty || 0)) : (line.quantity || 100);
     if (lineSources.length === 0 && (onHand > 0 || (mat?.onHandQty || 0) > 0)) {
       const occupiedLocs = locations.filter((loc) => (loc.currentOccupancy || 0) > 0);
@@ -733,7 +810,7 @@ export async function getOutboundRequestDetail(ticketId, user) {
       });
     }
 
-    // Sort by FIFO inbound timestamp
+    // Sắp xếp theo thời điểm nhập kho (FIFO - nhập trước xuất trước)
     lineSources.sort((a, b) => new Date(a.fifoInboundTimestamp) - new Date(b.fifoInboundTimestamp));
 
     const pickedTotal = round((line.pickedSources || []).reduce((s, p) => s + Number(p.quantity || 0), 0));
@@ -797,10 +874,10 @@ export async function getOutboundRequestDetail(ticketId, user) {
 }
 
 /**
- * 1. Quản lý kho duyệt yêu cầu và giao việc
- * Sets approved quantities, assigns staff, optionally designates sources.
- * Status becomes WAITING_PICKING ("Chờ lấy hàng").
- * Does NOT create official outbound ticket and does NOT deduct stock yet.
+ * UC-058 - Bước 1. Quản lý kho duyệt yêu cầu và giao việc
+ * Đặt số lượng được duyệt, phân công nhân viên, có thể chỉ định nguồn lấy.
+ * Trạng thái chuyển thành WAITING_PICKING ("Chờ lấy hàng").
+ * CHƯA tạo phiếu xuất chính thức và CHƯA trừ tồn kho.
  */
 export async function approveAndAssignRequest(ticketId, input, user) {
   requireRule(user?.roles?.some((role) => ['OWNER', 'ADMIN', 'WAREHOUSE_MANAGER'].includes(role)),
@@ -893,10 +970,11 @@ export async function approveAndAssignRequest(ticketId, input, user) {
     assignedStaffName: ticket.assignedStaffName,
   });
 
+  notifyOutboundStep(ticket, 'ASSIGNED', user);
   return getOutboundRequestDetail(ticket._id, user);
 }
 
-/** Lists tasks for warehouse staff: Chờ lấy hàng, Đang lấy hàng, Chờ xử lý sai lệch, Đã xuất. */
+/** UC-059 - Danh sách công việc của nhân viên kho: Chờ lấy hàng, Đang lấy hàng, Chờ xử lý sai lệch, Đã xuất. */
 export async function listStaffOutboundTasks(user) {
   requireRule(permitted(user), 'Không có quyền xem công việc kho', 'FORBIDDEN', 403);
 
@@ -938,7 +1016,7 @@ export async function listStaffOutboundTasks(user) {
   }));
 }
 
-/** Staff starts picking: moves status from WAITING_PICKING to PICKING. */
+/** UC-060 - Bước 2. Nhân viên bắt đầu lấy hàng: chuyển trạng thái từ WAITING_PICKING sang PICKING. */
 export async function startPicking(ticketId, user) {
   requireRule(permitted(user), 'Không có quyền thực hiện lấy hàng', 'FORBIDDEN', 403);
   const ticket = await MaterialTicket.findById(ticketId);
@@ -962,8 +1040,8 @@ export async function startPicking(ticketId, user) {
 }
 
 /**
- * 3. Bắt buộc quét barcode cây vải hoặc lô thực tế
- * Validates scanned barcode against physical rolls/lots, shelf location, and allocation rules.
+ * UC-060 - Bước 3. Bắt buộc quét barcode cây vải hoặc lô thực tế
+ * Kiểm tra barcode vừa quét với cuộn/lô thật, vị trí kệ và quy tắc phân bổ.
  */
 export async function scanOutboundBarcode(ticketId, input, user) {
   requireRule(permitted(user), 'Không có quyền quét barcode', 'FORBIDDEN', 403);
@@ -991,7 +1069,7 @@ export async function scanOutboundBarcode(ticketId, input, user) {
     throw error('Vui lòng quét barcode trên tem cây vải hoặc lô phụ liệu', 'SCANNED_LOCATION_BARCODE', 400);
   }
 
-  // 2. Search physical roll or lot or designated source
+  // 2. Tìm cuộn hoặc lô thật, hoặc nguồn đã được chỉ định
   const [roll, lot, stockBarcode] = await Promise.all([
     FabricRoll.findOne({
       $or: [{ rollBarcode: barcode }, { supplierRollCode: barcode }],
@@ -1018,7 +1096,7 @@ export async function scanOutboundBarcode(ticketId, input, user) {
     throw error('Vui lòng quét barcode trên tem cây vải hoặc lô phụ liệu', 'SOURCE_NOT_FOUND', 400);
   }
 
-  // 3. Verify matching material
+  // 3. Kiểm tra đúng nguyên phụ liệu
   const physicalMatId = id(physical.rawMaterialId || stockBarcode?.rawMaterialId);
   const lineMatId = id(line.rawMaterialId);
   if (physicalMatId && physicalMatId !== lineMatId) {
@@ -1031,7 +1109,7 @@ export async function scanOutboundBarcode(ticketId, input, user) {
     }
   }
 
-  // 4. Verify location and status eligibility
+  // 4. Kiểm tra vị trí và trạng thái có được phép lấy không
   let locationId = designatedMatch?.locationId || (input.locationId ? mongoose.Types.ObjectId(input.locationId) : null);
   let locationCode = designatedMatch?.locationCode || '';
   let availableQty = 0;
@@ -1074,12 +1152,12 @@ export async function scanOutboundBarcode(ticketId, input, user) {
     locationCode || loc?.locationCode
   );
 
-  // 5. Designation info: Matching physical rolls/lots of the requested raw material are permitted for warehouse picking.
+  // 5. Thông tin chỉ định: cuộn/lô thật đúng nguyên phụ liệu được yêu cầu đều được phép lấy.
   const isDesignated = (line.designatedSources || []).some(
     (d) => d.barcode.toUpperCase() === barcode || id(d.objectId) === id(physical._id)
   );
 
-  // 6. Check if already recorded on this line for this shelf
+  // 6. Kiểm tra dòng này đã ghi nhận lấy hàng tại kệ này chưa
   const existingSource = (line.pickedSources || []).find(
     (p) => (p.barcode.toUpperCase() === barcode || id(p.objectId) === id(physical._id)) &&
            (!locationId || id(p.locationId) === id(locationId))
@@ -1123,7 +1201,7 @@ export async function scanOutboundBarcode(ticketId, input, user) {
   };
 }
 
-/** Records picked quantity after a valid barcode scan. */
+/** UC-060 - Ghi nhận số lượng đã lấy sau khi quét barcode hợp lệ. */
 export async function recordPickedQuantity(ticketId, input, user) {
   requireRule(permitted(user), 'Không có quyền ghi nhận số lượng', 'FORBIDDEN', 403);
   requireRule(mongoose.isValidObjectId(ticketId), 'Mã yêu cầu không hợp lệ', 'INVALID_TICKET');
@@ -1185,7 +1263,7 @@ export async function recordPickedQuantity(ticketId, input, user) {
   const approvedLimit = Number(line.approvedQuantity || line.quantity || 0);
 
   if (newTotal > approvedLimit + 0.0001) {
-    throw error(`Tổng lượng lấy (${newTotal} ${line.unit}) vượt số lượng duyệt (${approvedLimit} ${line.unit})`, 'EXCEEDS_APPROVED_LIMIT');
+    throw error(`Tổng lượng lấy (${newTotal} ${materialUnitLabel(line.unit)}) vượt số lượng duyệt (${approvedLimit} ${materialUnitLabel(line.unit)})`, 'EXCEEDS_APPROVED_LIMIT');
   }
 
   ticket.outboundScanRecords = ticket.outboundScanRecords || [];
@@ -1261,7 +1339,7 @@ export async function recordPickedQuantity(ticketId, input, user) {
   return getOutboundRequestDetail(ticket._id, user);
 }
 
-/** Removes a picked source and its associated scan record from progress. */
+/** UC-060 - Xóa một nguồn đã lấy và bản ghi quét tương ứng khỏi tiến độ. */
 export async function removePickedSource(ticketId, input, user) {
   requireRule(permitted(user), 'Không có quyền xóa nguồn lấy', 'FORBIDDEN', 403);
   requireRule(mongoose.isValidObjectId(ticketId), 'Mã yêu cầu không hợp lệ', 'INVALID_TICKET');
@@ -1303,7 +1381,7 @@ export async function removePickedSource(ticketId, input, user) {
   return getOutboundRequestDetail(ticket._id, user);
 }
 
-/** 4. Báo thiếu / sai lệch: staff reports shortage with actual picked quantity and reason. */
+/** UC-060 - Bước 4. Báo thiếu / sai lệch: nhân viên báo thiếu kèm số lượng thực lấy và lý do. */
 export async function reportShortage(ticketId, input, user) {
   requireRule(permitted(user), 'Không có quyền báo thiếu', 'FORBIDDEN', 403);
   requireRule(mongoose.isValidObjectId(ticketId), 'Mã yêu cầu không hợp lệ', 'INVALID_TICKET');
@@ -1343,10 +1421,11 @@ export async function reportShortage(ticketId, input, user) {
     assignedStaffName: ticket.assignedStaffName,
   });
 
+  notifyOutboundStep(ticket, 'SHORTAGE', user, reason);
   return getOutboundRequestDetail(ticket._id, user);
 }
 
-/** Manager resolves shortage report: confirms shortage (adjusting approved qty) or reallocates. */
+/** UC-058 - Quản lý xử lý báo thiếu: xác nhận xuất thiếu (điều chỉnh số lượng duyệt) hoặc phân bổ lại. */
 export async function resolveShortage(ticketId, input, user) {
   requireRule(user?.roles?.some((role) => ['OWNER', 'ADMIN', 'WAREHOUSE_MANAGER'].includes(role)),
     'Chỉ Quản lý kho mới có quyền xử lý sai lệch / duyệt xuất thiếu', 'FORBIDDEN', 403);
@@ -1389,10 +1468,11 @@ export async function resolveShortage(ticketId, input, user) {
     assignedStaffName: ticket.assignedStaffName,
   });
 
+  notifyOutboundStep(ticket, 'SHORTAGE_RESOLVED', user);
   return getOutboundRequestDetail(ticket._id, user);
 }
 
-/** Manager reallocates designated sources for a line; invalidates outdated scans. */
+/** UC-058 - Quản lý phân bổ lại nguồn lấy cho một dòng; các lượt quét cũ không còn hiệu lực. */
 export async function reallocateSources(ticketId, input, user) {
   requireRule(user?.roles?.some((role) => ['OWNER', 'ADMIN', 'WAREHOUSE_MANAGER'].includes(role)),
     'Chỉ Quản lý kho mới có quyền đổi phân bổ nguồn', 'FORBIDDEN', 403);
@@ -1443,10 +1523,11 @@ export async function reallocateSources(ticketId, input, user) {
     assignedStaffName: ticket.assignedStaffName,
   });
 
+  notifyOutboundStep(ticket, 'REALLOCATED', user);
   return getOutboundRequestDetail(ticket._id, user);
 }
 
-/** Staff pauses picking: progress is saved in DB without deducting stock. */
+/** UC-060 - Nhân viên tạm dừng lấy hàng: tiến độ được lưu vào DB, chưa trừ tồn kho. */
 export async function pausePicking(ticketId, user) {
   requireRule(permitted(user), 'Không có quyền tạm dừng', 'FORBIDDEN', 403);
   const ticket = await MaterialTicket.findById(ticketId);
@@ -1466,10 +1547,10 @@ export async function pausePicking(ticketId, user) {
 }
 
 /**
- * 5. Xác nhận bàn giao và xuất kho
- * Server re-verifies request approval, genuine scan records, and available stock.
- * Atomically commits stock deduction in a single MongoDB transaction.
- * Saves roll/lot sources for complete remnant return traceability.
+ * UC-060 - Bước 5. Xác nhận bàn giao và xuất kho
+ * Máy chủ kiểm tra lại việc duyệt yêu cầu, các bản ghi quét thật và tồn khả dụng.
+ * Trừ tồn kho nguyên tử trong một transaction MongoDB duy nhất.
+ * Lưu nguồn cuộn/lô để truy vết đầy đủ khi trả vải thừa.
  */
 export async function confirmHandoverAndOutbound(ticketId, input, user) {
   requireRule(permitted(user), 'Không có quyền xác nhận bàn giao và xuất kho', 'FORBIDDEN', 403);
@@ -1489,6 +1570,7 @@ export async function confirmHandoverAndOutbound(ticketId, input, user) {
 
       requireRule(['PICKING', 'WAITING_PICKING', 'WAITING_DISCREPANCY'].includes(ticket.status),
         'Yêu cầu đã được xác nhận hoặc đã hủy', 'TICKET_LOCKED', 409);
+      await assertWarehouseUnlockedForStocktake('RAW_MATERIAL', 'xác nhận bàn giao xuất kho', session);
 
       const hasUnresolvedShortage = (ticket.lines || []).some(
         (l) => l.shortageReport?.reported && !l.shortageReport?.approvedByManagerId
@@ -1518,7 +1600,7 @@ export async function confirmHandoverAndOutbound(ticketId, input, user) {
         for (let si = 0; si < pickedSources.length; si += 1) {
           const source = pickedSources[si];
 
-          // Strict scan verification
+          // Kiểm tra chặt chẽ lượt quét
           const scanRecord = (ticket.outboundScanRecords || []).find(
             (r) => r.scanId === source.scanId &&
               r.barcode.toUpperCase() === source.barcode.toUpperCase() &&
@@ -1688,5 +1770,7 @@ export async function confirmHandoverAndOutbound(ticketId, input, user) {
     recipient: result.recipient,
   });
 
+  notifyOutboundStep(result, 'COMPLETED', user);
+  await notifyLowMaterialStock(result, user);
   return getOutboundRequestDetail(result._id, user);
 }
