@@ -970,7 +970,6 @@ export default function WarehouseLayoutPage() {
         <div>
           <small>HỆ THỐNG VẬN HÀNH KHO</small>
           <h1>Cấu hình vị trí kho</h1>
-          <p>Quản lý kệ, tầng và ô lưu trữ trong kho.</p>
         </div>
         <div className="layout-header-actions">
           <button

@@ -532,7 +532,7 @@ export default function WarehousePackingPage() {
   return (
     <main className="packing-page" style={PAGE_CONTAINER_STYLE}>
       <p className="packing-crumb">Trang chủ <span>/</span> Đóng hàng</p>
-      <header className="packing-heading"><div><h1>Đóng hàng</h1><p>Quét QR đơn, đối soát từng sản phẩm rồi quay video đóng gói.</p></div><div className="packing-heading-actions"><span className="packing-warehouse">Kho Tổng TP.HCM</span><span className={`packing-network ${queue.online ? 'is-online' : 'is-offline'}`}>{queue.online ? 'Đang kết nối' : 'Mất kết nối'}</span></div></header>
+      <header className="packing-heading"><div><h1>Đóng hàng</h1></div><div className="packing-heading-actions"><span className="packing-warehouse">Kho Tổng TP.HCM</span><span className={`packing-network ${queue.online ? 'is-online' : 'is-offline'}`}>{queue.online ? 'Đang kết nối' : 'Mất kết nối'}</span></div></header>
       <ol className="packing-steps"><li className="is-current">1 <span>Quét QR đơn</span></li><li className={session ? 'is-current' : ''}>2 <span>Quét đủ từng chiếc</span></li><li className={recording ? 'is-current' : ''}>3 <span>Quay video</span></li><li className={session?.video ? 'is-current' : ''}>4 <span>Lưu và chờ tải</span></li></ol>
       {stocktakeLock && <div role="alert" className="packing-stocktake-banner is-active">
         <strong>Đang kiểm kê {stocktakeLock.sessionCode} · {stocktakeWindow(stocktakeLock)}</strong>

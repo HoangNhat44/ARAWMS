@@ -351,7 +351,7 @@ function FinishedGoodsPutawayPanel() {
 
   return <main className="putaway-page" style={PAGE_CONTAINER_STYLE}>
     <header className="putaway-page-head"><div><span className="putaway-eyebrow">KHO THÀNH PHẨM / XẾP HÀNG</span>
-      <h1>Xếp hàng vào kệ</h1><p>In tem từng chiếc rồi xếp lên kệ: quét từng chiếc, hoặc chọn các tem đã in và quét mã ô một lần để xếp cả nhóm.</p></div>
+      <h1>Xếp hàng vào kệ</h1></div>
       <div className="putaway-head-actions"><Link className="putaway-button putaway-button-light" to="/warehouse/staff/finished-goods">Xem kho thành phẩm</Link>
       <button type="button" className="putaway-button putaway-button-light" onClick={refresh} disabled={busy}>↻ Làm mới</button></div></header>
     {error && <div className="putaway-toast putaway-toast-error" role="alert">{error}

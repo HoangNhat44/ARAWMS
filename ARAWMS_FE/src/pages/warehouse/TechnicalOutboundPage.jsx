@@ -152,10 +152,6 @@ export default function TechnicalOutboundPage() {
           <h1 style={{ margin: '0 0 0.5rem 0', fontSize: '1.75rem', fontWeight: 800 }}>
             Lệnh xuất thành phẩm
           </h1>
-          <p style={{ margin: 0, color: '#6B7280', fontSize: '0.92rem' }}>
-            Quản lý và tra cứu các phiếu xuất kho thành phẩm kiểm mẫu, xuất chuyển giao hoặc xuất kho hàng loạt
-            phục vụ bán hàng và kinh doanh.
-          </p>
         </div>
 
         <div className="finished-goods-main-actions">

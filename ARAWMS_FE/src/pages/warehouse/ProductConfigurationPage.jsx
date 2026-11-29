@@ -656,7 +656,6 @@ export default function ProductConfigurationPage() {
     <header className="ara-page-header">
       <p className="ara-eyebrow">QUẢN LÝ KHO · NHẬP TỪ XƯỞNG</p>
       <h1>Cấu hình sản phẩm</h1>
-      <p className="ara-subtitle">Chọn mẫu và biến thể sản phẩm để tiếp tục kiểm nhận hàng từ xưởng.</p>
     </header>
 
     <ol className="ara-stepper" aria-label="Tiến trình nhập kho">
