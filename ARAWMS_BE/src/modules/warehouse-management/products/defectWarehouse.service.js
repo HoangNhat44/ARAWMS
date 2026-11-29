@@ -2,10 +2,10 @@
  * File: defectWarehouse.service.js
  * Author: Duy Anh
  * Date: 2026-11-19
- * Description: Defect warehouse for finished goods. Lists defective units waiting for the warehouse
- * (DEFECT_PENDING, set when the garment technician finalizes a return inspection) and units inside the
- * defect warehouse (DEFECTIVE, set when the warehouse confirms the defect inbound), and takes defective
- * units out with a typed reason (DEFECTIVE -> DEFECT_OUT). Defective units never count in Sku.onHandQty.
+ * Mô tả: UC-066 - Kho hàng lỗi thành phẩm. Liệt kê hàng lỗi chờ kho nhận (DEFECT_PENDING, gán khi kỹ thuật
+ * chốt kiểm hàng hoàn) và hàng đang nằm trong kho hàng lỗi (DEFECTIVE, gán khi kho xác nhận nhập hàng lỗi),
+ * và xuất hàng lỗi ra khỏi kho kèm loại lý do (DEFECTIVE -> DEFECT_OUT). Hàng lỗi không bao giờ được tính
+ * vào tồn bán Sku.onHandQty.
  */
 import mongoose from 'mongoose';
 import { randomUUID } from 'node:crypto';
@@ -21,7 +21,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const LISTED_STATUSES = ['DEFECT_PENDING', 'DEFECTIVE'];
 
 /**
- * Lists defective units still held by the warehouse, with SKU, product, source return and age.
+ * UC-066 - Liệt kê hàng lỗi kho đang giữ, kèm SKU, sản phẩm, đơn hoàn nguồn và số ngày lưu kho.
  * @returns {{summary: {pending: number, inStock: number}, units: Array}}
  */
 export const listDefectUnits = async () => {
@@ -35,7 +35,7 @@ export const listDefectUnits = async () => {
     .lean();
   const now = Date.now();
   const rows = units.map((unit) => {
-    // Age in the defect warehouse counts from receipt; pending units count from the technician's inspection.
+    // Số ngày trong kho hàng lỗi tính từ lúc nhận; hàng chờ nhận tính từ lúc kỹ thuật kiểm hàng.
     const since = unit.inventoryStatus === 'DEFECTIVE' ? (unit.defectReceivedAt || unit.inspectedAt) : unit.inspectedAt;
     return {
       barcode: unit.barcode,
@@ -65,12 +65,45 @@ export const listDefectUnits = async () => {
 };
 
 /**
- * Takes defective units out of the defect warehouse in one transaction: records a
- * DEFECT_DISPOSAL_OUTBOUND ticket and one DEFECT_DISPOSAL inventory transaction per SKU, frees the
- * defect locations' occupancy and marks every unit DEFECT_OUT with the reason.
- * Only units inside the defect warehouse (DEFECTIVE) can be taken out.
- * @param {{barcodes: string[], reason: string}} input Validated by the controller.
- * @param {object} user Signed-in warehouse manager / owner.
+ * UC-066 - Danh sách phiếu xuất hàng lỗi đã tạo (DEFECT_DISPOSAL_OUTBOUND), mới nhất trước.
+ * Mỗi phiếu gồm mã phiếu, thời điểm xuất, người xuất, lý do, tổng số chiếc và từng dòng SKU kèm danh sách tem đã xuất.
+ * @param {{limit?: number}} options số phiếu tối đa trả về (mặc định 200)
+ */
+export const listDefectOutboundTickets = async ({ limit = 200 } = {}) => {
+  // UC-066 - Lấy phiếu xuất hàng lỗi kèm người tạo, vị trí và thông tin SKU / sản phẩm của từng dòng
+  const tickets = await FinishedGoodsTicket.find({ ticketType: 'DEFECT_DISPOSAL_OUTBOUND' })
+    .select('ticketCode status createdAt createdByManagerId items.skuId items.totalQty items.unitBarcodes items.defectNote items.scannedAt items.designatedFifoLocationId')
+    .populate('createdByManagerId', 'fullName username')
+    .populate({ path: 'items.skuId', select: 'skuCode color size productId', populate: { path: 'productId', select: 'productCode productName' } })
+    .populate('items.designatedFifoLocationId', 'locationCode')
+    .sort({ createdAt: -1 }).limit(limit).lean();
+  // UC-066 - Chuyển mỗi phiếu thành dữ liệu hiển thị; lý do lấy theo dòng đầu vì cả phiếu dùng chung một lý do
+  return tickets.map((ticket) => ({
+    id: String(ticket._id),
+    ticketCode: ticket.ticketCode,
+    status: ticket.status,
+    createdAt: ticket.createdAt || ticket.items?.[0]?.scannedAt || null,
+    createdBy: ticket.createdByManagerId?.fullName || ticket.createdByManagerId?.username || '',
+    reason: ticket.items?.[0]?.defectNote || '',
+    quantity: (ticket.items || []).reduce((sum, item) => sum + (item.totalQty || item.unitBarcodes?.length || 0), 0),
+    items: (ticket.items || []).map((item) => ({
+      skuCode: item.skuId?.skuCode || '',
+      productName: item.skuId?.productId?.productName || '',
+      color: item.skuId?.color || '', size: item.skuId?.size || '',
+      locationCode: item.designatedFifoLocationId?.locationCode || '',
+      quantity: item.totalQty || item.unitBarcodes?.length || 0,
+      barcodes: item.unitBarcodes || [],
+    })),
+  }));
+};
+
+/**
+ * UC-066 - Tạo phiếu xuất hàng lỗi trong một transaction: ghi phiếu DEFECT_DISPOSAL_OUTBOUND và một
+ * giao dịch tồn DEFECT_DISPOSAL cho mỗi SKU, giải phóng sức chứa của vị trí hàng lỗi và đánh dấu từng
+ * sản phẩm là DEFECT_OUT kèm lý do.
+ * Chỉ hàng đang nằm trong kho hàng lỗi (DEFECTIVE) mới được xuất.
+ * @param {{barcodes: string[], reason: string}} input Đã được controller kiểm tra.
+ * @param {object} user Quản lý kho / Chủ cửa hàng đang đăng nhập.
  */
 export const takeOutDefectUnits = async ({ barcodes, reason }, user) => {
   const session = await mongoose.startSession();
@@ -116,7 +149,7 @@ export const takeOutDefectUnits = async ({ barcodes, reason }, user) => {
 
       for (const [skuId, group] of groups) {
         const sku = skuById.get(skuId);
-        // Defective stock is not part of Sku.onHandQty, so the sellable balance does not change.
+        // Tồn hàng lỗi không nằm trong Sku.onHandQty nên số lượng có thể bán không thay đổi.
         await InventoryTransaction.create([{
           transactionCode: `FGX-${randomUUID()}`, warehouseType: 'DEFECT_QUARANTINE', itemType: 'FINISHED_SKU',
           skuId, transactionType: 'DEFECT_DISPOSAL', referenceModel: 'FinishedGoodsTicket', referenceId: ticket._id,
@@ -129,7 +162,7 @@ export const takeOutDefectUnits = async ({ barcodes, reason }, user) => {
       const perLocation = new Map();
       for (const unit of units) perLocation.set(String(unit.warehouseId), (perLocation.get(String(unit.warehouseId)) || 0) + 1);
       for (const [locationId, count] of perLocation) {
-        // Never go below zero if older data was received without occupancy.
+        // Không để sức chứa bị âm nếu dữ liệu cũ được nhận mà không ghi sức chứa.
         await WarehouseLocation.updateOne({ _id: locationId },
           [{ $set: { currentOccupancy: { $max: [0, { $subtract: [{ $ifNull: ['$currentOccupancy', 0] }, count] }] } } }],
           { session });

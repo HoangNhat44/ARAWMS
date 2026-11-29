@@ -12,7 +12,6 @@ import {
   Users,
   PanelLeftClose,
   PanelLeftOpen,
-  X,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import WmsHeader from '../common/WmsHeader';
@@ -113,6 +112,7 @@ export default function SellerLayout() {
                 <PanelLeftOpen size={16} />
               </button>
             ) : (
+              // Nút thu gọn sidebar (đồng thời đóng sidebar trên điện thoại)
               <button
                 type="button"
                 className="wms-icon-button"
@@ -120,10 +120,10 @@ export default function SellerLayout() {
                   setCollapsed(true);
                   setMobileOpen(false);
                 }}
-                aria-label="Đóng thanh điều hướng"
-                title="Đóng / Thu gọn sidebar"
+                aria-label="Thu gọn sidebar"
+                title="Thu gọn sidebar"
               >
-                <X size={18} />
+                <PanelLeftClose size={16} />
               </button>
             )}
           </div>

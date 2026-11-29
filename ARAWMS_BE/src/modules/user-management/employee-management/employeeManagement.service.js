@@ -51,6 +51,8 @@ export const createEmployee = async (req) => {
     if (!role) throw httpError(400, 'Vai trò chưa được thiết lập hoặc đã vô hiệu hóa.');
     // UC-06: Unique index còn chặn trùng khi có hai yêu cầu tạo đồng thời.
     if (await User.exists({ $or: [{ email: input.email }, { employeeCode: input.employeeCode }] }).session(session)) throw httpError(409, 'Email hoặc mã nhân viên đã tồn tại.');
+    // Số điện thoại không được trùng với tài khoản khác (không dùng unique index vì DB cũ đã có số trùng).
+    if (input.phone && await User.exists({ phone: input.phone, isDeleted: { $ne: true } }).session(session)) throw httpError(409, 'Số điện thoại đã được sử dụng bởi tài khoản khác.');
     // Bỏ mật khẩu gốc khỏi dữ liệu ghi DB; chỉ tạo tài khoản nhân viên đang hoạt động.
     const { password, ...fields } = input;
     const [user] = await User.create([{ ...fields, passwordHash, roleId: role._id, status: 'ACTIVE' }], { session });

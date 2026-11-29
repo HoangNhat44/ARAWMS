@@ -2,7 +2,7 @@
  * File: ProductConfigurationPage.jsx
  * Author: Duy Anh
  * Date: 2026-10-22
- * Description: Creates products manually or from Excel and edits existing product details.
+ * Mô tả: UC-029, UC-031, UC-032, UC-034, UC-035 - Thêm sản phẩm thủ công hoặc từ Excel, sửa thông tin sản phẩm, thêm SKU và đổi giá SKU.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -14,27 +14,31 @@ import { queueCatalogChange, syncCatalogChanges, getPendingCatalogChanges,
   retryCatalogChange, subscribeCatalogChanges, resolveCatalogOperation } from '../../services/offlineCatalogSync';
 import { PRODUCT_CODE_HINT, isValidProductCode, normalizeProductCode, previewSkuCode, toColorCode } from '../../utils/productCode';
 import '../../styles/productConfiguration.css';
+// Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
+import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
 
 const sizes = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'FREESIZE'];
 const blank = { productName: '', productCode: '', category: '', description: '', basePrice: '' };
+// Khóa so sánh một cặp màu - size (không phân biệt hoa thường)
 const variantKey = (color, size) => `${color.trim().toLocaleLowerCase('vi-VN')}:${size}`;
-/** Form values for an existing product. */
+/** Giá trị form của một sản phẩm đã có. */
 const catalogFromProduct = (product) => ({ productName: product.productName, productCode: product.productCode || '',
   category: product.category, description: product.description || '', basePrice: String(product.basePrice) });
-/** Drafts and queued operations saved before the code rule used `sampleCode` for the user-typed code.
- * TODO(xóa sampleCode): remove once no device holds such drafts. */
+/** Bản nháp và thao tác trong hàng đợi được lưu trước khi quy tắc mã dùng `sampleCode` cho mã người dùng gõ.
+ * TODO(xóa sampleCode): xóa khi không còn thiết bị nào giữ các bản nháp đó. */
 const withProductCode = ({ sampleCode, ...values } = {}) => ({ ...blank, ...values, productCode: values.productCode ?? sampleCode ?? '' });
-/** The code is frozen once the product has ever been ACTIVE. */
-/** A draft saved by an older version (no draft products any more): inactive and never locked. */
+/** Mã bị khóa khi sản phẩm từng ở trạng thái ACTIVE. */
+/** Bản nháp được lưu bởi phiên bản cũ (không còn sản phẩm nháp): chưa hoạt động và chưa khóa mã. */
 const isLegacyDraft = (product) => Boolean(product) && !product.isActive && !product.codeLockedAt;
-/** A product sells from the moment it is added and stops by itself when every color is stopped. */
+/** Sản phẩm được bán ngay từ lúc thêm và tự ngừng bán khi mọi màu đều bị ngừng. */
 const productStatus = (product) => product?.isActive ? ['Đang bán', 'ara-badge-active']
   : isLegacyDraft(product) ? ['Nháp (bản cũ)', 'ara-badge-draft'] : ['Ngừng bán', 'ara-badge-inactive'];
+// Nhãn trạng thái của SKU (ngừng bán / đang bán)
 const skuStatus = (sku) => sku.discontinuedAt ? ['Ngừng bán', 'ara-badge-inactive']
   : sku.isActive ? ['Đang bán', 'ara-badge-active'] : ['Nháp (bản cũ)', 'ara-badge-draft'];
 
-/** Creates or edits a product and its size variants, including Excel import.
- * Carries selected SKUs into the finished-goods receiving step. */
+/** UC-029, UC-031, UC-032, UC-035 - Thêm hoặc sửa sản phẩm và các biến thể size, kể cả nhập từ Excel.
+ * Mang các SKU đã chọn sang bước nhận hàng thành phẩm. */
 export default function ProductConfigurationPage() {
   const { id: routeId } = useParams();
   const location = useLocation();
@@ -69,6 +73,7 @@ export default function ProductConfigurationPage() {
   const [importFile, setImportFile] = useState(null);
   const [importPreview, setImportPreview] = useState(null);
   const [discontinuedStock, setDiscontinuedStock] = useState([]);
+  // Ảnh xem trước của ảnh sản phẩm đã chọn
   const imagePreview = useMemo(() => files.image ? URL.createObjectURL(files.image) : null, [files.image]);
   useEffect(() => () => { if (imagePreview) URL.revokeObjectURL(imagePreview); }, [imagePreview]);
   const [pendingChanges, setPendingChanges] = useState([]);
@@ -94,6 +99,7 @@ export default function ProductConfigurationPage() {
 
   useEffect(() => {
     if (!ownerId) return undefined;
+    // Đếm các thay đổi danh mục đang chờ đồng bộ và chạy đồng bộ khi có mạng
     const refresh = () => getPendingCatalogChanges(ownerId).then(setPendingChanges).catch((err) => setError(err.message));
     const run = () => syncCatalogChanges(ownerId).then(refresh).catch((err) => setError(err.message));
     refresh(); run();
@@ -167,14 +173,14 @@ export default function ProductConfigurationPage() {
     return () => window.clearTimeout(timer);
   }, [message]);
 
-  /** Stopped colors that still hold stock (e.g. restocked returns) need an owner decision. Online only. */
+  /** Màu đã ngừng bán nhưng còn tồn (ví dụ hàng hoàn nhập lại) cần chủ cửa hàng quyết định. Chỉ khi có mạng. */
   const refreshDiscontinuedStock = () => productService.discontinuedStock()
     .then((response) => setDiscontinuedStock(response.data.items || [])).catch(() => {});
   useEffect(() => {
     if (ownerId && mode === 'existing' && !selected) refreshDiscontinuedStock();
   }, [ownerId, mode, selected]);
 
-  // Load available products so the existing-product picker can search them.
+  // Tải danh sách sản phẩm để ô chọn sản phẩm có sẵn tìm kiếm được.
   useEffect(() => {
     if (!ownerId) return;
     productService.list().then(async (response) => {
@@ -185,7 +191,7 @@ export default function ProductConfigurationPage() {
       catch (error) { setError(error.message); }
     });
   }, [ownerId]);
-  // Restore the product selected by a direct edit URL.
+  // Khôi phục sản phẩm được chọn từ URL sửa trực tiếp.
   useEffect(() => {
     if (!routeId || !ownerId) return;
     productService.getConfiguration(routeId).then((response) => {
@@ -206,6 +212,7 @@ export default function ProductConfigurationPage() {
     });
   }, [routeId, ownerId]);
 
+  // Danh sách màu nhập vào, các tổ hợp màu × size, sản phẩm gợi ý và SKU sau khi lọc
   const colorList = useMemo(() => [...new Set(colors.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean))], [colors]);
   const combinations = useMemo(() => colorList.flatMap((color) => selectedSizes.map((size) => ({ color, size, key: variantKey(color, size) }))), [colorList, selectedSizes]);
   const candidates = useMemo(() => products.filter((product) =>
@@ -218,6 +225,7 @@ export default function ProductConfigurationPage() {
   const activeCombinations = combinations.filter((item) => !excluded.includes(item.key));
   const activeOperations = pendingChanges.filter((item) => ['QUEUED', 'SYNCING', 'RETRY_WAIT', 'AUTH_REQUIRED'].includes(item.status));
   const actionOperations = pendingChanges.filter((item) => item.status === 'NEEDS_ACTION');
+  // Đếm và gom nhóm các thay đổi đang chờ đồng bộ theo sản phẩm
   const groupedCount = (items) => new Set(items.map((item) => item.serverEntityId || item.localEntityId || item.operationId)).size;
   const groupRows = (items) => [...items.reduce((groups, item) => {
     const key = item.serverEntityId || item.localEntityId || item.operationId;
@@ -228,19 +236,34 @@ export default function ProductConfigurationPage() {
   }));
   const activeGroupRows = groupRows(activeOperations);
   const actionGroupRows = groupRows(actionOperations);
+  /**
+   * UC-035 - Hiển thị thanh đồng bộ danh mục: thông báo kết quả (import Excel, lưu bản nháp) và nút mở bảng
+   * "Dữ liệu cần đồng bộ". Còn mục chờ / cần xử lý thì nút ghi số mục; không còn thì hiện nút "Lịch sử đồng bộ".
+   * @param {boolean} inline true: đặt dưới danh sách sản phẩm (không dính, căn trái); false: dính ở góc trên bên phải.
+   */
+  const syncIndicator = (inline) => <div className={`catalog-sync-indicator${inline ? ' catalog-sync-indicator--inline' : ''}`} aria-live="polite">
+    {activeOperations.length > 0 || actionOperations.length > 0 ? <button type="button" className="ara-btn ara-btn-secondary" onClick={() => setShowPending(true)}>
+      {actionOperations.length ? `Có ${groupedCount(actionOperations)} mục cần xử lý` : activeOperations.some((item) => item.status === 'SYNCING') ? 'Đang đồng bộ…' : `Chờ đồng bộ ${groupedCount(activeOperations)}`}
+    </button> : <>
+      {draftNotice ? <span>Đã lưu bản nháp trên thiết bị</span> : message ? <span>{message}</span> : null}
+      {pendingChanges.length > 0 && <button type="button" className="ara-btn ara-btn-secondary" onClick={() => setShowPending(true)}>
+        Lịch sử đồng bộ
+      </button>}
+    </>}
+  </div>;
   const matchingVariant = selected?.skus.find((sku) => variantKey(sku.color, sku.size) === variantKey(newVariant.color, newVariant.size));
-  // A stopped variant may be added again: the server re-enables the same SKU and code.
+  // Biến thể đã ngừng có thể thêm lại: máy chủ mở lại đúng SKU và mã cũ.
   const blockingVariant = matchingVariant && !matchingVariant.discontinuedAt ? matchingVariant : null;
-  // The code can only be typed while creating; once the product is added it never changes.
+  // Mã chỉ được gõ khi tạo mới; khi sản phẩm đã được thêm thì không bao giờ đổi.
   const codeLocked = mode === 'existing' && Boolean(selected);
-  /** Colors of the selected product with stock totals, for stop/resume selling. */
+  /** UC-034 - Các màu của sản phẩm đang chọn kèm tổng tồn, để ngừng / mở bán lại. */
   const colorGroups = useMemo(() => [...(selected?.skus || []).reduce((groups, sku) => {
     const key = sku.color.trim().toLocaleLowerCase('vi-VN');
     const group = groups.get(key) || { color: sku.color, skus: [], onHand: 0, reserved: 0 };
     group.skus.push(sku); group.onHand += sku.onHandQty || 0; group.reserved += sku.reservedQty || 0;
     groups.set(key, group); return groups;
   }, new Map()).values()].map((group) => ({ ...group, stopped: group.skus.every((sku) => sku.discontinuedAt) })), [selected]);
-  /** Color names that produce no code or collide with another color after removing diacritics. */
+  /** Các tên màu không tạo được mã hoặc trùng mã với màu khác sau khi bỏ dấu. */
   const colorCodeProblem = useMemo(() => {
     const seen = new Map();
     for (const color of colorList) {
@@ -252,7 +275,7 @@ export default function ProductConfigurationPage() {
     return '';
   }, [colorList]);
 
-  /** Loads a product and its SKUs for editing or receiving selection. */
+  /** UC-030 - Tải sản phẩm và các SKU để chỉnh sửa hoặc chọn khi nhận hàng. */
   const loadProductConfiguration = async (id) => {
     setBusy(true); setError('');
     try {
@@ -277,7 +300,7 @@ export default function ProductConfigurationPage() {
     finally { setBusy(false); }
   };
 
-  /** The IndexedDB commit precedes sync; a lost response keeps the same immutable operation ID. */
+  /** Ghi IndexedDB trước khi đồng bộ; mất response vẫn giữ cùng mã thao tác cố định. */
   const submitCatalogChange = async (change, media = []) => {
     if (!ownerId) throw new Error('Cần đăng nhập trước khi lưu dữ liệu sản phẩm.');
     const operation = await queueCatalogChange(ownerId, change, media);
@@ -304,6 +327,7 @@ export default function ProductConfigurationPage() {
     return saved;
   };
 
+  // Xem chi tiết xung đột khi đồng bộ thao tác offline
   const inspectConflict = async (operation) => {
     try {
       const response = operation.serverEntityId ? await productService.getConfiguration(operation.serverEntityId) : null;
@@ -311,6 +335,7 @@ export default function ProductConfigurationPage() {
     } catch (error) { setError(error.message); }
   };
 
+  // Xử lý xung đột: dùng dữ liệu hiện tại trên máy chủ
   const useCurrentCatalog = async () => {
     const { operation, current } = conflictView;
     if (!window.confirm('Bỏ các thay đổi cục bộ của thao tác này? Dữ liệu trên hệ thống sẽ được giữ nguyên.')) return;
@@ -321,6 +346,7 @@ export default function ProductConfigurationPage() {
     setConflictView(null);
   };
 
+  // Xử lý xung đột: sửa lại thay đổi bị xung đột
   const editConflictingChange = async () => {
     const { operation, current } = conflictView;
     const selectedPayload = Object.fromEntries(Object.entries(operation.payload).filter(([key]) => conflictView.selections?.[key] !== 'current'));
@@ -350,8 +376,8 @@ export default function ProductConfigurationPage() {
     setConflictView(null);
   };
 
-  /** Creates a product (selling at once, code locked) and its color and size SKUs before uploading media.
-   * Offline, the operation waits in the device queue and is sent when the connection returns. */
+  /** UC-029 - Tạo sản phẩm (bán ngay, khóa mã) cùng các SKU màu và size trước khi tải ảnh/video.
+   * Khi mất mạng, thao tác chờ trong hàng đợi của thiết bị và được gửi khi có mạng trở lại. */
   const createProductConfiguration = async () => {
     if (busy) return;
     const variants = combinations.filter((item) => !excluded.includes(item.key)).map((item) => ({
@@ -364,6 +390,8 @@ export default function ProductConfigurationPage() {
     if (colorCodeProblem) { setShowFieldErrors(true); setError(colorCodeProblem); return; }
     setBusy(true); setError(''); setMessage('');
     try {
+      // UC-029 - Gom ảnh đại diện, video và ảnh phụ chọn từ máy thành danh sách tệp đi kèm thao tác tạo sản phẩm;
+      // tệp được tải lên Cloudinary sau khi máy chủ tạo xong sản phẩm (xem uploadFiles trong offlineCatalogSync.js).
       const media = [files.image && { kind: 'image', file: files.image }, files.video && { kind: 'video', file: files.video },
         ...files.additional.map((file) => ({ kind: 'additional', file }))].filter(Boolean);
       const saved = await submitCatalogChange({ operationType: 'CREATE', localEntityId: requestId.current,
@@ -386,8 +414,8 @@ export default function ProductConfigurationPage() {
     finally { setBusy(false); }
   };
 
-  /** Saves an existing product's details (never its code) and any new media.
-   * activate is only used for a draft saved by an older version. */
+  /** UC-031 - Lưu thông tin sản phẩm đã có (không bao giờ đổi mã) và ảnh/video mới.
+   * activate chỉ dùng cho bản nháp được lưu bởi phiên bản cũ. */
   const updateProductCatalog = async ({ activate = false } = {}) => {
     if (!selected || busy) return;
     setBusy(true); setError(''); setMessage('');
@@ -398,10 +426,11 @@ export default function ProductConfigurationPage() {
       if (!Object.keys(changed).length && !files.image && !files.video && !files.additional.length) {
         setMessage('Không có thay đổi để lưu.'); return;
       }
+      // UC-031 - Gom ảnh đại diện, video và ảnh phụ mới chọn từ máy thành danh sách tệp đi kèm thao tác sửa sản phẩm
       const media = [files.image && { kind: 'image', file: files.image }, files.video && { kind: 'video', file: files.video },
         ...files.additional.map((file) => ({ kind: 'additional', file }))].filter(Boolean);
       const baseline = Object.fromEntries(Object.keys(changed).map((key) => [key, selected.product[key] ?? '']));
-      // A media-only change still needs one field so the operation carries the product version.
+      // Chỉ đổi ảnh/video vẫn cần gửi một trường để thao tác mang theo version của sản phẩm.
       const saved = await submitCatalogChange({ operationType: 'UPDATE_PRODUCT', baseline,
         serverEntityId: selected.product.id || selected.product._id, baseVersion: selected.product.version ?? 0,
         payload: Object.keys(changed).length ? changed : { productName: selected.product.productName },
@@ -417,7 +446,7 @@ export default function ProductConfigurationPage() {
     finally { setBusy(false); }
   };
 
-  /** Adds new color and size variants and selects a newly created SKU. */
+  /** UC-032 - Thêm các biến thể màu và size mới và chọn SKU vừa tạo. */
   const addProductVariant = async () => {
     if (!selected || busy) return;
     setBusy(true); setError(''); setMessage('');
@@ -439,7 +468,7 @@ export default function ProductConfigurationPage() {
     finally { setBusy(false); }
   };
 
-  /** Resets the form and starts a new product creation request. */
+  /** Đặt lại form và bắt đầu một yêu cầu tạo sản phẩm mới. */
   const startNewProduct = () => {
     requestId.current = crypto.randomUUID();
     draftRef.current = null;
@@ -449,7 +478,7 @@ export default function ProductConfigurationPage() {
     setError(''); setMessage(''); setShowCombinations(false); setShowFieldErrors(false);
   };
 
-  /** Keeps the reviewed workbook separate from the write request. */
+  /** UC-035 - Giữ file Excel đã xem trước tách biệt với yêu cầu ghi dữ liệu. */
   const previewExcelImport = async () => {
     if (!importFile || busy) return;
     setBusy(true); setError(''); setMessage(''); setImportPreview(null);
@@ -461,15 +490,31 @@ export default function ProductConfigurationPage() {
     finally { setBusy(false); }
   };
 
-  /** Refreshes the catalog after the server commits the import. */
+  /**
+   * UC-035 - Import sản phẩm và biến thể từ file Excel đã kiểm tra (importPreview: danh sách sản phẩm đọc từ file
+   * và các dòng lỗi), lưu vào danh mục trên máy chủ.
+   * Các bước xử lý:
+   *  1. Băm SHA-256 nội dung file và tạo mã lần import (importId) mới cho mỗi lần bấm Import.
+   *  2. Lưu các dòng lỗi của file vào hàng chờ trên máy (loại IMPORT_ROW_ERROR, trạng thái REVIEW) để xem lại.
+   *  3. Mỗi sản phẩm hợp lệ thành một thao tác IMPORT_PRODUCT trong hàng chờ trên máy (IndexedDB),
+   *     mã thao tác = SHA-256(mã file + mã lần import + mã sản phẩm).
+   *  4. Gọi syncCatalogChanges gửi lần lượt các thao tác lên máy chủ (máy chủ tạo sản phẩm, SKU, tải ảnh lên Cloudinary).
+   *  5. Tải lại danh sách sản phẩm, đếm số thao tác của lần import này đã lưu / còn chờ / cần xử lý và báo cho người dùng;
+   *     có mục cần xử lý thì tự mở bảng "Dữ liệu cần đồng bộ".
+   */
   const submitExcelImport = async () => {
     if (!importFile || !importPreview || !importPreview.products.length || busy) return;
     setBusy(true); setError(''); setMessage('');
+    // UC-035 - Mốc thời gian bắt đầu, dùng để chỉ đếm các thao tác của lần import này
+    const startedAt = Date.now();
     try {
       const digest = await crypto.subtle.digest('SHA-256', await importFile.arrayBuffer());
       const fileHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      // UC-035 - Bước 1: mã của lần import này; mỗi lần bấm Import là một lần import riêng (kể cả cùng một file)
+      const importId = crypto.randomUUID();
+      // UC-035 - Bước 2: lưu từng dòng lỗi của file để người dùng xem lại trong lịch sử đồng bộ
       for (const issue of importPreview.errors) {
-        const operationId = `${fileHash.slice(0, 32)}_row_${issue.row}`;
+        const operationId = `${fileHash.slice(0, 24)}_${importId.slice(0, 8)}_row_${issue.row}`;
         await offlineCatalogStore.put('operations', ownerId, operationId, {
           operationId, operationType: 'IMPORT_ROW_ERROR', ownerUserId: String(ownerId),
           localEntityId: operationId, payload: { fileName: importFile.name, row: issue.row },
@@ -477,24 +522,38 @@ export default function ProductConfigurationPage() {
           retryCount: 0, lastError: issue.message, createdAt: Date.now(), updatedAt: Date.now(),
         });
       }
+      // UC-035 - Bước 3: mỗi sản phẩm hợp lệ thành một thao tác IMPORT_PRODUCT trong hàng chờ trên máy,
+      // mã thao tác = SHA-256(mã file + mã lần import + mã sản phẩm)
       for (const product of importPreview.products) {
         const operationId = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',
-          new TextEncoder().encode(`${fileHash}:${product.productCode}`))), (byte) => byte.toString(16).padStart(2, '0')).join('').slice(0, 40);
+          new TextEncoder().encode(`${fileHash}:${importId}:${product.productCode}`))), (byte) => byte.toString(16).padStart(2, '0')).join('').slice(0, 40);
         await queueCatalogChange(ownerId, { operationId, operationType: 'IMPORT_PRODUCT',
           localEntityId: operationId, payload: product, label: `${product.productCode} · dòng ${product.rows.join(', ')}` });
       }
+      // UC-035 - Bước 4: gửi các thao tác trong hàng chờ lên máy chủ
       await syncCatalogChanges(ownerId);
       const result = await productService.list().catch(() => null);
       if (result) setProducts(result.data.products);
       setImportFile(null);
-      setMessage(`Đã lưu ${importPreview.productCount} sản phẩm trên thiết bị. Kết quả từng dòng nằm trong mục dữ liệu chờ đồng bộ.`);
+      // UC-035 - Bước 5: đếm kết quả lần import (đã lưu lên hệ thống / còn chờ đồng bộ / cần xử lý) và báo cho người dùng
+      const latest = await getPendingCatalogChanges(ownerId);
+      setPendingChanges(latest);
+      const imported = latest.filter((item) => item.operationType === 'IMPORT_PRODUCT' && item.createdAt >= startedAt);
+      const done = imported.filter((item) => item.status === 'DONE').length;
+      const failed = imported.filter((item) => item.status === 'NEEDS_ACTION').length;
+      const waiting = imported.length - done - failed;
+      setMessage(`Import ${importPreview.productCount} sản phẩm: ${done} đã lưu lên hệ thống` +
+        `${waiting ? `, ${waiting} đang chờ đồng bộ` : ''}${failed ? `, ${failed} cần xử lý` : ''}.` +
+        `${waiting || failed ? ' Bấm nút đồng bộ ở cuối trang để xem chi tiết.' : ''}`);
+      // UC-035 - Có sản phẩm cần xử lý (ví dụ mã đã tồn tại) thì mở ngay bảng "Dữ liệu cần đồng bộ" để người dùng thấy lỗi
+      if (failed) setShowPending(true);
     } catch (requestError) {
       setError(requestError.message);
-      // Preserve the reviewed rows and file when local persistence fails.
+      // Giữ lại các dòng đã xem và file khi lưu cục bộ thất bại.
     } finally { setBusy(false); }
   };
 
-  /** Updates a SKU price. Color and size are part of the SKU code and cannot change. */
+  /** UC-034 - Cập nhật giá SKU. Màu và size là một phần của mã SKU nên không đổi được. */
   const updateSkuDetails = async (sku) => {
     const skuId = sku.id || sku._id;
     if (!selected || busy) return;
@@ -515,7 +574,7 @@ export default function ProductConfigurationPage() {
     finally { setBusy(false); }
   };
 
-  /** Stops or resumes selling every size of one color. SKUs are kept so returns can still be restocked. */
+  /** UC-034 - Ngừng hoặc mở bán lại mọi size của một màu. SKU được giữ lại để hàng hoàn vẫn nhập lại được. */
   const setColorActive = async (group, isActive) => {
     if (!selected || busy) return;
     const warning = isActive
@@ -538,7 +597,7 @@ export default function ProductConfigurationPage() {
     finally { setBusy(false); }
   };
 
-  /** Switches between new and existing products while retaining the unsaved draft. */
+  /** Chuyển giữa sản phẩm mới và sản phẩm có sẵn mà vẫn giữ bản nháp chưa lưu. */
   const switchProductMode = (nextMode) => {
     if (nextMode === mode) return;
     if (mode === 'new' && (catalog.productName || catalog.productCode || colors || selectedSizes.length || files.image || files.additional.length) &&
@@ -563,6 +622,8 @@ export default function ProductConfigurationPage() {
     <label className="product-field">Giá bán cơ bản (₫) <b>*</b><input type="number" min="0" step="1" value={catalog.basePrice} placeholder="0" onChange={(event) => setCatalog({ ...catalog, basePrice: event.target.value })} />{showFieldErrors && (catalog.basePrice === '' || Number(catalog.basePrice) < 0) && <small className="product-field-error">Nhập giá bán từ 0 ₫.</small>}</label>
     <label className="product-field product-field-wide">Mô tả<textarea rows={3} maxLength={2000} value={catalog.description} placeholder="Thông tin nhận diện sản phẩm" onChange={(event) => setCatalog({ ...catalog, description: event.target.value })} /></label>
   </div>;
+  // UC-029, UC-031 - Ô chọn ảnh đại diện, video và ảnh phụ từ máy; tệp chọn được giữ trong state files
+  // (image, video, additional) cho tới khi bấm lưu sản phẩm.
   const mediaFields = <div className="product-media-fields">
     <label className="product-upload">Ảnh đại diện<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setFiles((current) => ({ ...current, image: event.target.files?.[0] || null }))} /></label>
     {files.image && <span className="product-file-name">{files.image.name} <button type="button" onClick={() => setFiles((current) => ({ ...current, image: null }))}>Bỏ chọn</button></span>}
@@ -573,7 +634,7 @@ export default function ProductConfigurationPage() {
     <small>Ảnh JPG, PNG, WebP tối đa 10 MB. Video MP4, WebM tối đa 100 MB. Tệp được tải lên sau khi lưu sản phẩm.</small>
   </div>;
 
-  // Toggle body class for selection mode
+  // Bật / tắt class trên body cho chế độ chọn
   useEffect(() => {
     if (selected && mode === 'existing') {
       document.body.classList.add('has-selection');
@@ -583,7 +644,7 @@ export default function ProductConfigurationPage() {
     return () => document.body.classList.remove('has-selection');
   }, [selected, mode]);
 
-  return <main className="ara-page product-configuration-page" style={{ padding: '1.5rem', maxWidth: '1440px', margin: '0 auto' }}>
+  return <main className="ara-page product-configuration-page" style={PAGE_CONTAINER_STYLE}>
     <nav className="ara-breadcrumb" aria-label="Đường dẫn">
       <Link to="/">Trang chủ</Link>
       <span className="ara-breadcrumb-separator">/</span>
@@ -676,12 +737,11 @@ export default function ProductConfigurationPage() {
           <button type="button" className="ara-btn ara-btn-secondary" onClick={startNewProduct}>Tạo sản phẩm mới</button>
         </div>}
       </div>
+      {/* UC-035 - Thông báo kết quả và nút xem dữ liệu đồng bộ, đặt dưới danh sách sản phẩm */}
+      {syncIndicator(true)}
     </div>}
-    <div className="catalog-sync-indicator" aria-live="polite">
-      {activeOperations.length > 0 || actionOperations.length > 0 ? <button type="button" className="ara-btn ara-btn-secondary" onClick={() => setShowPending(true)}>
-        {actionOperations.length ? `Có ${groupedCount(actionOperations)} mục cần xử lý` : activeOperations.some((item) => item.status === 'SYNCING') ? 'Đang đồng bộ…' : `Chờ đồng bộ ${groupedCount(activeOperations)}`}
-      </button> : draftNotice ? <span>Đã lưu bản nháp trên thiết bị</span> : message ? <span>{message}</span> : null}
-    </div>
+    {/* UC-035 - Thanh đồng bộ ở màn tạo / sửa sản phẩm (không có danh sách sản phẩm): dính ở góc trên bên phải */}
+    {!(mode === 'existing' && !selected) && syncIndicator(false)}
     {showPending && <div className="catalog-sync-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowPending(false); }}>
       <section className="catalog-sync-panel" role="dialog" aria-modal="true" aria-label="Dữ liệu cần đồng bộ">
         <header><h2>Dữ liệu cần đồng bộ</h2><button className="ara-modal-close" type="button" aria-label="Đóng" onClick={() => setShowPending(false)}>×</button></header>

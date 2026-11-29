@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { ENV } from '../../config/env.js';
+import { httpError } from '../../common/utils/httpError.js';
 import { DEFAULT_GHN_REQUIRED_NOTE, carrierCodAmount } from '../../common/services/shippingLabelData.js';
 
 /**
@@ -105,11 +106,12 @@ class GhnService {
    */
   async getAvailableServices(fromDistrictId, toDistrictId) {
     if (!fromDistrictId || !toDistrictId) {
-      throw new Error('Vui lòng cung cấp đầy đủ fromDistrictId và toDistrictId');
+      throw httpError(400, 'Vui lòng cung cấp đầy đủ fromDistrictId và toDistrictId');
     }
 
+    let response;
     try {
-      const response = await this.client.post(
+      response = await this.client.post(
         '/v2/shipping-order/available-services',
         {
           shop_id: this.shopId,
@@ -120,15 +122,19 @@ class GhnService {
           headers: this._getHeaders(),
         }
       );
-
-      return {
-        success: true,
-        data: response.data?.data || [],
-        message: response.data?.message || 'Lấy danh sách gói cước thành công',
-      };
     } catch (error) {
       return this._handleError(error, 'Lấy gói dịch vụ vận chuyển GHN thất bại');
     }
+
+    // GHN trả danh sách rỗng (không báo lỗi) khi tuyến không có gói hoặc mã quận/huyện không tồn tại.
+    const services = response.data?.data || [];
+    if (!services.length) throw httpError(400, 'Không có gói dịch vụ GHN khả dụng giữa hai quận/huyện đã chọn.');
+
+    return {
+      success: true,
+      data: services,
+      message: 'Lấy danh sách gói cước thành công',
+    };
   }
 
   /**
@@ -360,9 +366,11 @@ class GhnService {
    * @param {String} webhookUrl
    */
   async registerWebhook(webhookUrl) {
-    if (!webhookUrl) {
-      throw new Error('Vui lòng cung cấp URL webhook hợp lệ (https://...)');
+    // Chặn URL rỗng/sai định dạng trước khi gửi sang GHN; GHN chỉ gọi được tới URL https công khai.
+    if (typeof webhookUrl !== 'string' || !/^https:\/\/[^\s]+$/i.test(webhookUrl.trim())) {
+      throw httpError(400, 'Vui lòng cung cấp URL webhook hợp lệ (https://...)');
     }
+    webhookUrl = webhookUrl.trim();
 
     try {
       const response = await this.client.post(
@@ -376,7 +384,7 @@ class GhnService {
       return {
         success: true,
         statusCode: response.status,
-        message: response.data?.message || 'Đăng ký Webhook với GHN thành công',
+        message: 'Đăng ký Webhook với GHN thành công',
         data: response.data?.data,
       };
     } catch (error) {
@@ -485,8 +493,10 @@ class GhnService {
       throw customError;
     }
 
-    const networkError = new Error(error.message || fallbackMessage);
+    // Lỗi mạng/timeout: trả câu nghiệp vụ, giữ lỗi kỹ thuật ở details để tra cứu (không lộ địa chỉ nội bộ ra message).
+    const networkError = new Error(fallbackMessage);
     networkError.statusCode = 500;
+    networkError.details = { cause: error.code || error.message };
     throw networkError;
   }
 }

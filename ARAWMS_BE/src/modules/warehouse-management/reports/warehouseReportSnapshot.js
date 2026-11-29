@@ -2,13 +2,13 @@
  * File: warehouseReportSnapshot.js
  * Author: Duy Anh
  * Date: 2026-11-19
- * Description: Builds the data of a warehouse statistics report for the Owner from what the system already
- * records. Stock figures are taken at the moment the snapshot is built; "in period" figures (returns,
- * cutting issues, stocktakes, movements) use the chosen date range. Stock value uses the listed price:
- * SKU retail price for finished goods, material unit cost for raw materials. No figure is typed by hand.
+ * Mô tả: UC-105 - Tổng hợp số liệu báo cáo thống kê kho gửi Chủ cửa hàng từ những gì hệ thống đã ghi nhận.
+ * Số liệu tồn lấy tại thời điểm tạo snapshot; số liệu "trong kỳ" (hàng hoàn, sự cố cắt vải, kiểm kê,
+ * nhập xuất) dùng khoảng ngày đã chọn. Giá trị tồn tính theo giá niêm yết: giá bán lẻ SKU với thành phẩm,
+ * đơn giá nguyên phụ liệu với nguyên phụ liệu. Không có số liệu nào nhập tay.
  *
- * Sections: A = finished goods warehouse, B = raw material warehouse, C = shared (locations, stocktake,
- * movements). The result is stored as ManagerReport.content and frozen when the report is sent.
+ * Các phần: A = kho thành phẩm, B = kho nguyên phụ liệu, C = dùng chung (vị trí, kiểm kê,
+ * nhập xuất). Kết quả được lưu vào ManagerReport.content và bị khóa khi báo cáo được gửi.
  */
 import Product from '../../../models/Product.model.js';
 import Sku from '../../../models/Sku.model.js';
@@ -27,12 +27,13 @@ import User from '../../../models/User.model.js';
 export const REPORT_SCHEMA = 'warehouse-report-v1';
 const DAY = 24 * 60 * 60 * 1000;
 const live = { isDeleted: { $ne: true } };
+// Các hàm tiện ích: lấy id, ép số, tính phần trăm, tính số ngày tồn
 const id = (value) => String(value?._id || value || '');
 const num = (value) => Number(value) || 0;
 const percent = (part, whole) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0);
 const ageDays = (date, now) => (date ? Math.max(0, Math.floor((now - new Date(date).getTime()) / DAY)) : null);
 const RETURN_CONDITIONS = ['GOOD_INTACT', 'MISSING_TAG', 'DIRTY_OR_DAMAGED', 'DEFECTIVE_SEWING', 'WRONG_ITEM', 'USED'];
-// Inventory movement types grouped the way the warehouse talks about them.
+// Các loại giao dịch tồn kho được gom nhóm theo cách gọi quen thuộc của kho.
 const MOVEMENT_GROUPS = {
   INBOUND_RECEIPT: 'Nhập nguyên phụ liệu', INBOUND_PUTAWAY: 'Xếp hàng lên kệ', MANUAL_INBOUND: 'Nhập thành phẩm theo phiếu',
   REMNANT_RETURN_PUTAWAY: 'Vải thừa trả về kho', RETURN_RESTOCK: 'Hàng hoàn nhập lại', OUTBOUND_ISSUE_CUTTING: 'Xuất cấp xưởng cắt',
@@ -41,7 +42,7 @@ const MOVEMENT_GROUPS = {
   DEFECT_DISPOSAL: 'Xuất kho hàng lỗi', SUPPLIER_RETURN_OUTBOUND: 'Trả nhà cung cấp', STOCKTAKE_ADJUSTMENT: 'Điều chỉnh sau kiểm kê',
 };
 
-/* ------------------------------------------------------------------ A. Finished goods */
+/* ------------------------------------------------------------------ A. Kho thành phẩm */
 
 async function finishedGoodsSection(range, now) {
   const [products, skus, defectUnits, batches] = await Promise.all([
@@ -118,7 +119,7 @@ async function finishedGoodsSection(range, now) {
       if (flags.length) flaggedSkus += 1;
     }
 
-    // Product -> color -> size tree (only variants that sell or still hold something).
+    // Cây Sản phẩm -> màu -> size (chỉ các biến thể đang bán hoặc còn hàng).
     if (!sku.isActive && onHand === 0 && reserved === 0 && defects.inStock + defects.pending === 0) continue;
     const node = tree.get(id(product)) || { productCode: product.productCode, productName: product.productName,
       category: product.category, status: product.isActive ? 'SELLING' : legacyDraft ? 'DRAFT' : 'STOPPED',
@@ -156,7 +157,7 @@ async function finishedGoodsSection(range, now) {
   };
 }
 
-/** A4: return inspections finalized in the period, per unit. */
+/** A4: các phiên kiểm hàng hoàn đã chốt trong kỳ, tính theo từng sản phẩm. */
 async function returnsInPeriod({ from, to }) {
   const inspections = await ReturnInspection.find({ inspectedAt: { $gte: from, $lt: to }, sessionStatus: { $ne: 'CANCELLED' } })
     .select('inspectionCode orderCode inspectionResult scannedUnits items').lean();
@@ -166,7 +167,7 @@ async function returnsInPeriod({ from, to }) {
   const results = { PASSED: 0, PARTIAL: 0, FAILED: 0 };
   for (const inspection of inspections) {
     if (inspection.inspectionResult in results) results[inspection.inspectionResult] += 1;
-    // Newer inspections record each scanned unit; older ones only a line per SKU.
+    // Phiên kiểm mới ghi từng sản phẩm được quét; phiên cũ chỉ ghi một dòng cho mỗi SKU.
     const units = inspection.scannedUnits?.length ? inspection.scannedUnits.map((unit) => ({ quantity: 1, condition: unit.condition,
       defect: unit.disposition === 'QUARANTINE_DEFECT' }))
       : (inspection.items || []).map((item) => ({ quantity: num(item.quantity) || 1, condition: item.condition, defect: item.passed === false }));
@@ -181,7 +182,7 @@ async function returnsInPeriod({ from, to }) {
     byCondition: RETURN_CONDITIONS.map((key) => ({ key, quantity: byCondition[key] })) };
 }
 
-/* ------------------------------------------------------------------ B. Raw materials */
+/* ------------------------------------------------------------------ B. Kho nguyên phụ liệu */
 
 async function materialsSection(range, now) {
   const [materials, rolls, lots, cutting] = await Promise.all([
@@ -196,10 +197,12 @@ async function materialsSection(range, now) {
   const materialById = new Map(materials.map((material) => [id(material), material]));
   const locationCodes = new Map((await WarehouseLocation.find({ _id: { $in: rolls.map((roll) => roll.locationId).filter(Boolean) } })
     .select('locationCode').lean()).map((location) => [id(location), location.locationCode]));
+  // Lấy đơn vị tính của nguyên phụ liệu
   const unitOf = (materialId) => materialById.get(id(materialId))?.unit || '';
 
-  // Totals per material type and unit, never adding meters to pieces.
+  // Tổng theo loại nguyên phụ liệu và đơn vị, không bao giờ cộng mét với cái.
   const totalsByUnit = new Map();
+  // Lấy (hoặc tạo) dòng tổng cho một loại và một đơn vị
   const totalFor = (type, unit) => {
     const key = `${type}:${unit}`;
     if (!totalsByUnit.has(key)) totalsByUnit.set(key, { materialType: type, unit, onHand: 0, reserved: 0, available: 0, pendingPutaway: 0, quarantine: 0, value: 0 });
@@ -231,6 +234,7 @@ async function materialsSection(range, now) {
         quantity: num(material.pendingPutawayQty), source: 'Chờ lên kệ' });
     }
   }
+  // Số ngày tối đa một lô được lưu kho trước khi bị coi là tồn lâu (mặc định 180)
   const agingLimitOf = (materialId) => num(materialById.get(id(materialId))?.fifoAgingThresholdDays) || 180;
   const rollRows = rolls.map((roll) => {
     const material = materialById.get(id(roll.rawMaterialId));
@@ -292,7 +296,7 @@ async function materialsSection(range, now) {
   };
 }
 
-/* ------------------------------------------------------------------ C. Shared */
+/* ------------------------------------------------------------------ C. Dùng chung */
 
 async function commonSection(range) {
   const [locations, unplacedUnits, sessions] = await Promise.all([
@@ -303,7 +307,7 @@ async function commonSection(range) {
       .select('sessionCode name warehouseType status scheduledAt dueAt inspectorId totalDiscrepancyCount createdAt').lean(),
   ]);
 
-  // C1: physical bins only (the system "unplaced" buffer is reported separately).
+  // C1: chỉ tính ô thật (khu đệm "chưa xếp kệ" của hệ thống được báo cáo riêng).
   const bins = locations.filter((location) => !location.isSystemUnplaced);
   const byType = new Map();
   for (const location of bins) {
@@ -317,7 +321,7 @@ async function commonSection(range) {
     if (location.status === 'LOCKED') entry.locked += 1;
     if (location.status === 'INACTIVE') entry.inactive += 1;
     if (location.isFrozenForStocktake) entry.frozen += 1;
-    // Capacity is counted only for finite bins; the defect area is created with a huge capacity.
+    // Sức chứa chỉ tính cho các ô có giới hạn; khu hàng lỗi được tạo với sức chứa rất lớn.
     if (num(location.maxCapacity) > 0 && num(location.maxCapacity) < 1_000_000) {
       entry.capacity += num(location.maxCapacity); entry.occupancy += occupancy;
     }
@@ -327,13 +331,14 @@ async function commonSection(range) {
   const capacity = typeRows.reduce((sum, entry) => sum + entry.capacity, 0);
   const occupancy = typeRows.reduce((sum, entry) => sum + entry.occupancy, 0);
 
-  // C2: stocktakes of the period, including counts sent back by the garment technician.
+  // C2: các lần kiểm kê trong kỳ, kể cả các lần đếm bị nhân viên kỹ thuật trả về.
   const records = sessions.length ? await StocktakeRecord.find({ sessionId: { $in: sessions.map((session) => session._id) } })
     .select('sessionId itemType skuId rawMaterialId fabricRollId systemSnapshotQty actualScannedQty varianceQty unitCostSnapshot scannedAt').lean() : [];
   const skuPrice = new Map((await Sku.find({ _id: { $in: records.map((record) => record.skuId).filter(Boolean) } })
     .select('retailPrice').lean()).map((sku) => [id(sku), num(sku.retailPrice)]));
   const inspectorName = new Map((await User.find({ _id: { $in: sessions.map((session) => session.inspectorId).filter(Boolean) } })
     .select('fullName').lean()).map((user) => [id(user), user.fullName]));
+  // Đơn giá của một dòng kiểm kê và hàm cộng dồn chênh lệch số lượng / giá trị
   const priceOf = (record) => (record.itemType === 'SKU_BATCH' ? skuPrice.get(id(record.skuId)) || 0 : num(record.unitCostSnapshot));
   const tally = (list) => list.reduce((acc, record) => {
     const variance = num(record.varianceQty);
@@ -345,7 +350,7 @@ async function commonSection(range) {
   }, { lines: list.length, matched: 0, over: 0, short: 0, notCounted: 0, overValue: 0, shortValue: 0 });
   const total = tally(records);
 
-  // C3: completed inventory movements of the period, grouped by type.
+  // C3: các giao dịch nhập xuất đã hoàn tất trong kỳ, gom theo loại.
   const movements = await InventoryTransaction.aggregate([
     { $match: { createdAt: { $gte: range.from, $lt: range.to } } },
     { $group: { _id: { type: '$transactionType', warehouse: '$warehouseType' }, count: { $sum: 1 },
@@ -370,8 +375,8 @@ async function commonSection(range) {
 }
 
 /**
- * Builds the full report data for a period.
- * @param {{from: Date, to: Date}} range Half-open [from, to) range of the "in period" figures.
+ * UC-105 - Tạo toàn bộ số liệu báo cáo cho một khoảng thời gian.
+ * @param {{from: Date, to: Date}} range Khoảng nửa mở [from, to) của các số liệu "trong kỳ".
  */
 export async function buildWarehouseSnapshot(range) {
   const now = Date.now();

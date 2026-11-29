@@ -2,9 +2,9 @@
  * File: productDetail.service.js
  * Author: Duy Anh
  * Date: 2026-11-18
- * Description: Read model for the finished-goods product detail page: product and SKU stock,
- * units currently on shelves, and the inbound receipts confirmed by the warehouse manager
- * together with the barcodes of this product in each receipt.
+ * Mô tả: Dữ liệu chỉ đọc cho trang chi tiết sản phẩm kho thành phẩm (UC-030, UC-033, UC-083): sản phẩm và tồn theo SKU,
+ * các sản phẩm đang nằm trên kệ, và các phiếu nhập đã được Quản lý kho xác nhận
+ * kèm barcode của sản phẩm này trong từng phiếu.
  */
 import mongoose from 'mongoose';
 import Product from '../../../models/Product.model.js';
@@ -18,14 +18,15 @@ import SalesOrder from '../../../models/SalesOrder.model.js';
 import User from '../../../models/User.model.js';
 import { code128DataUrl } from '../../../common/services/codeImageRenderer.js';
 
+// Các hàm tiện ích: chuyển giá trị thành chuỗi id, tạo lỗi 404 / lỗi 400
 const id = (value) => String(value || '');
 const notFound = (message, code) => Object.assign(new Error(message), { status: 404, code });
 const invalid = (message, code) => Object.assign(new Error(message), { status: 400, code });
 
-/** Confirmed finished-goods receipts: created only when the warehouse manager confirms inbound. */
+/** Phiếu nhập thành phẩm đã xác nhận: chỉ được tạo khi Quản lý kho xác nhận nhập kho. */
 const confirmedReceiptFilter = { direction: 'IN', status: 'COMPLETED', isDeleted: { $ne: true } };
 
-/** Stock that can be picked: batches on usable, non-staging locations minus what is reserved for picking. */
+/** UC-083 - Tồn có thể lấy: các lô ở vị trí dùng được (không phải khu tạm) trừ phần đã giữ cho việc soạn hàng. */
 export async function pickableQtyBySku(skuIds) {
   const batches = await FinishedGoodsBatch.find({ skuId: { $in: skuIds },
     currentOnHandQty: { $gt: 0 }, isDefectQuarantine: false, isDeleted: { $ne: true } })
@@ -42,6 +43,7 @@ export async function pickableQtyBySku(skuIds) {
   return pickable;
 }
 
+// Tải sản phẩm theo id, báo lỗi nếu id sai hoặc không tìm thấy
 async function loadProduct(productId) {
   if (!mongoose.isValidObjectId(productId)) throw invalid('Mã sản phẩm không hợp lệ', 'INVALID_PRODUCT_ID');
   const product = await Product.findOne({ _id: productId, isDeleted: { $ne: true } }).lean();
@@ -50,7 +52,7 @@ async function loadProduct(productId) {
   return { product, skus };
 }
 
-/** Product information and per-SKU stock. Version fields are returned for the offline edit queue. */
+/** UC-030, UC-033 - Thông tin sản phẩm và tồn theo từng SKU. Trả kèm trường version cho hàng đợi sửa offline. */
 export async function getProductDetail(productId) {
   const { product, skus } = await loadProduct(productId);
   const pickable = await pickableQtyBySku(skus.map((sku) => sku._id));
@@ -71,9 +73,9 @@ export async function getProductDetail(productId) {
   };
 }
 
-/** Units in stock (not packed into an order) that sit in a real shelf bin, grouped by SKU and bin,
- * with the barcodes of each group so their labels can be printed.
- * Receiving areas and the virtual FG-UNPLACED location are not shelves. */
+/** UC-083 - Các sản phẩm đang tồn (chưa đóng vào đơn) nằm trong ô kệ thật, gom theo SKU và ô,
+ * kèm barcode của từng nhóm để có thể in tem.
+ * Khu nhận hàng và vị trí ảo FG-UNPLACED không phải là kệ. */
 export async function getShelfStock(productId) {
   const { skus } = await loadProduct(productId);
   const bins = await WarehouseLocation.find({ warehouseType: 'FINISHED_GOODS', layoutBin: true }).select('_id').lean();
@@ -95,7 +97,7 @@ export async function getShelfStock(productId) {
   return { items, total: items.reduce((sum, item) => sum + item.quantity, 0) };
 }
 
-/** Confirmed receipts containing this product, newest first. */
+/** Các phiếu nhập đã xác nhận có chứa sản phẩm này, mới nhất trước. */
 export async function listProductReceipts(productId, { page = 1, limit = 10 } = {}) {
   const { product } = await loadProduct(productId);
   const pageNumber = Math.max(1, Number.parseInt(page, 10) || 1);
@@ -129,8 +131,8 @@ export async function listProductReceipts(productId, { page = 1, limit = 10 } = 
   };
 }
 
-/** Barcodes of this product issued by one confirmed receipt, with where each unit is now.
- * Images are not included here; they are rendered only when labels are printed. */
+/** Barcode của sản phẩm này được cấp bởi một phiếu nhập đã xác nhận, kèm vị trí hiện tại của từng sản phẩm.
+ * Không kèm ảnh ở đây; ảnh chỉ được tạo khi in tem. */
 export async function getReceiptUnits(productId, documentId) {
   const { product, skus } = await loadProduct(productId);
   if (!mongoose.isValidObjectId(documentId)) throw invalid('Mã phiếu không hợp lệ', 'INVALID_DOCUMENT');
@@ -152,7 +154,7 @@ export async function getReceiptUnits(productId, documentId) {
     units: units.map((unit) => {
       const sku = skuById.get(id(unit.skuId));
       const location = locationById.get(id(unit.warehouseId));
-      // Defective units keep their own status; only other non-available units have left in an order or outbound.
+      // Hàng lỗi giữ trạng thái riêng; các sản phẩm không khả dụng khác là đã rời kho theo đơn hàng hoặc phiếu xuất.
       const status = ['DEFECT_PENDING', 'DEFECTIVE', 'DEFECT_OUT', 'STOCKTAKE_WRITE_OFF'].includes(unit.inventoryStatus) ? unit.inventoryStatus
         : unit.inventoryStatus !== 'AVAILABLE' ? 'PACKED' : location?.layoutBin ? 'ON_SHELF' : 'UNPLACED';
       return {
@@ -168,7 +170,7 @@ export async function getReceiptUnits(productId, documentId) {
 
 export const MAX_LABELS_PER_PRINT = 500;
 
-/** Renders printable labels for barcodes that belong to this product. Unknown barcodes are rejected. */
+/** Tạo tem in được cho các barcode thuộc sản phẩm này. Barcode không thuộc sản phẩm sẽ bị từ chối. */
 export async function renderProductLabels(productId, barcodes) {
   const { product, skus } = await loadProduct(productId);
   const requested = [...new Set((Array.isArray(barcodes) ? barcodes : []).map((value) => String(value || '').trim()).filter(Boolean))];

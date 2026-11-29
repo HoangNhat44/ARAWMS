@@ -2,8 +2,8 @@
  * File: productConfiguration.validation.js
  * Author: Duy Anh
  * Date: 2026-10-22
- * Description: Input validation for product setup, Excel import, variants, prices and offline catalog sync.
- * Every function throws a request error (status 400 unless stated) and never touches the database.
+ * Mô tả: Kiểm tra dữ liệu đầu vào cho cấu hình sản phẩm, nhập Excel, biến thể, giá và đồng bộ danh mục offline.
+ * Mọi hàm đều ném lỗi request (status 400 nếu không ghi khác) và không truy cập DB.
  */
 import mongoose from 'mongoose';
 import { isValidProductCode, normalizeColorKey, normalizeProductCode, toColorCode } from '../../../common/utils/productCode.js';
@@ -15,15 +15,15 @@ export const SYNC_OPERATION_TYPES = ['CREATE', 'UPDATE_PRODUCT', 'ADD_VARIANTS',
 const REQUEST_ID_PATTERN = /^[a-zA-Z0-9_-]{16,80}$/;
 export const PRODUCT_CODE_MESSAGE = 'Mã sản phẩm cần 2–20 chữ in hoa hoặc số, không dấu, không dấu gạch';
 
-/** Reads the user-defined product code. productCode is the only product code field; sampleCode is
- * deprecated and never written. The sampleCode alias below only accepts operations queued offline by
- * older clients — TODO(xóa sampleCode): remove once no device can hold such operations.
+/** Đọc mã sản phẩm do người dùng đặt. productCode là trường mã sản phẩm duy nhất; sampleCode đã
+ * ngừng dùng và không bao giờ được ghi. Bí danh sampleCode bên dưới chỉ nhận các thao tác offline từ
+ * client cũ — TODO(xóa sampleCode): xóa khi không còn thiết bị nào giữ các thao tác đó.
  */
 export const readProductCode = (body) => normalizeProductCode(body?.productCode ?? body?.sampleCode);
 
-/** Validates product name, category, description and base price (not the code).
- * There is no draft product any more: a product is selling from the moment it is added, and stops
- * selling by itself when all its colors are stopped. A `status` sent by older clients is ignored.
+/** Kiểm tra tên, danh mục, mô tả và giá gốc của sản phẩm (không gồm mã).
+ * Không còn sản phẩm nháp: sản phẩm được bán ngay từ lúc thêm, và tự ngừng bán
+ * khi tất cả các màu bị ngừng. Trường `status` do client cũ gửi sẽ bị bỏ qua.
  */
 export const parseProductDetails = (body) => {
   const productName = String(body?.productName || '').trim();
@@ -38,21 +38,21 @@ export const parseProductDetails = (body) => {
   return { productName, category, description, basePrice };
 };
 
-/** Requires a product code that follows the shared code rule. */
+/** Bắt buộc có mã sản phẩm theo quy tắc mã dùng chung. */
 export const assertValidProductCode = (productCode) => {
   if (!isValidProductCode(productCode)) throw requestError(PRODUCT_CODE_MESSAGE, 'INVALID_PRODUCT_CODE');
 };
 
-/** Validates a new product: details plus a product code that follows the shared code rule. */
+/** UC-029 - Kiểm tra sản phẩm mới: thông tin chi tiết và mã sản phẩm theo quy tắc mã dùng chung. */
 export const parseProductCatalogInput = (body) => {
   const productCode = readProductCode(body);
   assertValidProductCode(productCode);
   return { productCode, ...parseProductDetails(body) };
 };
 
-/** Requires 1-100 variants with valid color, size, and nonnegative price.
- * The same normalized color and size pair may occur only once per product, and two
- * color names may not collapse into the same color code (e.g. "Đỏ" and "Do").
+/** UC-032 - Bắt buộc 1-100 biến thể với màu, size hợp lệ và giá không âm.
+ * Mỗi cặp màu và size (đã chuẩn hóa) chỉ xuất hiện một lần trong sản phẩm, và hai
+ * tên màu không được ra cùng một mã màu (ví dụ "Đỏ" và "Do").
  */
 export const parseProductVariantInputs = (variants, basePrice) => {
   if (!Array.isArray(variants) || variants.length < 1 || variants.length > 100) {
@@ -82,9 +82,9 @@ export const parseProductVariantInputs = (variants, basePrice) => {
 };
 
 /**
- * Validates one product group read from Excel (see offlineProductWorkbook / productExcelImport).
- * One product per product code; each variant is one color × size row. Operations queued by
- * older clients carried a single product-level color, which is still accepted.
+ * UC-035 - Kiểm tra một nhóm sản phẩm đọc từ Excel (xem offlineProductWorkbook / productExcelImport).
+ * Mỗi mã sản phẩm là một sản phẩm; mỗi biến thể là một dòng màu × size. Thao tác từ client
+ * cũ mang một màu chung cho cả sản phẩm, vẫn được chấp nhận.
  */
 export const parseImportProductPayload = (payload) => {
   const productCode = normalizeProductCode(payload.productCode);
@@ -115,14 +115,14 @@ export const parseImportProductPayload = (payload) => {
     isActive: true }, variants };
 };
 
-/** Media URL copied from an imported Excel row. */
+/** URL media được sao chép từ một dòng Excel. */
 export const assertImportMediaUrl = (url) => {
   if (typeof url !== 'string' || !/^https?:\/\//i.test(url) || url.length > 2000) {
     throw requestError('URL ảnh/video không hợp lệ', 'INVALID_MEDIA_URL');
   }
 };
 
-/** Offline sync envelope: an immutable operation ID, a known operation type and an object payload. */
+/** Gói đồng bộ offline: mã thao tác bất biến, loại thao tác hợp lệ và payload dạng object. */
 export const parseSyncOperation = (body) => {
   const { operationId, operationType, payload, serverEntityId, baseVersion } = body || {};
   if (!REQUEST_ID_PATTERN.test(String(operationId || '')) || !payload || typeof payload !== 'object' ||
@@ -132,8 +132,8 @@ export const parseSyncOperation = (body) => {
   return { operationId, operationType, payload, serverEntityId, baseVersion };
 };
 
-/** Fields an UPDATE_PRODUCT sync operation may change. sampleCode is accepted as an alias of
- * productCode for operations queued by older clients. TODO(xóa sampleCode): drop the alias. */
+/** Các trường mà thao tác đồng bộ UPDATE_PRODUCT được phép đổi. sampleCode được chấp nhận làm bí danh của
+ * productCode cho thao tác từ client cũ. TODO(xóa sampleCode): bỏ bí danh này. */
 export const assertUpdatableProductFields = (payload) => {
   const allowed = ['productName', 'productCode', 'sampleCode', 'category', 'description', 'basePrice', 'status'];
   if (!Object.keys(payload).length || Object.keys(payload).some((key) => !allowed.includes(key))) {
@@ -141,11 +141,12 @@ export const assertUpdatableProductFields = (payload) => {
   }
 };
 
+// Kiểm tra id sản phẩm là ObjectId hợp lệ
 export const assertProductId = (value) => {
   if (!mongoose.isValidObjectId(value)) throw requestError('Mã sản phẩm không hợp lệ', 'INVALID_PRODUCT_ID');
 };
 
-/** SET_COLOR_ACTIVE payload: { color, isActive } only. */
+/** Payload SET_COLOR_ACTIVE: chỉ gồm { color, isActive }. */
 export const assertColorStatusPayload = (serverEntityId, payload) => {
   if (!mongoose.isValidObjectId(serverEntityId) || typeof payload.isActive !== 'boolean' ||
       !String(payload.color || '').trim() || Object.keys(payload).some((key) => !['color', 'isActive'].includes(key))) {
@@ -153,7 +154,7 @@ export const assertColorStatusPayload = (serverEntityId, payload) => {
   }
 };
 
-/** UPDATE_SKU payload: { skuId, color?, size?, retailPrice? } only. */
+/** Payload UPDATE_SKU: chỉ gồm { skuId, color?, size?, retailPrice? }. */
 export const assertSkuUpdatePayload = (serverEntityId, payload) => {
   if (!mongoose.isValidObjectId(serverEntityId) || !mongoose.isValidObjectId(payload.skuId) ||
       Object.keys(payload).some((key) => !['skuId', 'color', 'size', 'retailPrice'].includes(key))) {
@@ -161,10 +162,10 @@ export const assertSkuUpdatePayload = (serverEntityId, payload) => {
   }
 };
 
-/** A nonnegative SKU price given as a number or numeric string. */
+/** Giá SKU không âm, dạng số hoặc chuỗi số. */
 export const isValidSkuPrice = (value) => value !== '' && value != null && Number.isFinite(Number(value)) && Number(value) >= 0;
 
-/** UPDATE_SKU_PRICE payload: { skuId, retailPrice } for a product. */
+/** Payload UPDATE_SKU_PRICE: { skuId, retailPrice } của một sản phẩm. */
 export const assertSkuPricePayload = (serverEntityId, payload) => {
   if (!mongoose.isValidObjectId(serverEntityId) || !mongoose.isValidObjectId(payload.skuId) ||
       payload.retailPrice === '' || !Number.isFinite(Number(payload.retailPrice)) || Number(payload.retailPrice) < 0) {
@@ -172,19 +173,19 @@ export const assertSkuPricePayload = (serverEntityId, payload) => {
   }
 };
 
-/** PATCH /:id/variants/:skuId: both IDs and a nonnegative price are required. */
+/** UC-034 - PATCH /:id/variants/:skuId: bắt buộc có cả hai id và giá không âm. */
 export const assertSkuPriceRequest = (productId, skuId, body) => {
   if (!mongoose.isValidObjectId(productId) || !mongoose.isValidObjectId(skuId) || !isValidSkuPrice(body?.retailPrice)) {
     throw requestError('Giá SKU không hợp lệ', 'INVALID_SKU_PRICE');
   }
 };
 
-/** Idempotency key for POST /new. */
+/** Khóa chống trùng (idempotency) cho POST /new. */
 export const assertRequestId = (value) => {
   if (!REQUEST_ID_PATTERN.test(String(value || ''))) throw requestError('Mã yêu cầu không hợp lệ', 'INVALID_REQUEST_ID');
 };
 
-/** An .xlsx file is a ZIP archive, which starts with "PK". */
+/** File .xlsx là một file nén ZIP, luôn bắt đầu bằng "PK". */
 export const assertExcelBuffer = (body) => {
   if (!Buffer.isBuffer(body) || body.length < 4 || body.subarray(0, 2).toString() !== 'PK') {
     throw requestError('Vui lòng chọn file .xlsx hợp lệ', 'INVALID_EXCEL_FILE');

@@ -26,11 +26,21 @@ const maySend = (ownerId) => {
   return Boolean(getToken()) && String(user?.id || user?._id) === String(ownerId);
 };
 
-/** Saves a confirmed change before any network request; the payload never changes under this ID. */
+/**
+ * UC-029, UC-031, UC-035 - Lưu một thao tác danh mục (tạo / sửa sản phẩm, sửa SKU, import Excel) vào hàng chờ
+ * trên máy (IndexedDB) trước khi gửi lên máy chủ.
+ * Các bước xử lý:
+ *  1. Kiểm tra tối đa 20 tệp; mã thao tác đã có thì trả về thao tác đó.
+ *  2. Gộp các lần sửa sản phẩm / SKU chưa gửi đi thành một thao tác.
+ *  3. Kiểm tra từng tệp: ảnh jpeg / png / webp tối đa 10MB, video mp4 / webm tối đa 100MB.
+ *  4. Lưu từng tệp (ảnh, video, ảnh phụ) vào kho "files" và thao tác vào kho "operations" ở trạng thái QUEUED.
+ * @param {Array<{file: File, kind: 'image'|'video'|'additional'}>} files Tệp chọn từ máy đi kèm thao tác.
+ */
 export const queueCatalogChange = async (ownerId, change, files = []) => {
   if (files.length > 20) throw new Error('Mỗi lần lưu chỉ chọn tối đa 20 tệp.');
   const operationId = change.operationId || crypto.randomUUID();
   const existing = await store.get('operations', ownerId, operationId);
+  // UC-029, UC-031, UC-035 - Mã thao tác đã có trên máy: trả về thao tác đó (không tạo và không gửi lại); khác nội dung thì báo lỗi.
   if (existing) {
     if (existing.operationType !== change.operationType || JSON.stringify(existing.payload) !== JSON.stringify(change.payload)) {
       throw new Error('Mã thao tác đã gắn với nội dung khác.');
@@ -92,6 +102,13 @@ const save = async (ownerId, operation, changes) => {
   return next;
 };
 
+/**
+ * UC-029, UC-031 - Gửi các tệp ảnh / video của một thao tác lên máy chủ sau khi máy chủ đã tạo hoặc lưu sản phẩm.
+ * Với mỗi tệp chưa gửi: tính SHA-256 nội dung, gọi productService.upload (ảnh đại diện, video) hoặc
+ * uploadAdditionalImage (ảnh phụ) kèm mã tệp và mã hash; máy chủ tải tệp lên Cloudinary và lưu URL vào sản phẩm.
+ * Gửi xong thì đánh dấu tệp DONE và bỏ dữ liệu tệp khỏi máy; lỗi mạng giữ lại để gửi lại, lỗi khác chuyển REVIEW.
+ * @param {string} productId Id sản phẩm trên máy chủ nhận tệp.
+ */
 const uploadFiles = async (ownerId, operation, productId) => {
   const files = (await store.list('files', ownerId)).filter((item) => item.operationId === operation.operationId && item.status !== 'DONE');
   for (const item of files) {

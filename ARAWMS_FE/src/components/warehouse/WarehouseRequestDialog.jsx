@@ -2,17 +2,17 @@ import { useEffect, useState } from 'react';
 import { formatNumber } from '../../utils/warehouseFormat';
 import { productService } from '../../services/productService';
 import { materialInboundService } from '../../services/materialInboundService';
-import { MATERIAL_UNIT_OPTIONS } from '../../utils/materialUnits';
+import { materialUnitLabel } from '../../utils/materialUnits';
 
-/** Quantities may be fractional (meters, kilograms). */
+/** Số lượng có thể là số lẻ (mét, kilôgam). */
 const number = (value) => formatNumber(value, { maximumFractionDigits: 3 });
-const unitName = Object.fromEntries(MATERIAL_UNIT_OPTIONS.map(({ value, shortLabel }) => [value, shortLabel]));
+// Định dạng ngày giờ theo kiểu Việt Nam
 const dateTime = (value) => (value ? new Date(value).toLocaleString('vi-VN') : '—');
 const receiptStatusNames = { DRAFT: 'Nháp', WAITING_QC: 'Chờ kiểm tra', READY_TO_CONFIRM: 'Chờ xác nhận nhập kho',
   COMPLETED: 'Đã xác nhận nhập kho' };
 const qualityNames = { ACCEPTED: 'Đạt', REJECTED: 'Không đạt' };
 
-/** "Kệ A01 · Kệ áo — Tầng 2 — Ô 3 (A01-2-3)", omitting parts the bin does not have. */
+/** "Kệ A01 · Kệ áo — Tầng 2 — Ô 3 (A01-2-3)", bỏ qua phần mà ô không có. */
 const locationText = (location) => {
   if (!location) return '—';
   const rack = location.rackCode
@@ -23,7 +23,7 @@ const locationText = (location) => {
   return parts.length ? `${parts.join(' — ')} (${location.locationCode})` : location.locationCode || '—';
 };
 
-/** Loads the locations the manager chose for this request (finished-goods allocation or material receipts). */
+/** Tải các vị trí quản lý đã chọn cho yêu cầu này (phân bổ thành phẩm hoặc phiếu nhập nguyên phụ liệu). */
 function usePlacements(request, inbound, finished) {
   const [state, setState] = useState({ loading: false, error: '', data: null });
   const requestId = finished ? request?.receiptId : request?._id;
@@ -43,7 +43,7 @@ function usePlacements(request, inbound, finished) {
   return state;
 }
 
-/** Finished goods: every bin the manager chose for each SKU with its putaway progress. */
+/** Thành phẩm: mọi ô quản lý đã chọn cho từng SKU kèm tiến độ xếp kệ. */
 function FinishedPlacements({ detail, skuCodes }) {
   const rows = detail.progress.flatMap((item) => item.rows.map((row) => ({ ...row, skuId: item.skuId })));
   const unallocated = detail.progress.filter((item) => item.unallocated > 0);
@@ -62,7 +62,7 @@ function FinishedPlacements({ detail, skuCodes }) {
   </>;
 }
 
-/** Raw materials: each receipt from the request with planned bin, quality and putaway result of every roll/lot. */
+/** Nguyên phụ liệu: từng phiếu nhập của yêu cầu với ô dự kiến, chất lượng và kết quả xếp kệ của mỗi cuộn/lô. */
 function MaterialPlacements({ data }) {
   if (!data.receipts?.length) return <p>Chưa có phiếu nhập nào được lập từ yêu cầu này, nên chưa có vị trí được chọn.</p>;
   return data.receipts.map((receipt) => <div key={receipt.id} style={{ marginTop: '.75rem' }}>
@@ -79,7 +79,7 @@ function MaterialPlacements({ data }) {
           <td>{objectIndex === 0 ? <>{line.materialCode || '—'} · {line.materialName || '—'}{line.color ? ` · ${line.color}` : ''}
             {line.supplierName && <><br /><small>NCC: {line.supplierName}</small></>}</> : ''}</td>
           <td>{object.label}{object.sourceCode ? ` (${object.sourceCode})` : ''}</td>
-          <td>{number(object.quantity)} {unitName[object.unit] || object.unit || ''}
+          <td>{number(object.quantity)} {materialUnitLabel(object.unit) || ''}
             {object.weightKg ? <><br /><small>{number(object.weightKg)} kg</small></> : null}</td>
           <td>{qualityNames[object.quality] || '—'}{object.defectReason ? <><br /><small>{object.defectReason}</small></> : null}</td>
           <td>{object.plannedLocations.length ? object.plannedLocations.map((location, index) =>
@@ -95,7 +95,7 @@ function MaterialPlacements({ data }) {
   </div>);
 }
 
-/** Shows the source request on the warehouse page before opening an editable receipt. */
+/** UC-055, UC-063 - Hiển thị yêu cầu nguồn trên trang kho trước khi mở phiếu nhập để chỉnh sửa. */
 export default function WarehouseRequestDialog({ request, kind, onClose, onReceive }) {
   const inbound = kind === 'IN';
   const finished = request?.warehouse === 'FINISHED_GOODS';
@@ -109,14 +109,14 @@ export default function WarehouseRequestDialog({ request, kind, onClose, onRecei
         code: line.rawMaterialId?.materialCode || '—',
         name: line.rawMaterialId?.materialName || 'Vật tư không còn trong danh mục',
         quantity: line.acceptedQty ?? line.requestedQty,
-        unit: unitName[line.rawMaterialId?.unit] || line.rawMaterialId?.unit || '',
+        unit: materialUnitLabel(line.rawMaterialId?.unit) || '',
         detail: `Đã nhận ${number(line.receivedQty)}`,
       }))
     : finished ? request.lines.map((line) => ({ ...line, unit: 'chiếc' }))
       : (request.lines?.length ? request.lines : request.items || []).map((line) => ({
         code: line.materialCode || line.rawMaterialId?.materialCode || line.rollBarcode || String(line.rawMaterialId || '—'),
         name: line.materialName || line.rawMaterialId?.materialName || line.rollBarcode || '',
-        quantity: line.quantity ?? line.expectedQty, unit: line.unit || line.rawMaterialId?.unit || '',
+        quantity: line.quantity ?? line.expectedQty, unit: materialUnitLabel(line.unit || line.rawMaterialId?.unit),
         detail: `${line.rollBarcode || ''}${line.scannedQty != null ? ` · Đã quét ${number(line.scannedQty)}` : ''}`,
       }));
   const canReceive = inbound && (finished

@@ -2,14 +2,14 @@
  * File: bulkStock.validation.js
  * Author: Duy Anh
  * Date: 2026-10-22
- * Description: Input validation for finished-goods receiving, bulk outbound requests, outbound scanning and
- * shelf allocation. Pure checks only; checks that need the database live in bulkStock.service.js.
+ * Mô tả: Kiểm tra dữ liệu đầu vào cho nhập kho thành phẩm, yêu cầu xuất hàng loạt, quét hàng xuất và
+ * phân bổ ô kệ. Chỉ kiểm tra thuần; các kiểm tra cần DB nằm trong bulkStock.service.js.
  */
 import mongoose from 'mongoose';
 import { requestError } from '../shared/warehouseHttp.js';
 
-/** Receiving quantities: expectedQty >= receivedQty >= quantity, repairQty = receivedQty - quantity.
- * @returns {string|null} the error message, or null when the line is valid. */
+/** Số lượng nhập: expectedQty >= receivedQty >= quantity, repairQty = receivedQty - quantity.
+ * @returns {string|null} thông báo lỗi, hoặc null khi dòng hợp lệ. */
 export const receivingQuantityError = (item) => {
   const expected = Number(item?.expectedQty);
   const received = Number(item?.receivedQty);
@@ -29,7 +29,7 @@ export const receivingQuantityError = (item) => {
   return null;
 };
 
-/** Every accepted unit must be assigned to a shelf bin before the receipt is confirmed.
+/** Mọi sản phẩm đạt phải được chỉ định ô kệ trước khi xác nhận phiếu nhập.
  * @returns {{code: string, message: string}|null} */
 export const receiptAllocationError = (lines, allocations) => {
   const acceptedBySku = new Map(lines.map((line) => [String(line.skuId), Number(line.quantity)]));
@@ -51,12 +51,12 @@ export const receiptAllocationError = (lines, allocations) => {
   return null;
 };
 
-/** Throws `message`/`code` (400) when `value` is not a MongoDB ObjectId. */
+/** Ném lỗi `message`/`code` (400) khi `value` không phải ObjectId MongoDB. */
 export const assertObjectId = (value, message, code) => {
   if (!mongoose.isValidObjectId(value)) throw requestError(message, code);
 };
 
-/** Comma-separated SKU IDs for the bin picker: 1–100 valid IDs. */
+/** Danh sách id SKU cách nhau bởi dấu phẩy cho bộ chọn ô: 1–100 id hợp lệ. */
 export const parseSkuIdList = (value) => {
   const skuIds = String(value || '').split(',').filter(Boolean);
   if (!skuIds.length || skuIds.length > 100 || skuIds.some((id) => !mongoose.isValidObjectId(id)))
@@ -64,19 +64,21 @@ export const parseSkuIdList = (value) => {
   return skuIds;
 };
 
+// Đọc và kiểm tra khóa xác nhận (bắt buộc) trong body
 export const parseConfirmationKey = (body) => {
   const key = String(body?.confirmationKey || '').trim();
   if (!key) throw requestError('Thiếu mã xác nhận', 'INVALID_CONFIRMATION');
   return key;
 };
 
+// Đọc và kiểm tra barcode được quét cho phiếu xuất
 export const parseScanBarcode = (body) => {
   const barcode = String(body?.barcode || '').trim();
   if (!barcode) throw requestError('Vui lòng cung cấp mã barcode để quét', 'BARCODE_REQUIRED');
   return barcode;
 };
 
-/** Shelf allocation request: a receipt ID and an 8–100 character idempotency key. */
+/** UC-061 - Yêu cầu phân bổ ô kệ: id phiếu nhập và khóa chống trùng dài 8–100 ký tự. */
 export const parseAllocationRequest = (documentId, body) => {
   const key = String(body?.idempotencyKey || '').trim();
   if (!mongoose.isValidObjectId(documentId) || key.length < 8 || key.length > 100)
@@ -84,7 +86,7 @@ export const parseAllocationRequest = (documentId, body) => {
   return key;
 };
 
-/** Normalized fields of a bulk receiving (IN) or outbound request (OUT). */
+/** Các trường đã chuẩn hóa của yêu cầu nhập hàng loạt (IN) hoặc xuất (OUT). */
 export const readBulkDocument = (body) => {
   const direction = body?.direction;
   return {
@@ -100,7 +102,7 @@ export const readBulkDocument = (body) => {
   };
 };
 
-/** First check of a receipt: every line's receiving quantities. */
+/** Bước kiểm tra đầu tiên của phiếu nhập: số lượng nhận của từng dòng. */
 export const assertReceivingLines = ({ direction, items }) => {
   if (direction !== 'IN' || !Array.isArray(items)) return;
   const invalidLine = items.findIndex((item) => receivingQuantityError(item));
@@ -108,13 +110,13 @@ export const assertReceivingLines = ({ direction, items }) => {
     'INVALID_RECEIVING_QUANTITY');
 };
 
-/** The confirmation key is required for both directions; a receipt also needs an allocation list. */
+/** Khóa xác nhận bắt buộc cho cả hai chiều; phiếu nhập còn cần danh sách phân bổ. */
 export const assertConfirmation = ({ direction, confirmationKey, allocations }) => {
   if (!confirmationKey || confirmationKey.length > 100 || (direction === 'IN' && !Array.isArray(allocations)))
     throw requestError('Yêu cầu xác nhận kho không hợp lệ', 'INVALID_CONFIRMATION');
 };
 
-/** A receipt must repeat the technician ticket exactly: same document code, SKUs and handed-over quantities. */
+/** Phiếu nhập phải lặp lại đúng phiếu của kỹ thuật: cùng mã phiếu, SKU và số lượng bàn giao. */
 export const assertMatchesTechnicalTicket = (sourceTicket, { documentCode, items }) => {
   if (documentCode !== `NK-${sourceTicket.ticketCode}`)
     throw requestError('Mã phiếu nhập phải theo lệnh kỹ thuật', 'RECEIPT_CODE_MISMATCH');
@@ -134,7 +136,7 @@ export const assertMatchesTechnicalTicket = (sourceTicket, { documentCode, items
     throw requestError('SKU hoặc số lượng không khớp lệnh kỹ thuật', 'TECHNICAL_REQUEST_MISMATCH', 409);
 };
 
-/** Document shape, per-line quantity ranges, unit limits and one line per SKU. */
+/** Cấu trúc phiếu, khoảng số lượng từng dòng, giới hạn số sản phẩm và mỗi SKU chỉ một dòng. */
 export const assertBulkDocumentShape = ({ direction, documentCode, note, items, locationId }) => {
   if (!['IN', 'OUT'].includes(direction) || !/^[A-Z0-9._/-]{2,80}$/.test(documentCode) ||
       note.length > 500 || !Array.isArray(items) || items.length < 1 || items.length > 100 ||

@@ -2,24 +2,29 @@
  * File: DefectWarehousePage.jsx
  * Author: Duy Anh
  * Date: 2026-11-19
- * Description: Finished-goods defect warehouse. Shows defective units inside the defect warehouse
- * (DEFECTIVE) and units waiting for the warehouse to receive them (DEFECT_PENDING, set by the garment
- * technician's return inspection), and lets a warehouse manager take defective units out with a reason.
+ * Mô tả: UC-066 - Kho hàng lỗi thành phẩm. Hiển thị hàng lỗi đang nằm trong kho hàng lỗi
+ * (DEFECTIVE) và hàng đang chờ kho nhận (DEFECT_PENDING, do kỹ thuật gán khi kiểm hàng
+ * hoàn), cho phép Quản lý kho tạo phiếu xuất hàng lỗi kèm lý do và xem danh sách phiếu xuất đã tạo.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import BarcodeScanner from '../../components/scanner/BarcodeScanner';
 import { productService } from '../../services/productService';
 import '../../styles/finishedGoods.css';
 import '../../styles/defectWarehouse.css';
+// Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
+import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
 
+// Định dạng ngày theo kiểu Việt Nam
 const date = (value) => (value ? new Date(value).toLocaleDateString('vi-VN') : '—');
 const TABS = [
   { key: 'DEFECTIVE', label: 'Trong kho hàng lỗi' },
   { key: 'DEFECT_PENDING', label: 'Chờ nhập kho lỗi' },
+  // UC-066 - Tab danh sách phiếu xuất hàng lỗi đã tạo
+  { key: 'OUTBOUND', label: 'Phiếu xuất hàng lỗi' },
 ];
 
-/** Defect warehouse for warehouse managers: view and take out defective units. */
+/** UC-066 - Kho hàng lỗi cho Quản lý kho: xem và tạo phiếu xuất hàng lỗi. */
 export default function DefectWarehousePage() {
   const [data, setData] = useState({ summary: { pending: 0, inStock: 0 }, units: [] });
   const [tab, setTab] = useState('DEFECTIVE');
@@ -30,27 +35,46 @@ export default function DefectWarehousePage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  // UC-066 - Danh sách phiếu xuất hàng lỗi và phiếu đang mở xem chi tiết tem
+  const [tickets, setTickets] = useState([]);
+  const [openTicket, setOpenTicket] = useState('');
 
+  // Tải danh sách hàng lỗi
   const load = useCallback(async () => {
     setLoading(true);
-    try { setData((await productService.defectUnits()).data); setError(''); }
+    // UC-066 - Tải cùng lúc hàng lỗi trong kho / chờ nhận và các phiếu xuất hàng lỗi
+    try {
+      const [units, outbound] = await Promise.all([productService.defectUnits(), productService.defectOutboundTickets()]);
+      setData(units.data); setTickets(outbound.data || []); setError('');
+    }
     catch (requestError) { setError(requestError.message); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
 
+  // Lọc danh sách theo tab (trong kho / chờ nhận) và từ khóa
   const rows = useMemo(() => {
     const query = search.trim().toLocaleLowerCase('vi-VN');
     return data.units.filter((unit) => unit.status === tab && (!query ||
       [unit.barcode, unit.skuCode, unit.productName, unit.productCode, unit.color, unit.defectReason, unit.orderCode]
         .join(' ').toLocaleLowerCase('vi-VN').includes(query)));
   }, [data.units, tab, search]);
+  // UC-066 - Lọc phiếu xuất theo từ khóa: mã phiếu, người xuất, lý do, SKU, sản phẩm hoặc tem
+  const ticketRows = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase('vi-VN');
+    if (!query) return tickets;
+    return tickets.filter((ticket) => [ticket.ticketCode, ticket.createdBy, ticket.reason,
+      ...ticket.items.flatMap((item) => [item.skuCode, item.productName, ...item.barcodes])]
+      .join(' ').toLocaleLowerCase('vi-VN').includes(query));
+  }, [tickets, search]);
+  // Tập barcode đang nằm trong kho hàng lỗi (được phép xuất)
   const inStockBarcodes = useMemo(() => new Set(data.units.filter((unit) => unit.status === 'DEFECTIVE').map((unit) => unit.barcode)), [data.units]);
   const allVisibleSelected = tab === 'DEFECTIVE' && rows.length > 0 && rows.every((unit) => selected.includes(unit.barcode));
 
+  // Chọn / bỏ chọn một barcode để xuất
   const toggle = (barcode) => setSelected((current) => current.includes(barcode)
     ? current.filter((item) => item !== barcode) : [...current, barcode]);
-  /** A scanned label is added to the outbound list only if it is inside the defect warehouse. */
+  /** Tem vừa quét chỉ được thêm vào danh sách xuất nếu sản phẩm đang nằm trong kho hàng lỗi. */
   const addScanned = (raw) => {
     const barcode = String(raw || '').trim();
     if (!barcode) return;
@@ -65,6 +89,7 @@ export default function DefectWarehousePage() {
     setSelected((current) => (current.includes(barcode) ? current : [...current, barcode]));
   };
 
+  // UC-066 - Tạo phiếu xuất hàng lỗi cho các barcode đã chọn
   const takeOut = async () => {
     if (!selected.length || busy) return;
     if (!reason.trim()) { setError('Vui lòng nhập lý do xuất hàng lỗi.'); return; }
@@ -79,7 +104,7 @@ export default function DefectWarehousePage() {
     finally { setBusy(false); }
   };
 
-  return <main className="finished-goods-page defect-warehouse-page" style={{ padding: '1.5rem', maxWidth: '1440px', margin: '0 auto' }}>
+  return <main className="finished-goods-page defect-warehouse-page" style={PAGE_CONTAINER_STYLE}>
     <nav className="product-breadcrumb" aria-label="Đường dẫn">
       <Link to="/">Trang chủ</Link><span>/</span>
       <Link to="/warehouse/finished-goods">Kho thành phẩm</Link><span>/</span>
@@ -131,11 +156,37 @@ export default function DefectWarehousePage() {
       <div className="fg-stock-heading dw-list-head">
         <div role="tablist" className="dw-tabs">{TABS.map((item) => <button key={item.key} type="button" role="tab"
           aria-selected={tab === item.key} className={tab === item.key ? 'is-active' : ''} onClick={() => setTab(item.key)}>
-          {item.label} ({item.key === 'DEFECTIVE' ? data.summary.inStock : data.summary.pending})</button>)}</div>
+          {item.label} ({item.key === 'DEFECTIVE' ? data.summary.inStock : item.key === 'OUTBOUND' ? tickets.length : data.summary.pending})</button>)}</div>
         <input className="dw-search" value={search} onChange={(event) => setSearch(event.target.value)}
           placeholder="Tìm tem, SKU, sản phẩm, lý do, đơn hoàn…" aria-label="Tìm hàng lỗi" />
       </div>
-      {loading ? <p className="fg-empty">Đang tải kho hàng lỗi...</p>
+      {/* UC-066 - Bảng phiếu xuất hàng lỗi: bấm "Xem tem" để mở danh sách SKU và tem đã xuất của phiếu */}
+      {tab === 'OUTBOUND' ? (loading ? <p className="fg-empty">Đang tải phiếu xuất hàng lỗi...</p>
+        : !ticketRows.length ? <p className="fg-empty">Chưa có phiếu xuất hàng lỗi.</p>
+          : <div className="product-table-scroll"><table className="product-table dw-table">
+            <thead><tr><th>Mã phiếu</th><th>Ngày xuất</th><th>Người xuất</th><th>Lý do</th><th>Số chiếc</th><th>SKU</th><th /></tr></thead>
+            <tbody>{ticketRows.map((ticket) => <Fragment key={ticket.id}>
+              <tr className={openTicket === ticket.id ? 'is-selected' : ''}>
+                <td><code>{ticket.ticketCode}</code></td>
+                <td>{ticket.createdAt ? new Date(ticket.createdAt).toLocaleString('vi-VN') : '—'}</td>
+                <td>{ticket.createdBy || '—'}</td>
+                <td>{ticket.reason || '—'}</td>
+                <td><strong>{ticket.quantity}</strong></td>
+                <td>{ticket.items.map((item) => item.skuCode).filter(Boolean).join(', ') || '—'}</td>
+                <td><button type="button" className="btn-ara-secondary" onClick={() => setOpenTicket(openTicket === ticket.id ? '' : ticket.id)}>
+                  {openTicket === ticket.id ? 'Ẩn tem' : 'Xem tem'}</button></td>
+              </tr>
+              {/* UC-066 - Chi tiết phiếu: từng dòng SKU, vị trí, số chiếc và các tem đã xuất */}
+              {openTicket === ticket.id && <tr><td colSpan={7}>
+                {ticket.items.map((item, index) => <div key={`${item.skuCode}-${index}`} className="dw-ticket-line">
+                  <strong>{item.skuCode}</strong> · {item.productName} · {item.color} / {item.size}
+                  {item.locationCode && <> · vị trí {item.locationCode}</>} · <strong>{item.quantity}</strong> chiếc
+                  <div className="dw-ticket-barcodes">{item.barcodes.map((barcode) => <code key={barcode}>{barcode}</code>)}</div>
+                </div>)}
+              </td></tr>}
+            </Fragment>)}</tbody>
+          </table></div>)
+      : loading ? <p className="fg-empty">Đang tải kho hàng lỗi...</p>
         : !rows.length ? <p className="fg-empty">{tab === 'DEFECTIVE' ? 'Kho hàng lỗi đang trống.' : 'Không có hàng lỗi chờ nhập.'}</p>
           : <div className="product-table-scroll"><table className="product-table dw-table">
             <thead><tr>

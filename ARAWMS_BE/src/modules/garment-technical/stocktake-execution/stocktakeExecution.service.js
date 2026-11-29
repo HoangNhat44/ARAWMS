@@ -16,9 +16,9 @@ import Sku from '../../../models/Sku.model.js';
 import RawMaterial from '../../../models/RawMaterial.model.js';
 import { announceStocktakeStep, publishStocktakeChanged } from '../../inventory-auditing/stocktake-session/stocktakeNotice.service.js';
 
-// Báo cáo đã duyệt, đã bị trả về để kiểm lại hoặc đã hủy thì khóa: không quét, sửa hay nộp lại được nữa.
-const CLOSED_STATUSES = ['APPROVED_PENDING_ADJUSTMENT', 'APPROVED_COMPLETED', 'RECOUNT_REQUESTED', 'CANCELLED'];
-const CLOSED_MESSAGE = 'Đợt kiểm kê này đã được duyệt, đã trả về để kiểm lại hoặc đã hủy, không thể thay đổi';
+// UC-071 - Báo cáo đã duyệt hoặc đã hủy thì khóa: không quét, sửa hay nộp lại được nữa.
+const CLOSED_STATUSES = ['APPROVED_PENDING_ADJUSTMENT', 'APPROVED_COMPLETED', 'CANCELLED'];
+const CLOSED_MESSAGE = 'Đợt kiểm kê này đã được duyệt hoặc đã hủy, không thể thay đổi';
 
 const fail = (ok, message, code = 'INVALID_INPUT', status = 400) => {
   if (!ok) {
@@ -41,7 +41,7 @@ export async function listAssignedSessions(user, query = {}) {
     filter.status = query.status;
   } else {
     // Default show sessions that are active or in review
-    filter.status = { $in: ['WAITING', 'FROZEN_COUNTING', 'VARIANCE_REVIEW', 'APPROVED_PENDING_ADJUSTMENT', 'APPROVED_COMPLETED', 'RECOUNT_REQUESTED'] };
+    filter.status = { $in: ['WAITING', 'FROZEN_COUNTING', 'VARIANCE_REVIEW', 'APPROVED_PENDING_ADJUSTMENT', 'APPROVED_COMPLETED'] };
   }
 
   // If specific inspector is assigned, allow filtering, but in dev/general allow Garment Technicians to access

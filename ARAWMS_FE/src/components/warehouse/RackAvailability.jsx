@@ -2,8 +2,9 @@
  * File: RackAvailability.jsx
  * Author: Duy Anh
  * Date: 2026-10-28
- * Description: Summarizes free capacity across selectable bins in each finished-goods rack.
+ * Mô tả: UC-061 - Tóm tắt sức chứa còn trống của các ô có thể chọn trong từng kệ kho thành phẩm (dùng khi phân bổ vị trí).
  */
+/** Hiển thị bảng số chỗ trống theo từng kệ. */
 export default function RackAvailability({ bins, racks, rows }) {
   if (!racks.length) return null;
   const planned = new Map();

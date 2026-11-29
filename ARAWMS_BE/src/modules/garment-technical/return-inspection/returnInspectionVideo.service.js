@@ -61,11 +61,19 @@ const validateRecordingIds = (sessionId, recordingId) => {
   }
 };
 
+// Bỏ ký tự không hợp lệ trong tên file Cloudinary (chỉ giữ chữ, số, dấu chấm, gạch dưới, gạch ngang)
 const safeSegment = (value) => String(value || '').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
-const publicIdFor = (inspection) =>
-  `${ARASTORE_CLOUDINARY_FOLDERS.returnInspectionVideos}/${safeSegment(inspection.orderCode)}_${safeSegment(inspection.inspectionCode)}`;
+// 12 ký tự đầu của mã lần quay (bỏ tiền tố "recording_"), đủ để phân biệt các lần quay
+const recordingTag = (recordingId) => safeSegment(String(recordingId).replace(/^recording_/, '').slice(0, 12));
+/**
+ * UC-100 - Public ID video kiểm hàng hoàn trên Cloudinary = mã đơn + mã phiếu kiểm + mã lần quay,
+ * ví dụ ORD-00002_KTH-000001_5ec8886d26fb. Mỗi lần quay là một file riêng nên không trùng với video cũ khi mã đơn /
+ * mã phiếu kiểm được đánh lại (ví dụ sau khi xóa dữ liệu); Cloudinary không thể trả về video của phiếu khác.
+ */
+const publicIdFor = (inspection, recordingId) =>
+  `${ARASTORE_CLOUDINARY_FOLDERS.returnInspectionVideos}/${safeSegment(inspection.orderCode)}_${safeSegment(inspection.inspectionCode)}_${recordingTag(recordingId)}`;
 
-/** Looks up an existing Cloudinary video asset to recover interrupted uploads cleanly. */
+/** Tìm video đã có trên Cloudinary theo public ID (để hoàn tất lần tải bị gián đoạn); không có thì trả về null. */
 const findCloudinaryResource = async (publicId) => {
   try {
     return await cloudinary.api.resource(publicId, { resource_type: 'video', type: 'authenticated' });
@@ -75,7 +83,7 @@ const findCloudinaryResource = async (publicId) => {
   }
 };
 
-/** Streams raw recording bytes to Cloudinary while enforcing the 512 MB cap. */
+/** Truyền dữ liệu video lên Cloudinary (không ghi đè file cùng tên), giới hạn dung lượng 512 MB. */
 const streamToCloudinary = async (input, publicId) => {
   let sizeBytes = 0;
   const limit = new Transform({
@@ -136,7 +144,7 @@ const streamToCloudinary = async (input, publicId) => {
   return { result, sizeBytes };
 };
 
-/** Persists uploaded Cloudinary video metadata across ReturnInspection, SalesOrder, and ReturnRequest. */
+/** Lưu thông tin video đã tải (URL, public ID, dung lượng, thời lượng) vào phiếu kiểm hàng hoàn, đơn hàng và yêu cầu hoàn hàng. */
 const linkReturnVideoMetadata = async (inspection, recordingId, resource, durationMs) => {
   const videoMeta = {
     recordingId,
@@ -185,7 +193,8 @@ const linkReturnVideoMetadata = async (inspection, recordingId, resource, durati
 };
 
 /**
- * Reconciles an already-uploaded Cloudinary video asset with its ReturnInspection record.
+ * UC-100 - Đối chiếu video đã tải lên Cloudinary của đúng lần quay này với phiếu kiểm hàng hoàn (dùng khi lần tải trước
+ * bị gián đoạn trước lúc ghi DB). Phiếu đã gắn video của lần quay khác thì báo lỗi.
  */
 export const syncReturnInspectionVideo = async ({ sessionId, recordingId, durationMs = 1 }) => {
   validateRecordingIds(sessionId, recordingId);
@@ -201,7 +210,7 @@ export const syncReturnInspectionVideo = async ({ sessionId, recordingId, durati
     return { status: 'COMPLETED', inspection: inspection.toObject(), video: inspection.video };
   }
 
-  const resource = await findCloudinaryResource(publicIdFor(inspection));
+  const resource = await findCloudinaryResource(publicIdFor(inspection, recordingId));
   if (!resource) {
     throw new ReturnVideoError('VIDEO_NOT_UPLOADED', 404, 'Video chưa tồn tại trên Cloudinary');
   }
@@ -210,7 +219,14 @@ export const syncReturnInspectionVideo = async ({ sessionId, recordingId, durati
 };
 
 /**
- * Streams a recorded return-unboxing video to Cloudinary and links it to the inspection session.
+ * UC-100 - Tải video mở hộp hàng hoàn lên Cloudinary và gắn vào phiếu kiểm hàng hoàn.
+ * Các bước xử lý:
+ *  1. Kiểm tra mã phiên, mã lần quay, định dạng và thời lượng video; phiếu không bị hủy.
+ *  2. Phiếu đã có video của đúng lần quay này thì trả về luôn (gửi lại không tạo bản trùng).
+ *  3. Đã có file của lần quay này trên Cloudinary (lần trước bị gián đoạn) thì gắn file đó, không tải lại.
+ *  4. Tải video lên với tên theo mã đơn + mã phiếu + mã lần quay; Cloudinary trả về file có sẵn mà khác dung lượng
+ *     thì báo lỗi để thiết bị giữ lại bản quay trên máy.
+ *  5. Lưu thông tin video vào phiếu kiểm, đơn hàng và yêu cầu hoàn hàng.
  */
 export const uploadReturnInspectionVideo = async ({ sessionId, recordingId, mimeType, durationMs, input }) => {
   validateRecordingIds(sessionId, recordingId);
@@ -237,14 +253,17 @@ export const uploadReturnInspectionVideo = async ({ sessionId, recordingId, mime
     return { status: 'COMPLETED', inspection: inspection.toObject(), video: inspection.video };
   }
 
-  const targetPublicId = publicIdFor(inspection);
+  const targetPublicId = publicIdFor(inspection, recordingId);
   const existingAsset = await findCloudinaryResource(targetPublicId);
   if (existingAsset) {
     input.resume();
     return linkReturnVideoMetadata(inspection, recordingId, existingAsset, durationMs);
   }
 
-  const { result } = await streamToCloudinary(input, targetPublicId);
+  const { result, sizeBytes } = await streamToCloudinary(input, targetPublicId);
+  if (result.existing && Number(result.bytes) !== sizeBytes) {
+    throw new ReturnVideoError('VIDEO_RESOURCE_MISMATCH', 502, 'Cloudinary trả về một video khác với video vừa quay');
+  }
   try {
     return await linkReturnVideoMetadata(inspection, recordingId, result, durationMs);
   } catch (error) {

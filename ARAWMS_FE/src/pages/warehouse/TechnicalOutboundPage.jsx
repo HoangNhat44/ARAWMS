@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * @title        : Technical Outbound Page (Lệnh Xuất Thành Phẩm)
+ * @title        : Trang lệnh xuất thành phẩm (UC-065 - Tạo phiếu xuất thành phẩm)
  * @author       : AraWMS Team
  * @createdDate  : 2026-11-11
  * @lastModified : 2026-11-11
@@ -8,8 +8,8 @@
  *                 - Chuyên biệt quản lý các chứng từ xuất kho thành phẩm (không trùng với Xuất NPL).
  *                 - Xuất kho thành phẩm kiểm mẫu, trả hàng, hoặc xuất kho hàng loạt.
  *                 - Tra cứu số chứng từ, người nhận / mục đích, số lượng sản phẩm và trạng thái.
- * @module       : Warehouse / Technical Finished Goods Outbound
- * @layer        : Front-end (Page)
+ * @module       : Kho / Xuất thành phẩm
+ * @layer        : Giao diện (Page)
  * ============================================================================
  */
 
@@ -24,12 +24,25 @@ import {
   Search,
   Shirt,
   Layers,
+  QrCode,
 } from 'lucide-react';
 import { productService } from '../../services/productService';
+import { printOutboundQr } from '../../utils/outboundQrPrint';
+
+// UC-065 - Nhãn trạng thái lệnh xuất thành phẩm
+const OUTBOUND_STATUS_LABEL = {
+  WAITING_PICKING: 'Chờ nhân viên quét',
+  PICKING: 'Đang quét',
+  COMPLETED: 'Đã xuất kho',
+  CANCELLED: 'Đã hủy',
+};
 import { useAuth } from '../../hooks/useAuth';
 import WarehouseRequestDialog from '../../components/warehouse/WarehouseRequestDialog';
 import '../../styles/finishedGoods.css';
+// Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
+import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
 
+/** UC-065 - Trang danh sách và chi tiết phiếu xuất thành phẩm của Quản lý kho. */
 export default function TechnicalOutboundPage() {
   const { user } = useAuth();
   const ownerId = user?.id || user?._id;
@@ -39,11 +52,30 @@ export default function TechnicalOutboundPage() {
   const [error, setError] = useState('');
   const [outboundDetail, setOutboundDetail] = useState(null);
 
-  // Bộ lọc & Tìm kiếm
+  // Bộ lọc và tìm kiếm
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [page, setPage] = useState(1);
   const pageSize = 15;
+
+  // UC-065 - Lệnh đang lấy QR để in
+  const [printingId, setPrintingId] = useState('');
+
+  /** UC-065 - In phiếu lệnh xuất (QR + ghi chú + danh sách SKU). Mở cửa sổ ngay khi bấm để trình duyệt không chặn. */
+  const printQr = async (item) => {
+    const tab = window.open('', '_blank');
+    setPrintingId(item.id);
+    setError('');
+    try {
+      const res = await productService.outboundDocumentQr(item.id);
+      printOutboundQr(res.data, tab);
+    } catch (err) {
+      tab?.close();
+      setError(err.message || 'Không tạo được QR lệnh xuất');
+    } finally {
+      setPrintingId('');
+    }
+  };
 
   // Tải danh sách chứng từ xuất kho thành phẩm
   const loadOutbound = async () => {
@@ -64,7 +96,7 @@ export default function TechnicalOutboundPage() {
     loadOutbound();
   }, [ownerId]);
 
-  // Lọc và tìm kiếm
+  // Lọc và tìm kiếm phiếu xuất
   const filteredDocuments = useMemo(() => {
     return finishedDocuments.filter((item) => {
       if (statusFilter !== 'ALL') {
@@ -89,8 +121,8 @@ export default function TechnicalOutboundPage() {
   const visibleDocuments = filteredDocuments.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   return (
-    <main className="finished-goods-page" style={{ padding: '1.5rem', maxWidth: '1440px', margin: '0 auto' }}>
-      {/* Breadcrumb */}
+    <main className="finished-goods-page" style={PAGE_CONTAINER_STYLE}>
+      {/* Đường dẫn điều hướng (breadcrumb) */}
       <nav className="product-breadcrumb" aria-label="Đường dẫn" style={{ marginBottom: '1rem' }}>
         <Link to="/">Trang chủ</Link>
         <span>/</span>
@@ -99,7 +131,7 @@ export default function TechnicalOutboundPage() {
         <strong>Lệnh xuất thành phẩm</strong>
       </nav>
 
-      {/* Page Header */}
+      {/* Tiêu đề trang */}
       <div className="product-page-head finished-goods-hero" style={{ marginBottom: '1.5rem' }}>
         <div className="finished-goods-intro">
           <div
@@ -294,18 +326,27 @@ export default function TechnicalOutboundPage() {
                           gap: '0.35rem',
                           padding: '0.25rem 0.6rem',
                           borderRadius: '6px',
-                          background: '#ECFDF5',
-                          color: '#065F46',
+                          background: item.status === 'COMPLETED' ? '#ECFDF5' : item.status === 'CANCELLED' ? '#F3F4F6' : '#FFF7ED',
+                          color: item.status === 'COMPLETED' ? '#065F46' : item.status === 'CANCELLED' ? '#4B5563' : '#9A3412',
                           fontSize: '0.78rem',
                           fontWeight: 700,
-                          border: '1px solid #A7F3D0',
+                          border: `1px solid ${item.status === 'COMPLETED' ? '#A7F3D0' : item.status === 'CANCELLED' ? '#E5E7EB' : '#FED7AA'}`,
                         }}
                       >
-                        <CheckCircle2 size={12} /> Đã hoàn thành
+                        {OUTBOUND_STATUS_LABEL[item.status] || OUTBOUND_STATUS_LABEL.WAITING_PICKING}
                       </span>
                     </td>
 
-                    <td style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>
+                    <td style={{ padding: '0.85rem 1rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                      {/* UC-065 - In phiếu lệnh xuất có QR để nhân viên kho quét mở lệnh */}
+                      {!['COMPLETED', 'CANCELLED'].includes(item.status) && (
+                        <button type="button" onClick={() => printQr(item)} disabled={printingId === item.id}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.45rem 0.85rem', borderRadius: '6px',
+                            background: '#2b2520', color: '#fff', border: '1px solid #2b2520', fontSize: '0.82rem', fontWeight: 600,
+                            cursor: 'pointer', marginRight: '0.4rem' }}>
+                          <QrCode size={14} /> {printingId === item.id ? 'Đang tạo…' : 'In QR lệnh'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() =>

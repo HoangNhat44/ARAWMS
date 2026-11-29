@@ -64,6 +64,9 @@ const ITEM_CONDITIONS = [
 const SCAN_ERROR_MESSAGES = {
   BARCODE_ALREADY_SCANNED: 'Mã vạch sản phẩm này đã được quét trong đơn.',
   BARCODE_ASSIGNED_OTHER_ORDER: 'Sản phẩm này thuộc đơn hàng khác, không khớp đơn hoàn hiện tại.',
+  // UC-100 - Chỉ nhận đúng tem đã đóng vào đơn hoàn
+  BARCODE_NOT_PACKED_IN_ORDER: 'Tem này không phải chiếc đã đóng vào đơn hoàn hiện tại.',
+  UNIT_BARCODE_REQUIRED: 'Đơn này đã đóng theo tem từng chiếc: hãy quét tem sản phẩm, không quét mã SKU.',
   ITEM_NOT_IN_ORDER: 'Mẫu, màu sắc hoặc kích cỡ của sản phẩm này không nằm trong đơn hàng gốc.',
   QTY_EXCEEDED: 'Đã quét đủ số lượng cho mã sản phẩm này trong đơn.',
   BARCODE_NOT_FOUND: 'Không tìm thấy mã vạch sản phẩm hoặc mã sản phẩm tương ứng trong đơn.',

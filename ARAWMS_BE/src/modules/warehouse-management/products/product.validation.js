@@ -2,19 +2,19 @@
  * File: product.validation.js
  * Author: Duy Anh
  * Date: 2026-10-22
- * Description: Input validation for finished-goods locations, single-SKU stock issue and product media upload.
+ * Mô tả: Kiểm tra dữ liệu đầu vào cho vị trí kho thành phẩm, xuất kho một SKU và tải ảnh/video sản phẩm.
  */
 import mongoose from 'mongoose';
 import { requestError } from '../shared/warehouseHttp.js';
 
-/** Accepted media per upload kind: MIME types, byte limit and the product field that stores the URL. */
+/** Định dạng media được chấp nhận theo từng loại tải lên: kiểu MIME, giới hạn dung lượng và trường sản phẩm lưu URL. */
 export const PRODUCT_MEDIA = {
   image: { types: ['image/jpeg', 'image/png', 'image/webp'], limit: 10 * 1024 * 1024, field: 'thumbnailUrl', publicIdField: 'imagePublicId' },
   video: { types: ['video/mp4', 'video/webm'], limit: 100 * 1024 * 1024, field: 'videoUrl', publicIdField: 'videoPublicId' },
   'additional-image': { types: ['image/jpeg', 'image/png', 'image/webp'], limit: 10 * 1024 * 1024, field: 'additionalImageUrls' },
 };
 
-/** A receiving location: 2–40 uppercase letters, digits, "_" or "-", and a positive capacity. */
+/** Vị trí nhận hàng: 2–40 ký tự gồm chữ in hoa, số, "_" hoặc "-", và sức chứa là số dương. */
 export const parseLocationInput = (body) => {
   const locationCode = String(body?.locationCode || '').trim().toUpperCase();
   const maxCapacity = Number(body?.maxCapacity);
@@ -24,7 +24,7 @@ export const parseLocationInput = (body) => {
   return { locationCode, maxCapacity };
 };
 
-/** Single-SKU stock movement. Receiving always goes through the barcode receiving flow, so IN is refused. */
+/** Di chuyển tồn một SKU. Nhập kho luôn phải qua luồng nhận hàng bằng barcode nên chiều IN bị từ chối. */
 export const parseStockMovement = (productId, body) => {
   const { direction, skuId, note } = body || {};
   const quantity = Number(body?.quantity);
@@ -37,7 +37,13 @@ export const parseStockMovement = (productId, body) => {
   return { direction, skuId, quantity, note: String(note || '').trim() };
 };
 
-/** Media upload headers, checked before any byte is read. */
+/**
+ * UC-029, UC-031 - Kiểm tra request tải ảnh / video sản phẩm trước khi đọc dữ liệu tệp:
+ * loại tệp (Content-Type) đúng với kind (image / video / additional-image), id sản phẩm hợp lệ,
+ * dung lượng (Content-Length) không vượt giới hạn, mã tệp (X-Catalog-File-Id) và mã hash SHA-256
+ * (X-Content-SHA256) đúng định dạng nếu có.
+ * @returns {{productId, kind, config, mediaOperationId, expectedHash}} config: giới hạn, trường URL lưu vào sản phẩm.
+ */
 export const parseMediaUpload = (params, headers) => {
   const config = PRODUCT_MEDIA[params.kind];
   const mimeType = (headers['content-type'] || '').split(';')[0].toLowerCase();

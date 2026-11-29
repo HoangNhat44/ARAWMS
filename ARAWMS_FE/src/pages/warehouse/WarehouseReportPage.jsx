@@ -2,10 +2,10 @@
  * File: WarehouseReportPage.jsx
  * Author: Duy Anh
  * Date: 2026-11-19
- * Description: "Báo cáo thống kê" for the warehouse manager. Builds a warehouse statistics report for a period
- * from the system's data (finished goods, raw materials, locations, stocktakes, movements), lets the manager
- * add a comment per section, save it as a draft, preview it, and send it to the Owner. Sending freezes the
- * data for good; the Owner reads it under "Báo cáo quản lý".
+ * Mô tả: UC-105, UC-106, UC-107 - "Báo cáo thống kê" của Quản lý kho. Tạo báo cáo thống kê kho cho một khoảng thời gian
+ * từ dữ liệu hệ thống (thành phẩm, nguyên phụ liệu, vị trí, kiểm kê, nhập xuất), cho phép quản lý
+ * thêm nhận xét từng phần, lưu nháp, xem trước và gửi cho Chủ cửa hàng. Khi gửi, số liệu bị khóa
+ * vĩnh viễn; Chủ cửa hàng xem tại mục "Báo cáo quản lý".
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -13,16 +13,20 @@ import WarehouseReportView from '../../components/reports/WarehouseReportView';
 import { warehouseReportService } from '../../services/warehouseReportService';
 import '../../styles/finishedGoods.css';
 import '../../styles/warehouseReport.css';
+// Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
+import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
 
 const DAY = 24 * 60 * 60 * 1000;
-/** Date -> "YYYY-MM-DD" in Vietnam time. */
+/** Date -> "YYYY-MM-DD" theo giờ Việt Nam. */
 const isoDay = (value) => new Date(new Date(value).getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+// Ngày hôm nay, ngày đầu tháng và số ngày trong khoảng thời gian
 const today = () => isoDay(Date.now());
 const monthStart = () => `${today().slice(0, 8)}01`;
 const dayCount = (from, to) => (from && to ? Math.round((new Date(to) - new Date(from)) / DAY) + 1 : 0);
 const STATUS = { DRAFT: ['Bản nháp (DRAFT)', 'draft'], SUBMITTED: ['Đã gửi Owner', 'submitted'], REVIEWED: ['Owner đã xem', 'reviewed'] };
 const EMPTY_COMMENTS = { finishedGoods: '', materials: '', common: '' };
 
+/** Trang báo cáo thống kê kho của Quản lý kho. */
 export default function WarehouseReportPage() {
   const [reports, setReports] = useState([]);
   const [report, setReport] = useState(null);
@@ -37,6 +41,7 @@ export default function WarehouseReportPage() {
   const [showPreview, setShowPreview] = useState(false);
   const isDraft = report?.status === 'DRAFT';
 
+  // UC-107 - Mở một báo cáo để xem / chỉnh sửa
   const open = useCallback((data) => {
     setReport(data);
     setComments({ ...EMPTY_COMMENTS, ...(data?.content?.comments || {}) });
@@ -44,13 +49,14 @@ export default function WarehouseReportPage() {
     if (data) setPeriod({ periodStart: isoDay(data.periodStart), periodEnd: isoDay(new Date(data.periodEnd).getTime() - DAY) });
   }, []);
 
+  // UC-107 - Tải lịch sử báo cáo
   const loadList = useCallback(async () => {
     const items = (await warehouseReportService.list()).data.items || [];
     setReports(items);
     return items;
   }, []);
 
-  // Reopen the latest draft so unsent work is never lost.
+  // Mở lại bản nháp gần nhất để phần việc chưa gửi không bị mất.
   useEffect(() => {
     (async () => {
       try {
@@ -62,6 +68,7 @@ export default function WarehouseReportPage() {
     })();
   }, [loadList, open]);
 
+  // Chạy một thao tác, hiển thị trạng thái bận, thông báo thành công / lỗi
   const run = async (label, task, success) => {
     if (busy) return;
     setBusy(label); setError(''); setMessage('');
@@ -74,31 +81,40 @@ export default function WarehouseReportPage() {
     finally { setBusy(''); }
   };
 
+  // Hỏi lại trước khi rời đi nếu nhận xét chưa lưu
   const confirmLeave = () => !dirty || window.confirm('Nhận xét chưa được lưu. Vẫn tiếp tục?');
+  // UC-105 - Tạo báo cáo nháp mới
   const create = () => run('create', async () => (await warehouseReportService.create({ ...period, comments })).data,
     'Đã lập báo cáo nháp từ số liệu hiện tại.');
+  // UC-106 - Làm mới số liệu báo cáo
   const refresh = () => {
     if (!window.confirm('Tổng hợp lại số liệu theo kỳ đã chọn? Nhận xét đang nhập được giữ nguyên.')) return;
     run('refresh', async () => (await warehouseReportService.refresh(report.id, { ...period, comments })).data, 'Đã tổng hợp lại số liệu mới nhất.');
   };
+  // UC-106 - Lưu nháp nhận xét
   const save = () => run('save', async () => (await warehouseReportService.saveDraft(report.id, comments)).data, 'Đã lưu nháp.');
+  // UC-106 - Gửi báo cáo cho Chủ cửa hàng
   const submit = () => {
     if (!window.confirm('Gửi báo cáo cho Owner? Số liệu và nhận xét sẽ bị khóa vĩnh viễn, không sửa được nữa.')) return;
     run('submit', async () => (await warehouseReportService.submit(report.id, comments)).data, 'Đã gửi báo cáo cho Owner.');
   };
+  // Xóa bản nháp
   const removeDraft = () => {
     if (!window.confirm('Xóa bản nháp này?')) return;
     run('remove', async () => { await warehouseReportService.remove(report.id); open(null); return null; }, 'Đã xóa bản nháp.');
   };
+  // UC-107 - Mở báo cáo đã có
   const openReport = (id) => {
     if (!confirmLeave()) return;
     setShowHistory(false);
     run('open', async () => (await warehouseReportService.get(id)).data);
   };
+  // Bắt đầu báo cáo mới
   const startNew = () => {
     if (!confirmLeave()) return;
     open(null); setPeriod({ periodStart: monthStart(), periodEnd: today() }); setMessage(''); setError('');
   };
+  // Cập nhật nhận xét của một phần báo cáo
   const changeComment = (key, value) => { setComments((current) => ({ ...current, [key]: value })); setDirty(true); };
 
   const [statusLabel, statusClass] = STATUS[report?.status] || STATUS.DRAFT;
@@ -119,7 +135,7 @@ export default function WarehouseReportPage() {
     {report && !isDraft && <button type="button" className="btn-ara-primary" onClick={startNew}>Lập báo cáo mới</button>}
   </div>;
 
-  return <main className="finished-goods-page" style={{ padding: '1.5rem', maxWidth: '1440px', margin: '0 auto' }}>
+  return <main className="finished-goods-page" style={PAGE_CONTAINER_STYLE}>
     <nav className="product-breadcrumb" aria-label="Đường dẫn"><Link to="/">Trang chủ</Link><span>/</span><strong>Báo cáo thống kê</strong></nav>
     <div className="product-page-head finished-goods-hero">
       <div className="finished-goods-intro">

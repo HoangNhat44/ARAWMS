@@ -488,7 +488,6 @@ export default function GarmentStocktakeExecutionPage() {
                 ['FROZEN_COUNTING', 'Đang kiểm kê'],
                 ['VARIANCE_REVIEW', 'Chờ duyệt chênh lệch'],
                 ['APPROVED_PENDING_ADJUSTMENT', 'Đã duyệt'],
-                ['RECOUNT_REQUESTED', 'Bị trả về kiểm lại'],
                 ['APPROVED_COMPLETED', 'Đã duyệt hoàn thành'],
               ].map(([val, labelText]) => (
                 <button
@@ -542,8 +541,7 @@ export default function GarmentStocktakeExecutionPage() {
               <tbody>
                 {filteredSessions.length > 0 ? (
                   filteredSessions.map((s) => {
-                    const isClosed = ['APPROVED_PENDING_ADJUSTMENT', 'APPROVED_COMPLETED', 'RECOUNT_REQUESTED', 'CANCELLED'].includes(s.status);
-                    const isReturned = s.status === 'RECOUNT_REQUESTED';
+                    const isClosed = ['APPROVED_PENDING_ADJUSTMENT', 'APPROVED_COMPLETED', 'CANCELLED'].includes(s.status);
                     const isReview = s.status === 'VARIANCE_REVIEW';
                     const isDoing = s.status === 'FROZEN_COUNTING';
                     const isWait = s.status === 'WAITING';
@@ -557,11 +555,6 @@ export default function GarmentStocktakeExecutionPage() {
                           <div style={{ color: 'var(--ara-text)', marginTop: '0.15rem' }}>
                             {s.name || 'Kiểm kê định kỳ'}
                           </div>
-                          {isReturned && s.recountInfo?.reason && (
-                            <div style={{ fontSize: '0.78rem', color: '#c5221f', marginTop: '0.2rem' }}>
-                              Quản lý trả về: {s.recountInfo.reason}. Đã có phiên kiểm lại mới trong danh sách.
-                            </div>
-                          )}
                           {s.instructions && (
                             <div style={{ fontSize: '0.78rem', color: 'var(--ara-text-muted)', fontStyle: 'italic', marginTop: '0.2rem' }}>
                               Lưu ý: {s.instructions}
@@ -609,10 +602,10 @@ export default function GarmentStocktakeExecutionPage() {
                             borderRadius: '999px',
                             fontSize: '0.78rem',
                             fontWeight: 700,
-                            background: isReturned ? '#fce8e6' : isDoing ? '#fff0da' : isReview ? '#e8f0fe' : isClosed ? '#e6f4ea' : '#f1f3f4',
-                            color: isReturned ? '#c5221f' : isDoing ? '#8a5500' : isReview ? '#1a73e8' : isClosed ? '#137333' : '#5f6368',
+                            background: isDoing ? '#fff0da' : isReview ? '#e8f0fe' : isClosed ? '#e6f4ea' : '#f1f3f4',
+                            color: isDoing ? '#8a5500' : isReview ? '#1a73e8' : isClosed ? '#137333' : '#5f6368',
                           }}>
-                            {isReturned ? 'Bị trả về · kiểm lại' : isDoing ? 'Đang kiểm kê' : isReview ? 'Chờ quản lý duyệt' : s.status === 'APPROVED_PENDING_ADJUSTMENT' ? 'Đã duyệt' : s.status === 'CANCELLED' ? 'Đã hủy' : isClosed ? 'Đã hoàn tất' : 'Chờ kiểm kê'}
+                            {isDoing ? 'Đang kiểm kê' : isReview ? 'Chờ quản lý duyệt' : s.status === 'APPROVED_PENDING_ADJUSTMENT' ? 'Đã duyệt' : s.status === 'CANCELLED' ? 'Đã hủy' : isClosed ? 'Đã hoàn tất' : 'Chờ kiểm kê'}
                           </span>
                         </td>
                         <td style={{ padding: '1rem', textAlign: 'center' }}>

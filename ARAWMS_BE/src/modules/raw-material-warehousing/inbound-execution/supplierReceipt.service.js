@@ -2,7 +2,7 @@
  * File: supplierReceipt.service.js
  * Author: Duy Anh
  * Date: 2026-10-27
- * Description: Receives supplier materials from the actual delivery document without an inbound plan. Validates inspection, physical objects, capacity, and inventory in one transaction.
+ * Mô tả: UC-062, UC-063 - Nhận nguyên phụ liệu của nhà cung cấp theo chứng từ giao thực tế, không cần kế hoạch nhập. Kiểm tra kết quả kiểm hàng, cuộn/lô thật, sức chứa và tồn kho trong một transaction.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
@@ -27,6 +27,7 @@ import { validateInboundRequestReceipt, applyInboundRequestReceipt } from './tec
 import { isFractionalMaterialUnit, isValidMaterialUnitForType, normalizeMaterialUnit } from '../../../common/constants/materialUnits.js';
 import { canAccessLocation, locationScopeFilter } from '../../../common/services/warehouseAccess.js';
 
+// Các hàm tiện ích: chuyển id, làm tròn, so sánh số lượng, ném lỗi, kiểm tra quyền vị trí, kiểm tra số lượng theo đơn vị
 const id = (value) => String(value || '');
 const round = (value) => Math.round((Number(value) + Number.EPSILON) * 1000) / 1000;
 const same = (a, b) => Math.abs(round(a) - round(b)) < 0.001;
@@ -43,9 +44,10 @@ const stockQuantity = (value, unit, field) => {
   `${field} không hợp lệ theo đơn vị ${unit}`, 'INVALID_QUANTITY');
   return round(numeric);
 };
+// Chuẩn hóa mã chứng từ giao (bỏ khoảng trắng thừa, viết hoa)
 const deliveryCode = (value) => String(value || '').trim().replace(/\s+/g, ' ').toUpperCase();
 
-/** Keeps the original inspection attribution when a request-linked receipt is edited or confirmed. */
+/** Giữ nguyên thông tin người kiểm hàng gốc khi phiếu nhập gắn với yêu cầu được sửa hoặc xác nhận. */
 const restoreRequestInspection = (request, lines) => {
   const sources = request.requestLines?.length ? request.requestLines : request.receiptLines || [];
   for (const line of lines) {
@@ -60,13 +62,13 @@ const restoreRequestInspection = (request, lines) => {
   }
 };
 
-/** Returns the selectable catalog and locations already scoped to the user's warehouse access. */
+/** Trả về danh mục và các vị trí kho mà người dùng được phép thao tác, để chọn trên form. */
 export async function getSupplierReceiptOptions(user) {
   const [base, materials, usedNames] = await Promise.all([getReceiptOptions(user), RawMaterial.find({
     isActive: true, isDeleted: { $ne: true },
   }).select('materialCode materialName materialType category color widthCm gsm unit unitCost requiresWeightKg').sort({ materialCode: 1 }).lean(),
   getRecentExternalSupplierNames(user)]);
-  // Names that now match a catalog supplier are already suggested through `suppliers`.
+  // Các tên hiện đã khớp với nhà cung cấp trong danh mục thì đã được gợi ý qua `suppliers`.
   const catalog = new Set((base.suppliers || []).map((item) => supplierNameKey(item.supplierName)));
   const externalSuppliers = usedNames.filter((name) => !catalog.has(supplierNameKey(name)))
     .slice(0, EXTERNAL_SUPPLIER_SUGGESTION_LIMIT);
@@ -74,14 +76,15 @@ export async function getSupplierReceiptOptions(user) {
 }
 
 const EXTERNAL_SUPPLIER_SUGGESTION_LIMIT = 200;
+// Chuẩn hóa tên nhà cung cấp để so sánh không phân biệt hoa thường / khoảng trắng
 const supplierNameKey = (value) => String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi');
 
 /**
- * Reads supplier names typed freely on unplanned receipts (no catalog supplierId), newest first.
- * Names are deduplicated case-insensitively in JS because Mongo's $toLower does not handle Vietnamese letters.
+ * Đọc các tên nhà cung cấp được gõ tự do trên phiếu nhập ngoài kế hoạch (không có supplierId), mới nhất trước.
+ * Loại trùng không phân biệt hoa thường bằng JS vì $toLower của Mongo không xử lý đúng chữ tiếng Việt.
  */
 async function getRecentExternalSupplierNames(user) {
-  // aggregate() skips Mongoose casting, so the warehouse scope must be converted to ObjectIds here.
+  // aggregate() không ép kiểu của Mongoose, nên phạm vi kho phải đổi sang ObjectId tại đây.
   const scope = locationScopeFilter('receivingLocationId', user);
   if (scope.receivingLocationId) scope.receivingLocationId = { $in: (scope.receivingLocationId.$in || [])
     .filter((value) => mongoose.isValidObjectId(value)).map((value) => new mongoose.Types.ObjectId(String(value))) };
@@ -91,7 +94,7 @@ async function getRecentExternalSupplierNames(user) {
     { $group: { _id: { $trim: { input: '$purchaseSourceName' } }, lastUsedAt: { $max: '$createdAt' } } },
     { $match: { _id: { $ne: '' } } },
     { $sort: { lastUsedAt: -1 } },
-    // Headroom for case/space variants and catalog matches removed after grouping.
+    // Lấy dư thêm để bù các biến thể hoa thường / khoảng trắng và các tên trùng danh mục bị loại sau khi gom nhóm.
     { $limit: EXTERNAL_SUPPLIER_SUGGESTION_LIMIT * 3 },
   ]);
   const seen = new Set();
@@ -106,7 +109,7 @@ async function getRecentExternalSupplierNames(user) {
   return names;
 }
 
-/** Creates a catalog entry explicitly before it may be selected on a receipt. */
+/** Tạo nguyên phụ liệu mới trong danh mục trước khi được chọn trên phiếu nhập. */
 export async function createSupplierMaterial(input) {
   const materialCode = String(input.materialCode || '').trim().toUpperCase();
   const materialName = String(input.materialName || '').trim();
@@ -128,7 +131,7 @@ export async function createSupplierMaterial(input) {
     widthCm, unitCost, requiresWeightKg: input.materialType === 'FABRIC' && input.requiresWeightKg === true });
 }
 
-/** Searches persisted supplier receipts without mixing quantities of different units. */
+/** UC-063 - Tìm kiếm phiếu nhập đã lưu, không cộng lẫn số lượng của các đơn vị khác nhau. */
 export async function listSupplierReceipts(query, user) {
   const page = query.page == null ? 1 : Number(query.page);
   fail(Number.isSafeInteger(page) && page > 0 && Number.isSafeInteger((page - 1) * 100),
@@ -181,7 +184,7 @@ export async function listSupplierReceipts(query, user) {
   return receipts;
 }
 
-/** Reads an editable or confirmed supplier receipt and the current material names. */
+/** UC-063 - Đọc một phiếu nhập (đang sửa hoặc đã xác nhận) và tên nguyên phụ liệu hiện tại. */
 export async function getSupplierReceipt(receiptId, user) {
   fail(mongoose.isValidObjectId(receiptId), 'Mã phiếu không hợp lệ', 'INVALID_RECEIPT');
   const receipt = await MaterialTicket.findOne({ _id: receiptId, ticketType: 'INBOUND_FROM_SUPPLIER', isDeleted: { $ne: true } })
@@ -193,7 +196,7 @@ export async function getSupplierReceipt(receiptId, user) {
   return { receipt, materials };
 }
 
-/** Recovers a created draft after its HTTP response was lost, without creating another receipt. */
+/** Lấy lại phiếu nháp đã tạo khi response HTTP bị mất, không tạo thêm phiếu mới. */
 export async function getSupplierReceiptByDraftKey(key, user) {
   fail(/^[A-Za-z0-9_-]{8,100}$/.test(String(key || '')), 'Mã tạo phiếu không hợp lệ', 'INVALID_DRAFT_KEY');
   const receipt = await MaterialTicket.findOne({ draftKey: key, ticketType: 'INBOUND_FROM_SUPPLIER',
@@ -202,7 +205,7 @@ export async function getSupplierReceiptByDraftKey(key, user) {
   return getSupplierReceipt(receipt._id, user);
 }
 
-/** Finds matching delivery codes so the manager can review duplicates without blocking legitimate split deliveries. */
+/** Tìm các mã chứng từ giao trùng để quản lý xem lại, không chặn các lần giao tách đợt hợp lệ. */
 export async function findDeliveryMatches(supplierId, code, excludeId) {
   fail(mongoose.isValidObjectId(supplierId), 'Nhà cung cấp không hợp lệ', 'INVALID_SUPPLIER');
   const normalized = deliveryCode(code);
@@ -213,7 +216,7 @@ export async function findDeliveryMatches(supplierId, code, excludeId) {
     .select('ticketCode status receivedAt').limit(10).lean();
 }
 
-/** Builds server-owned inspection lines from active catalog materials. */
+/** Dựng các dòng kiểm hàng do máy chủ quản lý từ các nguyên phụ liệu đang hoạt động trong danh mục. */
 export async function validateSupplierReceiptDraft(input, user, previousReceipt) {
   const direct = input.receiptSource === 'DIRECT';
   fail(!input.inboundRequestId || direct, 'Phiếu theo yêu cầu phải là phiếu nhận trực tiếp', 'REQUEST_SOURCE_INVALID');
@@ -228,7 +231,7 @@ export async function validateSupplierReceiptDraft(input, user, previousReceipt)
     isDeleted: { $ne: true } }).select('_id supplierName').lean() : null;
   fail(!input.supplierId || supplier, 'Nhà cung cấp không còn hoạt động', 'SUPPLIER_UNAVAILABLE', 409);
   const purchaseSourceName = String(input.purchaseSourceName || supplier?.supplierName || '').trim();
-  // Direct (unplanned) receipts may pick a catalog supplier, type an external supplier name, or leave it blank.
+  // Phiếu nhập trực tiếp (ngoài kế hoạch) có thể chọn nhà cung cấp trong danh mục, gõ tên nhà cung cấp ngoài, hoặc để trống.
   fail(!direct || purchaseSourceName.length <= 160, 'Tên nhà cung cấp quá dài', 'PURCHASE_SOURCE_INVALID');
   const purchasedByName = String(input.purchasedByName || user.fullName || '').trim();
   fail(!direct || purchasedByName.length >= 2 && purchasedByName.length <= 120,
@@ -237,12 +240,14 @@ export async function validateSupplierReceiptDraft(input, user, previousReceipt)
   const location = await WarehouseLocation.findOne({ _id: input.receivingLocationId, warehouseType: 'RAW_MATERIAL',
     status: 'ACTIVE', isFrozenForStocktake: false, isDeleted: { $ne: true } }).select('_id zoneCode layoutBin').lean();
   fail(location && accessible(location, user), 'Kho nhận không hoạt động hoặc bạn không có quyền', 'LOCATION_FORBIDDEN', 403);
-  fail(!direct || input.inboundRequestId || location.zoneCode === 'A' && location.layoutBin,
-    'Phiếu ngoài kế hoạch phải nhận tại ô kho Khu A', 'DIRECT_WAREHOUSE_REQUIRED');
+  // UC-062 - [QUẢN LÝ KHU KHO] Phiếu nhập ngoài kế hoạch nhận tại ô kệ của bất kỳ khu nguyên phụ liệu nào
+  // trên sơ đồ (location đã lọc warehouseType RAW_MATERIAL ở trên) trên sơ đồ kho.
+  fail(!direct || input.inboundRequestId || location.layoutBin,
+    'Phiếu ngoài kế hoạch phải nhận tại ô kệ của khu nguyên phụ liệu', 'DIRECT_WAREHOUSE_REQUIRED');
   fail(direct || id(context.plan.supplierId) === id(supplier._id) && id(context.warehouse._id) === id(location._id),
     'Nhà cung cấp hoặc kho nhận không khớp kế hoạch', 'PLAN_RECEIPT_MISMATCH', 409);
-  // The form sends a date-only value in Vietnam time; parsing it as UTC midnight would put
-  // today's date 7 hours in the future between 00:00 and 07:00.
+  // Form gửi giá trị chỉ có ngày theo giờ Việt Nam; nếu hiểu là nửa đêm UTC thì
+  // ngày hôm nay sẽ bị lệch 7 giờ về tương lai trong khoảng 00:00 - 07:00.
   const receivedAt = /^\d{4}-\d{2}-\d{2}$/.test(String(input.receivedAt || ''))
     ? new Date(`${input.receivedAt}T00:00:00+07:00`) : new Date(input.receivedAt);
   fail(input.receivedAt && !Number.isNaN(receivedAt.getTime()) && receivedAt <= new Date(),
@@ -381,7 +386,7 @@ export async function validateSupplierReceiptDraft(input, user, previousReceipt)
     receiptLines: lines, status: hasPending && !input.inboundRequestId ? 'WAITING_QC' : hasObjects ? 'READY_TO_CONFIRM' : 'DRAFT' };
 }
 
-/** Creates a direct supplier receipt with an atomic human-readable code. */
+/** Tạo phiếu nhập trực tiếp với mã dễ đọc được cấp nguyên tử (không trùng). */
 export async function createSupplierReceipt(input, user) {
   const draftKey = String(input.draftKey || '').trim();
   fail(/^[A-Za-z0-9_-]{8,100}$/.test(draftKey), 'Thiếu mã thao tác tạo phiếu', 'DRAFT_KEY_REQUIRED');
@@ -395,7 +400,7 @@ export async function createSupplierReceipt(input, user) {
     return existing;
   }
   const draft = await validateSupplierReceiptDraft(input, user);
-  // All inbound ticket types share the PNNL namespace and must use one atomic counter.
+  // Mọi loại phiếu nhập dùng chung tiền tố PNNL và phải dùng một bộ đếm nguyên tử.
   const ticketCode = await CounterSequence.getNextSequence('MATERIAL_INBOUND_TICKET', 'PNNL', 6);
   try { return await MaterialTicket.create({ ...draft, ticketCode, ticketType: 'INBOUND_FROM_SUPPLIER',
     draftKey, draftFingerprint, createdByManagerId: user._id, receiptVersion: 0 }); }
@@ -409,7 +414,7 @@ export async function createSupplierReceipt(input, user) {
   }
 }
 
-/** Replaces a draft only at its current version. */
+/** Chỉ thay thế bản nháp khi đúng version hiện tại. */
 export async function updateSupplierReceipt(receiptId, input, user) {
   const { receipt } = await getSupplierReceipt(receiptId, user);
   fail(editable.includes(receipt.status), 'Phiếu không còn chỉnh sửa được', 'RECEIPT_LOCKED', 409);
@@ -425,7 +430,7 @@ export async function updateSupplierReceipt(receiptId, input, user) {
   return updated;
 }
 
-/** Keeps cancellation auditable without changing stock. */
+/** Hủy phiếu nhưng vẫn giữ để kiểm toán, không thay đổi tồn kho. */
 export async function cancelSupplierReceipt(receiptId, input, user) {
   const { receipt } = await getSupplierReceipt(receiptId, user);
   fail(editable.includes(receipt.status) && Number(input.expectedVersion) === receipt.receiptVersion,
@@ -436,7 +441,7 @@ export async function cancelSupplierReceipt(receiptId, input, user) {
   return result;
 }
 
-/** Uploads a bounded delivery document and records its immutable URL on an editable receipt. */
+/** Tải lên chứng từ giao (giới hạn dung lượng) và ghi URL cố định vào phiếu nhập còn sửa được. */
 export async function uploadSupplierReceiptAttachment(receiptId, bytes, mimeType, fileName, user) {
   const { receipt } = await getSupplierReceipt(receiptId, user);
   fail(editable.includes(receipt.status), 'Phiếu đã khóa chứng từ', 'RECEIPT_LOCKED', 409);
@@ -478,7 +483,7 @@ export async function uploadSupplierReceiptAttachment(receiptId, bytes, mimeType
   }
 }
 
-/** Rechecks every physical quantity, quality decision, shelf, and capacity at commit time. */
+/** Kiểm tra lại mọi số lượng thật, quyết định chất lượng, kệ và sức chứa tại thời điểm xác nhận. */
 function validateConfirmation(receipt, materials, locations, user) {
   const byMaterial = new Map(materials.map((item) => [id(item._id), item]));
   const byLocation = new Map(locations.map((item) => [id(item._id), item]));
@@ -513,7 +518,7 @@ function validateConfirmation(receipt, materials, locations, user) {
       const value = material.materialType === 'FABRIC' ? object.lengthMeters : object.countedQty;
       fail(value > 0 && ['ACCEPTED', 'REJECTED'].includes(object.quality), 'Cây/lô cần số lượng và kết quả', 'INVALID_OBJECT');
       fail(object.quality !== 'REJECTED' || object.defectReason, 'Cây/lô không đạt cần lý do', 'DEFECT_REASON_REQUIRED');
-      // Author: Duy Anh. Accessory receipts may record counted stock directly; packaging is optional unless one side is supplied.
+      // Author: Duy Anh. Phiếu nhập phụ liệu có thể ghi trực tiếp số lượng đếm được; quy cách đóng gói là tùy chọn trừ khi có nhập một phía.
       // Khổ vải không còn nhập khi nhận hàng (lấy theo khổ của nguyên phụ liệu khi tạo cây vải).
       fail(material.materialType === 'FABRIC' ? (!material.requiresWeightKg || object.weightKg > 0) :
         !object.packageCount && !object.unitsPerPackage || object.packageCount > 0 && object.unitsPerPackage > 0,
@@ -577,7 +582,7 @@ async function notifyReceiptConfirmed(receipt, user) {
   }
 }
 
-/** Confirms the direct receipt exactly once and commits objects, stock, ledger, and audit atomically. */
+/** UC-062 - Xác nhận phiếu nhập trực tiếp đúng một lần và ghi cuộn/lô, tồn kho, sổ kho và nhật ký trong một transaction. */
 export async function confirmSupplierReceipt(receiptId, input, user) {
   fail(mongoose.isValidObjectId(receiptId), 'Mã phiếu không hợp lệ', 'INVALID_RECEIPT');
   const key = String(input.idempotencyKey || '').trim();
@@ -639,13 +644,15 @@ export async function confirmSupplierReceipt(receiptId, input, user) {
           byLocation.get(id(locationId))?.zoneCode === receiving.zoneCode),
         'Hàng đạt phải được phân bổ trong kho của kế hoạch', 'WRONG_PLAN_WAREHOUSE');
       }
+      // Chỉ Quản lý kho chỉ định kệ: mọi cuộn/lô đạt đều phải có kệ ở mọi nguồn
+      // phiếu nhập, để nhân viên kho không bao giờ nhận việc xếp kệ mà không có kệ đích.
+      fail(receipt.receiptLines.every((line) => line.lots.filter((lot) => lot.quality === 'ACCEPTED')
+        .every((lot) => lot.allocations.length > 0 && lot.allocations.every((allocation) => allocation.locationId)) &&
+        line.rolls.filter((roll) => roll.quality === 'ACCEPTED').every((roll) => roll.locationId)),
+      'Cần chọn vị trí dự kiến cho hàng đạt', 'LOCATION_REQUIRED');
       if (direct) {
         fail([...plannedAllocations.keys()].every((locationId) => byLocation.get(locationId)?.zoneCode === receiving.zoneCode),
           'Vị trí dự kiến phải thuộc khu nhận', 'WRONG_RECEIVING_ZONE');
-        fail(receipt.receiptLines.every((line) => line.lots.filter((lot) => lot.quality === 'ACCEPTED')
-          .every((lot) => lot.allocations.every((allocation) => allocation.locationId)) &&
-          line.rolls.filter((roll) => roll.quality === 'ACCEPTED').every((roll) => roll.locationId)),
-        'Cần chọn vị trí dự kiến cho hàng đạt', 'LOCATION_REQUIRED');
       } else await commitDeliveryReceipt(receipt, user, session);
       for (const [locationId, amount] of allocations) {
         const plannedAmount = plannedAllocations.get(locationId) || 0;

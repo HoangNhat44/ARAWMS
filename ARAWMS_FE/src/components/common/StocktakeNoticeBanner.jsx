@@ -32,7 +32,7 @@ export default function StocktakeNoticeBanner({ role }) {
     const where = `${WAREHOUSE[item.warehouseType] || 'Kho'}${item.zoneCode ? ` · khu ${item.zoneCode}` : ''}`;
     const when = `${day(item.scheduledAt)} · ${clock(item.scheduledAt)} – ${clock(item.dueAt)}`;
     return <div key={item._id} className={`stocktake-notice${item.active ? ' is-active' : ''}`}>
-      <strong>{item.active ? 'Đang kiểm kê' : 'Lịch kiểm kê'} {item.sessionCode}{item.recountOfSessionId ? ' (kiểm lại)' : ''}</strong>
+      <strong>{item.active ? 'Đang kiểm kê' : 'Lịch kiểm kê'} {item.sessionCode}</strong>
       <span>{where} · {when}</span>
       {role === 'GARMENT_TECHNICIAN'
         ? <span>Bạn được giao kiểm kê đợt này. <Link to="/garment/stocktake-execution">Mở danh sách kiểm kê</Link></span>

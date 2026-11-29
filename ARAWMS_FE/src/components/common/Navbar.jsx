@@ -17,7 +17,6 @@ import { Avatar, Button, Dropdown } from 'antd';
 import {
   LogOut,
   User as UserIcon,
-  LogIn,
   ShieldCheck,
   SlidersHorizontal,
   Box,
@@ -128,8 +127,8 @@ export default function Navbar() {
               </li>
             ))}
 
-            {/* User Account Dropdown hoặc Đăng nhập */}
-            {user ? (
+            {/* UC-001, UC-002 - Menu tài khoản của người đã đăng nhập (trang đăng nhập không hiện nút Đăng nhập) */}
+            {user && (
               <li>
                 <Dropdown
                   menu={{ items: profileMenuItems }}
@@ -184,25 +183,6 @@ export default function Navbar() {
                     </span>
                   </Button>
                 </Dropdown>
-              </li>
-            ) : (
-              <li>
-                <Link
-                  to="/login"
-                  className="btn-ara-primary"
-                  style={{
-                    padding: '0.45rem 1.15rem',
-                    fontSize: '0.85rem',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.35rem',
-                    textDecoration: 'none',
-                    borderRadius: 'var(--radius-sm)',
-                  }}
-                >
-                  <LogIn size={15} />
-                  <span>Đăng nhập</span>
-                </Link>
               </li>
             )}
           </ul>

@@ -1,4 +1,6 @@
+import mongoose from 'mongoose';
 import * as notificationService from './notification.service.js';
+import { httpError } from '../../common/utils/httpError.js';
 
 // Role và user luôn lấy từ phiên đăng nhập để không đọc được thông báo của role/người khác.
 const viewer = (req) => ({ role: req.user?.roleCode || 'ACCOUNTANT', userId: req.user?._id || null });
@@ -27,6 +29,7 @@ export const getNotifications = async (req, res, next) => {
 export const markRead = async (req, res, next) => {
   try {
     const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) throw httpError(400, 'Mã thông báo không hợp lệ.');
     const updated = await notificationService.markNotificationAsRead(id, req.user?._id);
     return res.status(200).json({
       success: true,
