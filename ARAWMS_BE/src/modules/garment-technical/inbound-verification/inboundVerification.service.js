@@ -96,6 +96,14 @@ const attachLotsToMaterialTicket = async (ticket, user) => {
   return createdLots;
 };
 
+const HIDDEN_CONTRACT_STATUSES = [
+  'DRAFT_FRAMEWORK',
+  'PENDING_OWNER_APPROVAL',
+  'TERMINATED',
+  'CANCELLED',
+  'SUPERSEDED',
+];
+
 /**
  * Returns options for dropdowns (suppliers, materials, contracts, locations)
  */
@@ -103,7 +111,7 @@ export const getInboundVerificationOptions = async () => {
   const [suppliers, materials, contracts, locations] = await Promise.all([
     Supplier.find({ isActive: true }).select('supplierCode supplierName phone contactName address').lean(),
     RawMaterial.find({ isActive: true }).select('materialCode materialName materialType category unit color unitCost gsm widthCm').lean(),
-    SupplierContract.find({ status: { $in: ['ACTIVE', 'APPROVED', 'DRAFT_FRAMEWORK'] } }).select('contractCode title supplierId status').lean(),
+    SupplierContract.find({ status: 'ACTIVE' }).select('contractCode title supplierId status').lean(),
     WarehouseLocation.find({ warehouseType: 'RAW_MATERIAL', status: 'ACTIVE' }).select('locationCode barcode zoneCode rackCode shelfCode').lean(),
   ]);
 
@@ -113,9 +121,19 @@ export const getInboundVerificationOptions = async () => {
 /**
  * List MaterialInboundPlans with filtering and statistics.
  * Each MaterialInboundPlan is returned as exactly 1 row, containing its full batches array.
+ * Only displays plans belonging to active/verifiable contracts (hides DRAFT_FRAMEWORK, PENDING_OWNER_APPROVAL, TERMINATED, CANCELLED, SUPERSEDED).
  */
 export const listInboundPlans = async (query = {}, user) => {
-  const dbFilter = {};
+  const hiddenContractIds = await SupplierContract.find({
+    status: { $in: HIDDEN_CONTRACT_STATUSES },
+  }).distinct('_id');
+
+  const activeContractBaseFilter = {
+    ...(hiddenContractIds.length > 0 ? { contractId: { $nin: hiddenContractIds } } : {}),
+    supersededByPlanId: null,
+  };
+
+  const dbFilter = { ...activeContractBaseFilter };
 
   if (query.status && query.status !== 'ALL') {
     dbFilter.status = query.status;
@@ -135,13 +153,13 @@ export const listInboundPlans = async (query = {}, user) => {
     ];
   }
 
-  // Count by status for quick stats dashboard
+  // Count by status for quick stats dashboard (excluding unactivated-contract plans)
   const [totalScheduled, totalInspection, totalVerified, totalDeviation, totalPlans] = await Promise.all([
-    MaterialInboundPlan.countDocuments({ status: 'SCHEDULED' }),
-    MaterialInboundPlan.countDocuments({ status: 'IN_INSPECTION' }),
-    MaterialInboundPlan.countDocuments({ status: 'VERIFIED_MATCHED' }),
-    MaterialInboundPlan.countDocuments({ status: 'DEVIATION_REPORTED' }),
-    MaterialInboundPlan.countDocuments({}),
+    MaterialInboundPlan.countDocuments({ ...activeContractBaseFilter, status: 'SCHEDULED' }),
+    MaterialInboundPlan.countDocuments({ ...activeContractBaseFilter, status: 'IN_INSPECTION' }),
+    MaterialInboundPlan.countDocuments({ ...activeContractBaseFilter, status: 'VERIFIED_MATCHED' }),
+    MaterialInboundPlan.countDocuments({ ...activeContractBaseFilter, status: 'DEVIATION_REPORTED' }),
+    MaterialInboundPlan.countDocuments({ ...activeContractBaseFilter, status: { $nin: ['RESOLVED_SUPERSEDED', 'CANCELLED'] } }),
   ]);
 
   const rawPlans = await MaterialInboundPlan.find(dbFilter)
@@ -219,6 +237,14 @@ export const getInboundPlanDetails = async (planId) => {
     throw err;
   }
 
+  if (plan.contractId && HIDDEN_CONTRACT_STATUSES.includes(plan.contractId.status)) {
+    const err = new Error(
+      `Hợp đồng [${plan.contractId.contractCode}] không ở trạng thái hoạt động nên kế hoạch này không hiển thị cho bộ phận kỹ thuật.`
+    );
+    err.status = 403;
+    throw err;
+  }
+
   const relatedTickets = await MaterialTicket.find({ inboundPlanId: actualPlanId })
     .select('ticketCode ticketType status supplierDeliveryCode receivedAt receiptLines createdAt deliveryBatchId receiptNote')
     .populate('receiptLines.rawMaterialId', 'materialCode materialName unit')
@@ -272,14 +298,18 @@ export const verifyInboundPlan = async (planId, payload = {}, user) => {
     throw err;
   }
 
-  // 2. Kiểm tra trạng thái Hợp đồng: chỉ xem nếu hợp đồng đã có phiên bản mới hoặc đã hủy / chấm dứt
+  // 2. Kiểm tra trạng thái Hợp đồng: chỉ cho phép nghiệm thu khi hợp đồng đang hoạt động (ACTIVE hoặc DEVIATION_FLAGGED)
   if (plan.contractId) {
     const contract = await SupplierContract.findById(plan.contractId).select('status contractCode versionNumber isLatestVersion');
-    if (contract && ['SUPERSEDED', 'CANCELLED', 'TERMINATED'].includes(contract.status)) {
-      let cMsg = 'đã có phiên bản mới thay thế';
-      if (contract.status === 'CANCELLED') cMsg = 'đã bị hủy';
-      if (contract.status === 'TERMINATED') cMsg = 'đã chấm dứt hiệu lực';
-      const err = new Error(`Hợp đồng kinh tế [${contract.contractCode}] ${cMsg}. Kỹ thuật viên chỉ có quyền xem dữ liệu, không thể thực hiện nghiệm thu KCS.`);
+    if (contract && !['ACTIVE', 'DEVIATION_FLAGGED'].includes(contract.status)) {
+      let cMsg = 'chưa được kích hoạt hoạt động';
+      if (contract.status === 'DRAFT_FRAMEWORK') cMsg = 'đang ở bản thảo khung (chưa hoạt động)';
+      else if (contract.status === 'PENDING_OWNER_APPROVAL') cMsg = 'đang chờ phê duyệt (chưa hoạt động)';
+      else if (contract.status === 'SUPERSEDED') cMsg = 'đã có phiên bản mới thay thế';
+      else if (contract.status === 'CANCELLED') cMsg = 'đã bị hủy';
+      else if (contract.status === 'TERMINATED') cMsg = 'đã chấm dứt hiệu lực';
+      else if (contract.status === 'COMPLETED') cMsg = 'đã hoàn tất';
+      const err = new Error(`Hợp đồng kinh tế [${contract.contractCode}] ${cMsg}. Kỹ thuật viên không thể thực hiện nghiệm thu KCS.`);
       err.status = 400;
       throw err;
     }

@@ -34,6 +34,7 @@ const SellerRmaRefundModal = ({ isOpen, rmaId, onClose }) => {
   const [rma, setRma] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [previewDoc, setPreviewDoc] = useState(null);
 
   const loadRma = useCallback(async () => {
     if (!rmaId) return;
@@ -67,6 +68,7 @@ const SellerRmaRefundModal = ({ isOpen, rmaId, onClose }) => {
       : rma?.refundRequest?.voucherId?.supportingDocuments) || [];
 
   return (
+    <>
     <Modal show={isOpen} onHide={onClose} size="lg" centered scrollable>
       <Modal.Header closeButton style={{ backgroundColor: '#FFFFFF', borderBottom: '1px solid #C8B9A6' }}>
         <Modal.Title as="h6" className="fw-bold d-flex align-items-center gap-2">
@@ -212,20 +214,20 @@ const SellerRmaRefundModal = ({ isOpen, rmaId, onClose }) => {
                       }}
                     >
                       {proofDocs.map((doc, idx) => (
-                        <a
+                        <button
                           key={idx}
-                          href={doc.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="border rounded overflow-hidden d-block bg-light"
-                          title={doc.name || `Chứng từ ${idx + 1}`}
+                          type="button"
+                          onClick={() => setPreviewDoc({ url: doc.url, name: doc.name || `Chung_tu_chuyen_khoan_${idx + 1}.jpg` })}
+                          className="border rounded overflow-hidden d-block bg-light p-0 text-start"
+                          style={{ cursor: 'zoom-in', width: '100%' }}
+                          title="Nhấn để xem ảnh phóng to"
                         >
                           <img
                             src={doc.url}
                             alt={doc.name || `Chứng từ chuyển khoản ${idx + 1}`}
                             style={{ width: '100%', height: 150, objectFit: 'cover', display: 'block' }}
                           />
-                        </a>
+                        </button>
                       ))}
                     </div>
                   ) : (
@@ -244,6 +246,45 @@ const SellerRmaRefundModal = ({ isOpen, rmaId, onClose }) => {
         </Button>
       </Modal.Footer>
     </Modal>
+
+    {/* Lightbox phóng to ảnh chứng từ chuyển khoản (hỗ trợ cả ảnh base64 data URL) */}
+    <Modal
+      show={Boolean(previewDoc)}
+      onHide={() => setPreviewDoc(null)}
+      size="lg"
+      centered
+      style={{ zIndex: 1080 }}
+    >
+      <Modal.Header closeButton style={{ backgroundColor: '#FFFFFF', borderBottom: '1px solid #C8B9A6' }}>
+        <Modal.Title as="h6" className="fw-bold mb-0 text-truncate">
+          {previewDoc?.name || 'Ảnh chứng từ chuyển khoản'}
+        </Modal.Title>
+      </Modal.Header>
+      <Modal.Body className="text-center p-3" style={{ backgroundColor: '#141210' }}>
+        {previewDoc?.url && (
+          <img
+            src={previewDoc.url}
+            alt={previewDoc.name || 'Chứng từ chuyển khoản'}
+            style={{ maxWidth: '100%', maxHeight: '75vh', objectFit: 'contain', borderRadius: 6 }}
+          />
+        )}
+      </Modal.Body>
+      <Modal.Footer style={{ backgroundColor: '#FFFFFF' }}>
+        {previewDoc?.url && (
+          <a
+            href={previewDoc.url}
+            download={previewDoc.name || 'chung-tu-chuyen-khoan.jpg'}
+            className="btn btn-outline-primary btn-sm"
+          >
+            Tải ảnh xuống
+          </a>
+        )}
+        <Button variant="secondary" size="sm" onClick={() => setPreviewDoc(null)}>
+          Đóng
+        </Button>
+      </Modal.Footer>
+    </Modal>
+    </>
   );
 };
 

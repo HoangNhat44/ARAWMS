@@ -87,6 +87,7 @@ export default function AccountantRefundRequestsPanel({
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState('');
+  const [previewDoc, setPreviewDoc] = useState(null);
 
   // Reject mode inside modal
   const [rejecting, setRejecting] = useState(false);
@@ -618,19 +619,28 @@ export default function AccountantRefundRequestsPanel({
                   {existingProofs.length > 0 ? (
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}>
                       {existingProofs.map((doc, idx) => (
-                        <a
+                        <button
                           key={idx}
-                          href={doc.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{ border: '1px solid #C8B9A6', borderRadius: 6, overflow: 'hidden', display: 'block' }}
+                          type="button"
+                          onClick={() => setPreviewDoc({ url: doc.url, name: doc.name || `Chung_tu_${idx + 1}.jpg` })}
+                          style={{
+                            border: '1px solid #C8B9A6',
+                            borderRadius: 6,
+                            overflow: 'hidden',
+                            display: 'block',
+                            padding: 0,
+                            background: '#FFFFFF',
+                            cursor: 'zoom-in',
+                            width: '100%',
+                          }}
+                          title="Nhấn để xem ảnh phóng to"
                         >
                           <img
                             src={doc.url}
                             alt={doc.name || `Chứng từ ${idx + 1}`}
                             style={{ width: '100%', height: 130, objectFit: 'cover', display: 'block' }}
                           />
-                        </a>
+                        </button>
                       ))}
                     </div>
                   ) : (
@@ -698,6 +708,62 @@ export default function AccountantRefundRequestsPanel({
                   Đóng
                 </button>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {previewDoc && (
+        <div
+          className="wms-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          style={{ zIndex: 1100 }}
+          onClick={() => setPreviewDoc(null)}
+        >
+          <div
+            className="wms-modal-dialog wide"
+            style={{ maxWidth: 780 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="wms-modal-header">
+              <h2 className="wms-modal-title" style={{ fontSize: 15 }}>
+                {previewDoc.name || 'Ảnh chứng từ chuyển khoản'}
+              </h2>
+              <button
+                type="button"
+                className="wms-btn wms-btn-default wms-btn-sm"
+                onClick={() => setPreviewDoc(null)}
+              >
+                <X size={16} />
+                Đóng
+              </button>
+            </div>
+            <div
+              className="wms-modal-body"
+              style={{ background: '#141210', textAlign: 'center', padding: 16 }}
+            >
+              <img
+                src={previewDoc.url}
+                alt={previewDoc.name || 'Chứng từ chuyển khoản'}
+                style={{ maxWidth: '100%', maxHeight: '75vh', objectFit: 'contain', borderRadius: 6 }}
+              />
+            </div>
+            <div className="wms-modal-footer">
+              <a
+                href={previewDoc.url}
+                download={previewDoc.name || 'chung-tu-chuyen-khoan.jpg'}
+                className="wms-btn wms-btn-default wms-btn-sm"
+              >
+                Tải ảnh xuống
+              </a>
+              <button
+                type="button"
+                className="wms-btn wms-btn-primary wms-btn-sm"
+                onClick={() => setPreviewDoc(null)}
+              >
+                Đóng
+              </button>
             </div>
           </div>
         </div>

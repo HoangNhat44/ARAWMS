@@ -81,8 +81,10 @@ export default function GarmentCuttingAndRemnantPage() {
 
   // Open Cutting Modal for an issued roll
   const handleOpenCutModal = (roll) => {
-    setReturnPrefill({ barcode: roll.rollBarcode, outboundTicketId: roll.outboundTicketId,
-      nonce: crypto.randomUUID() });
+    setReturnPrefill({
+      barcode: roll.rollBarcode, outboundTicketId: roll.outboundTicketId,
+      nonce: crypto.randomUUID()
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -248,11 +250,7 @@ export default function GarmentCuttingAndRemnantPage() {
             <div style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--ara-noir)' }}>
               Ngưỡng thu hồi vải thừa tối thiểu: <span style={{ color: '#006c4a', fontSize: '1.3rem' }}>{threshold} mét</span>
             </div>
-            <div style={{ fontSize: '0.85rem', color: 'var(--ara-text-muted)', marginTop: '0.15rem' }}>
-              • Phần vải thừa <strong>≥ {threshold} mét</strong>: Gửi yêu cầu nhập lại; kho xác nhận rồi mới cộng tồn và cấp mã riêng cho khúc rời.
-              <br />
-              • Phần vải thừa <strong>&lt; {threshold} mét</strong>: Ghi nhận là phế liệu/vụn vải cắt bỏ, không nhập kho.
-            </div>
+
           </div>
         </div>
 

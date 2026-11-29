@@ -180,7 +180,7 @@ export default function MaterialInboundVerificationPage() {
     if (plan.supersededByPlanId) return true;
 
     const cStatus = plan.contractId?.status;
-    if (cStatus && ['SUPERSEDED', 'CANCELLED', 'TERMINATED'].includes(cStatus)) return true;
+    if (cStatus && ['DRAFT_FRAMEWORK', 'PENDING_OWNER_APPROVAL', 'SUPERSEDED', 'CANCELLED', 'TERMINATED'].includes(cStatus)) return true;
     if (plan.contractId?.isLatestVersion === false) return true;
 
     return false;
@@ -189,6 +189,9 @@ export default function MaterialInboundVerificationPage() {
   const getReadOnlyReason = (plan) => {
     if (!plan) return '';
     const cStatus = plan.contractId?.status;
+    if (['DRAFT_FRAMEWORK', 'PENDING_OWNER_APPROVAL'].includes(cStatus)) {
+      return 'Hợp đồng chưa được kích hoạt hoạt động';
+    }
     if (plan.status === 'RESOLVED_SUPERSEDED' || cStatus === 'SUPERSEDED' || plan.contractId?.isLatestVersion === false) {
       return 'Hợp đồng / Kế hoạch đã có phiên bản mới thay thế';
     }
@@ -209,6 +212,14 @@ export default function MaterialInboundVerificationPage() {
       const fullContract = typeof plan.contractId === 'object' && plan.contractId !== null
         ? plan.contractId
         : null;
+      if (
+        ['RESOLVED_SUPERSEDED', 'CANCELLED'].includes(plan.status) ||
+        plan.supersededByPlanId ||
+        ['DRAFT_FRAMEWORK', 'PENDING_OWNER_APPROVAL', 'TERMINATED', 'CANCELLED', 'SUPERSEDED'].includes(fullContract?.status) ||
+        fullContract?.isLatestVersion === false
+      ) {
+        return;
+      }
 
       const planBaseCode = (plan.planCode || '').replace(/-V\d+$/i, '').trim().toUpperCase();
       const contractBaseCode = (fullContract?.contractCode || '').replace(/-V\d+$/i, '').trim().toUpperCase();
