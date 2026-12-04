@@ -203,6 +203,9 @@ export default function GarmentCuttingAndRemnantPage() {
           <h1 style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--ara-noir)', margin: '0.25rem 0' }}>
             Ghi nhận cắt may & Thu hồi vải thừa hoàn kho
           </h1>
+          <p style={{ color: 'var(--ara-text-muted)', fontSize: '0.9rem', margin: 0 }}>
+            Kỹ thuật viên trực tiếp thực hiện cắt vải, đo phần thừa còn lại và đối chiếu tự động với ngưỡng quy định từ hệ thống.
+          </p>
         </div>
 
         <button
@@ -250,7 +253,11 @@ export default function GarmentCuttingAndRemnantPage() {
             <div style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--ara-noir)' }}>
               Ngưỡng thu hồi vải thừa tối thiểu: <span style={{ color: '#006c4a', fontSize: '1.3rem' }}>{threshold} mét</span>
             </div>
-
+            <div style={{ fontSize: '0.85rem', color: 'var(--ara-text-muted)', marginTop: '0.15rem' }}>
+              • Phần vải thừa <strong>≥ {threshold} mét</strong>: Gửi yêu cầu nhập lại; kho xác nhận rồi mới cộng tồn và cấp mã riêng cho khúc rời.
+              <br />
+              • Phần vải thừa <strong>&lt; {threshold} mét</strong>: Ghi nhận là phế liệu/vụn vải cắt bỏ, không nhập kho.
+            </div>
           </div>
         </div>
 
