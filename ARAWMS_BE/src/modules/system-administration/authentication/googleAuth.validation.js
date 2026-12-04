@@ -19,7 +19,7 @@ export const validateGoogleCredential = (purpose) => (req, res, next) => {
     || typeof body.credential !== 'string' || body.credential.length > 8192
     || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(body.credential)
     || (body.rememberMe !== undefined && typeof body.rememberMe !== 'boolean')) {
-    return next(httpError(400, 'Thông tin xác thực Google không hợp lệ. Vui lòng thử lại.'));
+    return next(httpError(400, 'Thông tin xác thực Google không hợp lệ.'));
   }
   next();
 };
