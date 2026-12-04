@@ -1,0 +1,69 @@
+/*
+ * Stylesheet: sellerOrders.css
+ * Role: SELLER (Nhân viên bán hàng / CSKH)
+ * Module: Quản lý đơn hàng (/seller/orders) — Responsive chống tràn ngang
+ */
+
+.ara-seller-orders-page {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.ara-seller-orders-page .ara-channels-subtabs-bar,
+.ara-seller-orders-page .ara-status-pills-container {
+  flex-wrap: wrap !important;
+  overflow-x: visible !important;
+  row-gap: 6px;
+}
+
+.ara-seller-table-scroll {
+  overflow-x: hidden !important;
+  overflow-y: auto;
+  width: 100%;
+  max-width: 100%;
+}
+
+.ara-seller-table {
+  width: 100% !important;
+  table-layout: fixed;
+  min-width: 0 !important;
+  white-space: normal !important;
+}
+
+.ara-seller-table th {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 9px 7px !important;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.3;
+}
+
+.ara-seller-table td {
+  padding: 9px 7px !important;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+
+.ara-seller-table .col-sticky-end {
+  position: static !important;
+  box-shadow: none !important;
+}
+
+.ara-seller-table .badge {
+  white-space: normal;
+  text-align: center;
+  line-height: 1.25;
+}
+
+@media (max-width: 1200px) {
+  .ara-seller-table th,
+  .ara-seller-table td {
+    padding: 7px 5px !important;
+    font-size: 0.76rem;
+  }
+}

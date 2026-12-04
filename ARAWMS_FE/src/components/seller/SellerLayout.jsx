@@ -193,6 +193,7 @@ export default function SellerLayout() {
           onToggleCollapse={() => setCollapsed((p) => !p)}
           onToggleMobile={() => setMobileOpen((p) => !p)}
           profilePath="/account"
+          liveNotifications
         />
         <main
           className="wms-content-container"

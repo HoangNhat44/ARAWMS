@@ -452,9 +452,6 @@ export default function GarmentStocktakeExecutionPage() {
               <h1 style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--ara-noir)', margin: '0.25rem 0' }}>
                 Lệnh kiểm kê từ Quản lý kho
               </h1>
-              <p style={{ color: 'var(--ara-text-muted)', fontSize: '0.9rem', margin: 0 }}>
-                Tiếp nhận yêu cầu kiểm kê, quét mã vạch kệ kho và đếm số lượng thực tế tại vị trí chỉ định.
-              </p>
             </div>
             <button
               onClick={loadSessions}

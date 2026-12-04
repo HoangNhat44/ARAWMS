@@ -22,12 +22,15 @@ import { sellerService } from '../../services/sellerService';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../hooks/useAuth';
 import CreateRmaModal from '../../components/seller/CreateRmaModal';
+import SellerRmaRefundModal from '../../components/seller/SellerRmaRefundModal';
 import OrderDetailModal from '../../components/seller/OrderDetailModal';
 import QuickOrderModal from '../../components/seller/QuickOrderModal';
 import MarketplaceOrderImportModal from '../../components/seller/MarketplaceOrderImportModal';
 import { SkeletonOrderRow } from '../../components/common/Skeleton';
 import { Icon, Avatar, formatVnd, ORDER_STATUS_VARIANT, ORDER_STATUS_CLASS, EmptyState } from '../../components/seller/SellerUi';
 import { WmsSelect } from '../../components/ui/WmsControls';
+import { getGhnStatusLabel } from '../../utils/ghnStatusLabel';
+import './sellerOrders.css';
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
@@ -67,6 +70,8 @@ const PANCAKE_STATUSES = [
   { key: 'CANCELLED',           label: 'Đã hủy',                            countKey: 'CANCELLED' },
   { key: 'RETURNED',            label: 'Đã hoàn về kho',                    countKey: 'RETURNED' },
   { key: 'RETURN_COMPLETED',    label: 'Hoàn thành công',                   countKey: 'RETURN_COMPLETED' },
+  { key: 'PARTIALLY_RETURNED',  label: 'Hoàn một phần',                     countKey: 'PARTIALLY_RETURNED' },
+  { key: 'RETURN_FAILED',       label: 'Hoàn không thành công',             countKey: 'RETURN_FAILED' },
 ];
 
 /**
@@ -139,17 +144,22 @@ const SellerOrdersPage = () => {
   const [selectedOrderForDetail, setSelectedOrderForDetail] = useState(null);
   const [rmaModalOpen, setRmaModalOpen] = useState(false);
   const [selectedOrderForRma, setSelectedOrderForRma] = useState(null);
+  const [refundRmaId, setRefundRmaId] = useState(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
 
-  // Nhận diện tab từ URL query parameter (ví dụ từ Sidebar click)
+  // Nhận diện tab và rmaId từ URL query parameter (ví dụ khi Seller bấm chuông thông báo)
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const tab = params.get('tab');
+    const rmaIdParam = params.get('rmaId');
     if (tab === 'marketplace_import') {
       setImportModalOpen(true);
     } else if (tab === 'rma_returns') {
       setSubTab('RETURNS');
-      setStatusFilter('RETURN_REQUESTED');
+      setStatusFilter(rmaIdParam ? 'ALL' : 'RETURN_REQUESTED');
+    }
+    if (rmaIdParam) {
+      setRefundRmaId(rmaIdParam);
     }
   }, [location.search]);
 
@@ -436,7 +446,7 @@ const SellerOrdersPage = () => {
   };
 
   return (
-    <div className="seller-orders-workspace d-flex flex-column" style={{ minHeight: 'calc(100vh - 64px)', backgroundColor: 'var(--wms-bg-app, #E8DFD3)' }}>
+    <div className="seller-orders-workspace ara-seller-orders-page d-flex flex-column" style={{ minHeight: 'calc(100vh - 64px)', backgroundColor: 'var(--wms-bg-app, #E8DFD3)' }}>
       {/* ── Top Header Navigation Bar (Enterprise Solid Surface) ─── */}
       <div className="ara-seller-header px-2 px-md-3 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2 flex-shrink-0" style={{ backgroundColor: 'var(--wms-bg-subtle, #F3EDE4)', borderColor: 'var(--wms-border, #C8B9A6)' }}>
         <Stack direction="horizontal" gap={2} className="align-items-center">
@@ -663,11 +673,21 @@ const SellerOrdersPage = () => {
         className="d-none d-md-flex flex-column flex-grow-1 mx-2 mx-md-3 my-2 bg-white border rounded shadow-sm overflow-hidden"
         style={{ borderColor: 'var(--wms-border, #C8B9A6)', minHeight: 480 }}
       >
-        <div className="flex-grow-1 overflow-auto ara-seller-table-scroll" style={{ minHeight: 380, maxHeight: 'calc(100vh - 280px)' }}>
-          <Table hover className="ara-seller-table align-middle mb-0 text-nowrap w-100">
+        <div className="flex-grow-1 ara-seller-table-scroll" style={{ minHeight: 380, maxHeight: 'calc(100vh - 280px)' }}>
+          <Table hover className="ara-seller-table align-middle mb-0 w-100">
+            <colgroup>
+              <col style={{ width: '3%' }} />
+              <col style={{ width: '16%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '16%' }} />
+              <col style={{ width: '21%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '12%' }} />
+              <col style={{ width: '12%' }} />
+            </colgroup>
             <thead className="sticky-top shadow-sm" style={{ zIndex: 10 }}>
               <tr>
-                <th style={{ width: 40, minWidth: 40 }} className="text-center">
+                <th className="text-center">
                   <Form.Check
                     type="checkbox"
                     checked={isAllSelected}
@@ -675,31 +695,27 @@ const SellerOrdersPage = () => {
                     aria-label="Chọn tất cả đơn"
                   />
                 </th>
-                <th style={{ minWidth: 145 }}>Mã đơn & Kênh</th>
-                <th style={{ minWidth: 95 }}>Mã vận đơn</th>
-                <th style={{ minWidth: 110 }}>Thời gian</th>
-                <th style={{ minWidth: 125 }}>Khách hàng</th>
-                <th style={{ minWidth: 105 }}>SĐT</th>
-                <th style={{ minWidth: 120 }}>Nhân viên</th>
-                <th style={{ minWidth: 190 }}>Sản phẩm & Phân loại</th>
-                <th style={{ minWidth: 105 }} className="text-end">Tổng tiền</th>
-                <th style={{ minWidth: 110 }}>Ghi chú</th>
-                <th style={{ minWidth: 145 }} className="text-center">Trạng thái</th>
-                <th style={{ minWidth: 115 }} className="text-center col-sticky-end">Thao tác</th>
+                <th>Mã đơn &amp; Vận đơn</th>
+                <th>Thời gian</th>
+                <th>Khách hàng &amp; SĐT</th>
+                <th>Sản phẩm &amp; Ghi chú</th>
+                <th className="text-end">Tổng tiền</th>
+                <th className="text-center">Trạng thái</th>
+                <th className="text-center">Thao tác</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 [1, 2, 3, 4, 5, 6].map((i) => (
                   <tr key={i}>
-                    <td colSpan="12" className="py-2">
+                    <td colSpan="8" className="py-2">
                       <SkeletonOrderRow />
                     </td>
                   </tr>
                 ))
               ) : filteredOrders.length === 0 ? (
                 <tr>
-                  <td colSpan="12" className="text-center py-5">
+                  <td colSpan="8" className="text-center py-5">
                     <EmptyState icon="bag" title="Không tìm thấy đơn hàng nào phù hợp bộ lọc" />
                   </td>
                 </tr>
@@ -731,7 +747,7 @@ const SellerOrdersPage = () => {
                         />
                       </td>
 
-                      {/* ID & Kênh Nguồn */}
+                      {/* ID, Kênh Nguồn & Mã vận đơn GHN */}
                       <td>
                         <div className="d-flex flex-column gap-1">
                           <div className="ara-code-badge">
@@ -751,132 +767,112 @@ const SellerOrdersPage = () => {
                             <span className="fw-bold">{ord.orderCode || id.slice(-6)}</span>
                           </div>
                           {ord.sourceDetails?.sourceName && (
-                            <span className="badge rounded-pill bg-light text-secondary border text-start" style={{ fontSize: '0.67rem', whiteSpace: 'nowrap' }}>
+                            <span className="badge rounded-pill bg-light text-secondary border text-start" style={{ fontSize: '0.66rem', alignSelf: 'flex-start' }}>
                               {ord.sourceDetails.sourceName}
                             </span>
                           )}
                           {ord.sourceDetails?.externalOrderCode && (
-                            <span className="text-primary fw-medium text-truncate" style={{ maxWidth: 145, fontSize: '0.72rem' }} title={ord.sourceDetails.externalOrderCode}>
+                            <span className="text-primary fw-medium" style={{ fontSize: '0.7rem' }} title={ord.sourceDetails.externalOrderCode}>
                               Mã sàn: {ord.sourceDetails.externalOrderCode}
                             </span>
                           )}
-                        </div>
-                      </td>
-
-                      {/* Mã vận đơn (Tự động lấy từ GHN API) */}
-                      <td onClick={(e) => e.stopPropagation()}>
-                        {waybill ? (
-                          <div className="d-flex flex-column lh-sm">
-                            <span className="fw-semibold text-primary font-monospace" style={{ fontSize: '0.82rem' }}>
-                              {waybill}
-                            </span>
-                            {ord.warehouseFulfillment?.ghnStatus ? (
-                              <span className="text-muted" style={{ fontSize: '0.68rem' }}>
-                                GHN: {ord.warehouseFulfillment.ghnStatus}
+                          <div onClick={(e) => e.stopPropagation()}>
+                            {waybill ? (
+                              <span className="fw-semibold text-primary font-monospace d-inline-block" style={{ fontSize: '0.76rem' }}>
+                                VĐ: {waybill}
                               </span>
+                            ) : ord.orderType !== 'POS_DIRECT' && ord.channel !== 'POS' && ord.channel !== 'POS_OFFLINE' && !['CANCELLED', 'RETURNED', 'RETURN_COMPLETED'].includes(ord.status) ? (
+                              <Button
+                                size="sm"
+                                variant="outline-primary"
+                                className="py-0 px-2 mt-1"
+                                style={{ fontSize: '0.7rem' }}
+                                onClick={async () => {
+                                  try {
+                                    const res = await sellerService.syncOrderWithGhn(id);
+                                    if (res?.success) {
+                                      const wb = res.data?.warehouseFulfillment?.waybillCode || '';
+                                      const chatNotified = res.data?.chatNotified;
+                                      const msg = chatNotified
+                                        ? `Đã lấy mã vận đơn GHN: ${wb} và đã gửi tin nhắn cho khách!`
+                                        : `Đã lấy mã vận đơn GHN: ${wb}`;
+                                      showSuccess(msg, 'Đồng bộ GHN');
+                                      fetchOrders(currentPage);
+                                    }
+                                  } catch (err) {
+                                    showWarning(err.message || 'Không lấy được mã vận đơn GHN');
+                                  }
+                                }}
+                              >
+                                <Icon name="truck" className="me-1" /> Lấy mã GHN
+                              </Button>
                             ) : null}
                           </div>
-                        ) : ord.orderType !== 'POS_DIRECT' && ord.channel !== 'POS' && ord.channel !== 'POS_OFFLINE' && !['CANCELLED', 'RETURNED', 'RETURN_COMPLETED'].includes(ord.status) ? (
-                          <Button
-                            size="sm"
-                            variant="outline-primary"
-                            className="py-0 px-2"
-                            style={{ fontSize: '0.72rem' }}
-                            onClick={async () => {
-                              try {
-                                const res = await sellerService.syncOrderWithGhn(id);
-                                if (res?.success) {
-                                  const waybill = res.data?.warehouseFulfillment?.waybillCode || '';
-                                  const chatNotified = res.data?.chatNotified;
-                                  const msg = chatNotified
-                                    ? `Đã lấy mã vận đơn GHN: ${waybill} và đã gửi tin nhắn cho khách!`
-                                    : `Đã lấy mã vận đơn GHN: ${waybill}`;
-                                  showSuccess(msg, 'Đồng bộ GHN');
-                                  fetchOrders(currentPage);
-                                }
-                              } catch (err) {
-                                showWarning(err.message || 'Không lấy được mã vận đơn GHN');
-                              }
-                            }}
-                          >
-                            <Icon name="truck" className="me-1" /> Lấy mã GHN
-                          </Button>
-                        ) : (
-                          <span className="text-muted opacity-50">-</span>
-                        )}
+                        </div>
                       </td>
 
                       {/* Thời gian */}
                       <td>
                         <div className="d-flex flex-column lh-sm">
-                          <span className="fw-semibold text-dark" style={{ fontSize: '0.82rem' }}>
+                          <span className="fw-semibold text-dark" style={{ fontSize: '0.78rem' }}>
                             {formatDateTime(ord.createdAt)}
                           </span>
                           {ord.updatedAt && ord.updatedAt !== ord.createdAt && (
-                            <span className="text-muted" style={{ fontSize: '0.68rem' }} title={`Cập nhật TT: ${formatDateTime(ord.updatedAt)}`}>
+                            <span className="text-muted" style={{ fontSize: '0.67rem' }} title={`Cập nhật TT: ${formatDateTime(ord.updatedAt)}`}>
                               Sửa: {formatDateTime(ord.updatedAt)}
                             </span>
                           )}
                         </div>
                       </td>
 
-                      {/* Khách hàng */}
+                      {/* Khách hàng & SĐT */}
                       <td>
-                        <div className="d-flex align-items-center gap-2">
-                          <Avatar name={customer.fullName || recipient.name} size={28} />
-                          <span className="fw-semibold text-truncate text-dark" style={{ maxWidth: 120 }} title={customer.fullName || recipient.name}>
-                            {customer.fullName || recipient.name || 'Khách vãng lai'}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* SĐT */}
-                      <td>
-                        <div className="d-flex align-items-center gap-1">
-                          <span className="fw-semibold text-body" style={{ fontSize: '0.82rem' }}>
-                            {recipient.phone || customer.phone || '-'}
-                          </span>
-                          {telco && (
-                            <span
-                              className="badge rounded-pill fw-normal"
-                              style={{ backgroundColor: 'rgba(0,0,0,0.06)', color: '#555', fontSize: '0.65rem', padding: '1px 5px' }}
-                            >
-                              {telco.name}
+                        <div className="d-flex flex-column gap-1">
+                          <div className="d-flex align-items-center gap-1">
+                            <Avatar name={customer.fullName || recipient.name} size={24} />
+                            <span className="fw-semibold text-dark" style={{ fontSize: '0.8rem' }} title={customer.fullName || recipient.name}>
+                              {customer.fullName || recipient.name || 'Khách vãng lai'}
                             </span>
-                          )}
+                          </div>
+                          <div className="d-flex align-items-center gap-1 flex-wrap">
+                            <span className="fw-medium text-secondary" style={{ fontSize: '0.76rem' }}>
+                              {recipient.phone || customer.phone || '-'}
+                            </span>
+                            {telco && (
+                              <span
+                                className="badge rounded-pill fw-normal"
+                                style={{ backgroundColor: 'rgba(0,0,0,0.06)', color: '#555', fontSize: '0.62rem', padding: '1px 5px' }}
+                              >
+                                {telco.name}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </td>
 
-                      {/* Nhân viên phụ trách */}
-                      <td>
-                        <div className="d-flex flex-column lh-sm">
-                          <span className="fw-semibold text-dark text-truncate" style={{ maxWidth: 130, fontSize: '0.82rem' }} title={ord.sellerId?.fullName || ''}>
-                            {ord.sellerId?.fullName || '-'}
-                          </span>
-                          {ord.sellerId?.employeeCode && (
-                            <span className="text-muted" style={{ fontSize: '0.68rem' }}>{ord.sellerId.employeeCode}</span>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Sản phẩm & Phân loại */}
+                      {/* Sản phẩm, Phân loại & Ghi chú */}
                       <td>
                         {ord.items && ord.items.length > 0 ? (
-                          <div className="d-flex flex-column gap-1" style={{ maxWidth: 210 }}>
-                            <span className="fw-semibold text-dark text-truncate" style={{ fontSize: '0.82rem' }} title={firstItem.skuId?.styleName || firstItem.styleName || firstItem.skuCode}>
+                          <div className="d-flex flex-column gap-1">
+                            <span className="fw-semibold text-dark" style={{ fontSize: '0.8rem' }} title={firstItem.skuId?.styleName || firstItem.styleName || firstItem.skuCode}>
                               {firstItem.skuId?.styleName || firstItem.styleName || firstItem.skuCode}
                             </span>
-                            <div className="d-flex align-items-center gap-1">
-                              <span className="badge rounded-pill bg-light text-dark border fw-medium" style={{ fontSize: '0.72rem' }}>
+                            <div className="d-flex align-items-center gap-1 flex-wrap">
+                              <span className="badge rounded-pill bg-light text-dark border fw-medium" style={{ fontSize: '0.68rem' }}>
                                 {firstItem.skuCode || firstItem.skuId?.skuCode}
                               </span>
                               <span className="text-secondary small fw-semibold">x{firstItem.orderedQty}</span>
                               {ord.items.length > 1 && (
-                                <span className="badge rounded-pill" style={{ backgroundColor: '#EBE4DA', color: '#5A524A', fontSize: '0.67rem' }}>
-                                  +{ord.items.length - 1} món khác
+                                <span className="badge rounded-pill" style={{ backgroundColor: '#EBE4DA', color: '#5A524A', fontSize: '0.65rem' }}>
+                                  +{ord.items.length - 1} món
                                 </span>
                               )}
                             </div>
+                            {ord.notes && (
+                              <div className="text-secondary fst-italic" style={{ fontSize: '0.72rem' }} title={ord.notes}>
+                                GC: {ord.notes}
+                              </div>
+                            )}
                           </div>
                         ) : (
                           <span className="text-secondary">-</span>
@@ -884,15 +880,8 @@ const SellerOrdersPage = () => {
                       </td>
 
                       {/* Tổng tiền */}
-                      <td className="text-end fw-bold" style={{ color: 'var(--wms-text-primary, #141210)', fontSize: '0.88rem' }}>
+                      <td className="text-end fw-bold" style={{ color: 'var(--wms-text-primary, #141210)', fontSize: '0.84rem' }}>
                         {formatVnd(totalAmount)}
-                      </td>
-
-                      {/* Ghi chú nội bộ */}
-                      <td>
-                        <div className="text-truncate text-secondary" style={{ maxWidth: 110, fontSize: '0.8rem' }} title={ord.notes || ''}>
-                          {ord.notes || '-'}
-                        </div>
                       </td>
 
                       {/* Trạng thái */}
@@ -901,7 +890,7 @@ const SellerOrdersPage = () => {
                           {renderStatusBadge(ord.status)}
                           {ord.warehouseFulfillment?.ghnStatus && (
                             <span
-                              className="badge rounded-pill font-monospace border"
+                              className="badge rounded-pill border"
                               style={{
                                 backgroundColor: '#EEF2FF',
                                 color: '#3730A3',
@@ -909,17 +898,17 @@ const SellerOrdersPage = () => {
                                 fontSize: '0.66rem',
                                 padding: '2px 6px',
                               }}
-                              title={ord.warehouseFulfillment?.ghnStatusName || ord.warehouseFulfillment?.ghnStatus}
+                              title={getGhnStatusLabel(ord.warehouseFulfillment.ghnStatus, ord.warehouseFulfillment.ghnStatusName)}
                             >
-                              GHN: {ord.warehouseFulfillment.ghnStatus}
+                              GHN: {getGhnStatusLabel(ord.warehouseFulfillment.ghnStatus, ord.warehouseFulfillment.ghnStatusName)}
                             </span>
                           )}
                         </div>
                       </td>
 
-                      {/* Thao tác (Sticky End) */}
-                      <td className="text-center col-sticky-end" onClick={(e) => e.stopPropagation()}>
-                        <Stack direction="horizontal" gap={1} className="justify-content-center">
+                      {/* Thao tác */}
+                      <td className="text-center" onClick={(e) => e.stopPropagation()}>
+                        <Stack direction="horizontal" gap={1} className="justify-content-center flex-wrap">
                           <Button
                             size="sm"
                             variant="light"
@@ -941,6 +930,25 @@ const SellerOrdersPage = () => {
                               title="Tạo yêu cầu Đổi / Trả"
                             >
                               <Icon name="arrow-counterclockwise" className="text-warning" />
+                            </Button>
+                          )}
+                          {ord.linkedReturnRequestId && ord.status !== 'CANCELLED' && (
+                            <Button
+                              size="sm"
+                              variant="light"
+                              className="py-1 px-2 border d-flex align-items-center gap-1"
+                              style={{ borderColor: '#8A6A46', color: '#8A6A46', fontSize: '0.75rem' }}
+                              onClick={() =>
+                                setRefundRmaId(
+                                  typeof ord.linkedReturnRequestId === 'object'
+                                    ? ord.linkedReturnRequestId._id || ord.linkedReturnRequestId.id
+                                    : ord.linkedReturnRequestId
+                                )
+                              }
+                              title="Chọn phụ phí / Gửi Yêu cầu tạo phiếu chi / Xem chứng từ hoàn tiền"
+                            >
+                              <Icon name="cash-coin" />
+                              <span>Hoàn tiền</span>
                             </Button>
                           )}
                         </Stack>
@@ -1299,6 +1307,16 @@ const SellerOrdersPage = () => {
         onRmaCreated={() => {
           showSuccess('Phiếu RMA đã được tạo thành công!', 'Tạo RMA');
           setRmaModalOpen(false);
+          fetchOrders();
+        }}
+      />
+
+      {/* ── Modal Xử lý Phụ phí, Yêu cầu tạo phiếu chi & Xem chứng từ hoàn tiền (RMA) ─── */}
+      <SellerRmaRefundModal
+        isOpen={Boolean(refundRmaId)}
+        rmaId={refundRmaId}
+        onClose={() => setRefundRmaId(null)}
+        onUpdated={() => {
           fetchOrders();
         }}
       />

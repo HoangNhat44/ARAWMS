@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
+import { formatMaterialUnit } from '../../utils/materialUnits';
 import {
   AlertCircle,
   AlertTriangle,
@@ -386,12 +387,13 @@ const InboundPlanningPage = () => {
   const [feedback, setFeedback] = useState(null);
   const [reportingOwner, setReportingOwner] = useState(false);
 
+  // [UC-041] Report Contract Deviation - Trình báo biên bản sai lệch KCS lên Chủ sở hữu (Owner)
   const handleReportToOwner = async (plan) => {
     const planId = plan?._id || plan?.id;
     if (!planId) return;
     if (
       !window.confirm(
-        `Bạn có chắc chắn muốn trình báo biên bản sai lệch KCS của kế hoạch [${plan.planCode}] lên Chủ sở hữu (Owner)?`
+        `Bạn có chắc chắn muốn trình báo biên bản sai lệch KCS của kế hoạch [${plan.planCode}] lên Chủ cửa hàng?`
       )
     ) {
       return;
@@ -399,11 +401,11 @@ const InboundPlanningPage = () => {
     try {
       setReportingOwner(true);
       await accountantProcurementApi.reportDeviationToOwner(planId, {
-        notes: 'Kế toán trình báo biên bản sai lệch kiểm định KCS cần Owner xem xét và phê duyệt phương án giải quyết.',
+        notes: 'Kế toán trình báo biên bản sai lệch kiểm định KCS cần Chủ cửa hàng xem xét và phê duyệt phương án giải quyết.',
       });
       setFeedback({
         type: 'success',
-        text: `Đã gửi báo cáo sai lệch của kế hoạch [${plan.planCode}] lên Chủ sở hữu (Owner) thành công!`,
+        text: `Đã gửi báo cáo sai lệch của kế hoạch [${plan.planCode}] lên Chủ cửa hàng thành công!`,
       });
       if (
         selectedPlanForDetail &&
@@ -418,7 +420,7 @@ const InboundPlanningPage = () => {
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: err.response?.data?.message || 'Không thể gửi báo cáo lên Owner',
+        text: err.response?.data?.message || 'Không thể gửi báo cáo lên Chủ cửa hàng',
       });
     } finally {
       setReportingOwner(false);
@@ -541,6 +543,7 @@ const InboundPlanningPage = () => {
     loadData();
   }, []);
 
+  // [UC-040] Chọn hợp đồng nguồn cho kế hoạch tiếp nhận và tự động nạp danh sách nguyên phụ liệu cam kết
   const handleSelectContract = (contractId) => {
     const found = contracts.find((c) => String(c._id || c.id) === String(contractId));
     setPlanErrors((prev) => {
@@ -551,9 +554,18 @@ const InboundPlanningPage = () => {
     });
 
     if (found && found.status !== 'ACTIVE') {
+      const CONTRACT_STATUS_VI = {
+        DRAFT_FRAMEWORK: 'Bản thảo khung',
+        PENDING_OWNER_APPROVAL: 'Chờ Chủ cửa hàng duyệt',
+        DEVIATION_FLAGGED: 'Cảnh báo sai lệch',
+        TERMINATED: 'Đã chấm dứt',
+        SUPERSEDED: 'Đã thay thế',
+        COMPLETED: 'Đã hoàn tất',
+        CANCELLED: 'Đã hủy',
+      };
       setPlanErrors((prev) => ({
         ...prev,
-        contractId: `Hợp đồng [${found.contractCode}] đang ở trạng thái "${found.status}". Chỉ cho phép chọn Hợp đồng đang có hiệu lực (ACTIVE).`,
+        contractId: `Hợp đồng [${found.contractCode}] đang ở trạng thái "${CONTRACT_STATUS_VI[found.status] || 'Không còn hiệu lực'}". Chỉ cho phép chọn Hợp đồng đang có hiệu lực.`,
       }));
       setPlanForm((prev) => ({
         ...prev,
@@ -602,6 +614,7 @@ const InboundPlanningPage = () => {
     }));
   };
 
+  // [UC-040] Thay đổi số đợt giao hàng và tự động chia đều số lượng từng nguyên phụ liệu qua các đợt
   const handleBatchesCountChange = (newCount) => {
     if (newCount === '') {
       setBatchesCount('');
@@ -625,6 +638,7 @@ const InboundPlanningPage = () => {
     });
   };
 
+  // Cập nhật ngày giao dự kiến hoặc ghi chú của một đợt nhập trong kế hoạch
   const handleBatchFieldChange = (bIdx, field, value) => {
     setBatches((prev) => {
       const next = [...prev];
@@ -643,6 +657,7 @@ const InboundPlanningPage = () => {
     }
   };
 
+  // Chỉnh sửa số lượng mặt hàng của 1 đợt nhập và tự động điền phần còn thiếu vào đợt cuối
   const handleBatchItemQtyChange = (bIdx, itemIdx, value) => {
     const rawVal = value === '' ? '' : Math.max(0, Number(value));
     setBatches((prev) => {
@@ -713,6 +728,7 @@ const InboundPlanningPage = () => {
   };
 
   // Chọn/bỏ chọn cuộn vải hoặc cập nhật số lượng cuộn giao cho từng đợt nhập, đợt cuối cùng tự động nhận tất cả các cuộn còn thiếu
+  // Điều chỉnh số lượng cuộn vải phân bổ cho từng đợt giao trong modal kế hoạch
   const handleBatchRollQtyChange = (bIdx, itemIdx, targetRoll, newRollQty) => {
     setBatches((prev) => {
       const next = prev.map((b) => ({
@@ -838,6 +854,7 @@ const InboundPlanningPage = () => {
     }
   };
 
+  // Bật/tắt chọn một cuộn vải cụ thể đưa vào đợt giao hàng
   const handleToggleBatchRoll = (bIdx, itemIdx, targetRoll) => {
     const targetItem = batches[bIdx]?.expectedItems?.[itemIdx];
     const allRolls = targetItem?.allRolls || [];
@@ -851,6 +868,7 @@ const InboundPlanningPage = () => {
     handleBatchRollQtyChange(bIdx, itemIdx, targetRoll, isCurrentlySelected ? 0 : totalRollQty);
   };
 
+  // Xóa một đợt giao hàng khỏi kế hoạch và tự động cân bằng lại các đợt còn lại
   const handleRemoveBatch = (bIdxToRemove) => {
     if (batches.length <= 1) return;
     const nextCount = batches.length - 1;
@@ -871,6 +889,7 @@ const InboundPlanningPage = () => {
     });
   };
 
+  // Tự động chia đều và cân bằng tổng số lượng các đợt giao đạt 100% cam kết hợp đồng
   const handleAutoBalanceBatches = () => {
     const selectedContract =
       currentContract ||
@@ -917,6 +936,7 @@ const InboundPlanningPage = () => {
       return {
         materialCode: mat.materialCodeSnapshot || mat.rawMaterialId?.materialCode || 'NVL',
         materialName: mat.materialNameSnapshot || mat.rawMaterialId?.materialName || '',
+        color: mat.colorSpec || mat.rawMaterialId?.color || '',
         unit: mat.unitSnapshot || mat.rawMaterialId?.unit || 'METER',
         contractedQty,
         totalAllocated,
@@ -928,6 +948,7 @@ const InboundPlanningPage = () => {
 
   const [highlightedMismatchItem, setHighlightedMismatchItem] = useState(null);
 
+  // Cuộn tới dòng nguyên liệu đang bị lệch tổng số lượng phân bổ trong modal kế hoạch
   const handleScrollToPlanMismatchItem = (targetItemIdx) => {
     const itemIdx =
       targetItemIdx !== undefined
@@ -969,6 +990,7 @@ const InboundPlanningPage = () => {
     }, 3500);
   };
 
+  // Tải lên và đính kèm ảnh chụp hợp đồng giấy/chứng từ vào kế hoạch tiếp nhận
   const handlePhotoUpload = async (e) => {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
@@ -978,11 +1000,11 @@ const InboundPlanningPage = () => {
 
     files.forEach((file) => {
       if (!file.type.startsWith('image/')) {
-        errorMsgs.push(`File "${file.name}" không phải là định dạng hình ảnh hợp lệ.`);
+        errorMsgs.push(`Tệp "${file.name}" không phải là định dạng hình ảnh hợp lệ.`);
         return;
       }
       if (file.size > 10 * 1024 * 1024) {
-        errorMsgs.push(`File "${file.name}" vượt quá dung lượng tối đa 10MB.`);
+        errorMsgs.push(`Tệp "${file.name}" vượt quá dung lượng tối đa 10MB.`);
         return;
       }
       validFiles.push(file);
@@ -1011,6 +1033,7 @@ const InboundPlanningPage = () => {
     e.target.value = '';
   };
 
+  // [UC-044] View Material Inbound Plan - Mở modal xem chi tiết kế hoạch tiếp nhận & lịch sử phiên bản
   const handleOpenDetailModal = async (plan) => {
     setSelectedPlanForDetail(plan);
     const planBaseCode = (plan.planCode || '').replace(/-V\d+$/i, '').trim().toUpperCase();
@@ -1044,6 +1067,7 @@ const InboundPlanningPage = () => {
     }
   };
 
+  // [UC-044] Chuyển đổi xem chi tiết giữa các phiên bản (v1, v2, v3...) trong modal kế hoạch
   const handleSwitchViewingVersion = async (versionPlan) => {
     if (!versionPlan) return;
     setSelectedPlanForDetail(versionPlan);
@@ -1060,6 +1084,7 @@ const InboundPlanningPage = () => {
     }
   };
 
+  // Xóa ảnh chứng từ đính kèm khỏi form kế hoạch tiếp nhận
   const handleRemovePhoto = (photoIndex) => {
     setPlanForm((prev) => ({
       ...prev,
@@ -1067,6 +1092,7 @@ const InboundPlanningPage = () => {
     }));
   };
 
+  // [UC-040] Schedule Material Inbound Plan - Mở form tạo phiên bản mới (v2, v3...) điều chỉnh lịch giao
   const handleOpenAmendModal = async (plan) => {
     setPlanErrors({});
     setFeedback(null);
@@ -1165,6 +1191,7 @@ const InboundPlanningPage = () => {
     setIsModalOpen(true);
   };
 
+  // [UC-040] Schedule Material Inbound Plan - Lưu kế hoạch tiếp nhận / phiên bản điều chỉnh nhiều đợt
   const handleSubmitPlan = async (e) => {
     e.preventDefault();
     const validationResult = validateInboundPlanForm({
@@ -1190,11 +1217,11 @@ const InboundPlanningPage = () => {
     if (!selectedContract) {
       setPlanErrors((prev) => ({
         ...prev,
-        contractId: 'Vui lòng chọn một Hợp đồng đang có hiệu lực (ACTIVE).',
+        contractId: 'Vui lòng chọn một Hợp đồng đang có hiệu lực.',
       }));
       setFeedback({
         type: 'error',
-        text: 'Chỉ được phép lập kế hoạch tiếp nhận cho hợp đồng đang ở trạng thái ACTIVE.',
+        text: 'Chỉ được phép lập kế hoạch tiếp nhận cho hợp đồng đang có hiệu lực.',
       });
       return;
     }
@@ -1343,6 +1370,7 @@ const InboundPlanningPage = () => {
     return { total, matched, mismatched, resolved };
   }, [plans]);
 
+  // Kiểm tra hợp đồng gắn với kế hoạch này đã bị chấm dứt/hủy hiệu lực hay chưa
   const isPlanContractTerminated = (plan) => {
     if (!plan) return false;
     if (plan.contractId?.status === 'TERMINATED') return true;
@@ -1351,6 +1379,7 @@ const InboundPlanningPage = () => {
     return match?.status === 'TERMINATED';
   };
 
+  // Lấy lý do chấm dứt hiệu lực của hợp đồng liên kết để hiển thị cảnh báo trên kế hoạch
   const getPlanContractTerminationReason = (plan) => {
     if (!plan) return '';
     if (plan.contractId?.terminationReason) return plan.contractId.terminationReason;
@@ -1518,9 +1547,6 @@ const InboundPlanningPage = () => {
           <h1 className="wms-page-title">
             Lập Kế hoạch Lịch trình Tiếp nhận Nguyên liệu
           </h1>
-          <p className="wms-page-subtitle">
-            Lên lịch các đợt giao hàng nguyên phụ liệu từ Hợp đồng để Kỹ thuật viên may (Garment Technician) đối chiếu số lượng và kiểm định KCS khi hàng về kho.
-          </p>
         </div>
         <div className="wms-row-actions">
           <button
@@ -1684,11 +1710,12 @@ const InboundPlanningPage = () => {
                     (acc, item) => acc + (Number(item.plannedQty) || 0),
                     0
                   );
-                  const primaryUnit =
+                  const primaryUnit = formatMaterialUnit(
                     plan.expectedItems?.[0]?.unitSnapshot ||
-                    plan.expectedItems?.[0]?.rawMaterialId?.unit ||
-                    plan.expectedItems?.[0]?.unit ||
-                    'METER';
+                      plan.expectedItems?.[0]?.rawMaterialId?.unit ||
+                      plan.expectedItems?.[0]?.unit,
+                    'Mét'
+                  );
                   const photosCount = plan.physicalContractPhotos?.length || 0;
                   const hasBatches = Array.isArray(plan.batches) && plan.batches.length > 0;
                   const batchCount = hasBatches ? plan.batches.length : (plan.totalBatches || 1);
@@ -1873,9 +1900,9 @@ const InboundPlanningPage = () => {
                                 <span
                                   className="wms-status-badge wms-status-completed"
                                   style={{ fontSize: '11px', padding: '2px 6px', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
-                                  title={`Đã trình báo Owner lúc ${formatDate(plan.reportedToOwner.reportedAt)}`}
+                                  title={`Đã trình báo Chủ cửa hàng lúc ${formatDate(plan.reportedToOwner.reportedAt)}`}
                                 >
-                                  <CheckCircle2 size={11} /> Đã báo Owner
+                                  <CheckCircle2 size={11} /> Đã báo Chủ cửa hàng
                                 </span>
                               ) : (
                                 <button
@@ -1883,11 +1910,11 @@ const InboundPlanningPage = () => {
                                   className="wms-btn wms-btn-danger wms-btn-xs"
                                   onClick={() => handleReportToOwner(plan)}
                                   disabled={reportingOwner}
-                                  title="Trình báo biên bản sai lệch KCS này lên Chủ sở hữu (Owner)"
+                                  title="Trình báo biên bản sai lệch KCS này lên Chủ cửa hàng"
                                   style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}
                                 >
                                   <Send size={11} />
-                                  <span>Trình báo Owner</span>
+                                  <span>Trình báo Chủ cửa hàng</span>
                                 </button>
                               )
                             )}
@@ -1925,10 +1952,11 @@ const InboundPlanningPage = () => {
                                       (acc, item) => acc + (Number(item.plannedQty) || 0),
                                       0
                                     );
-                                    const vUnit =
+                                    const vUnit = formatMaterialUnit(
                                       vPlan.expectedItems?.[0]?.unitSnapshot ||
-                                      vPlan.expectedItems?.[0]?.rawMaterialId?.unit ||
-                                      'METER';
+                                        vPlan.expectedItems?.[0]?.rawMaterialId?.unit,
+                                      'Mét'
+                                    );
                                     const vIsSuperseded = vPlan.status === 'RESOLVED_SUPERSEDED';
 
                                     return (
@@ -2050,7 +2078,7 @@ const InboundPlanningPage = () => {
                 >
                   <GitBranch size={18} color="var(--wms-primary)" style={{ flexShrink: 0, marginTop: '2px' }} />
                   <div style={{ fontSize: '13px', lineHeight: 1.5 }}>
-                    <strong>Cơ chế Quản lý Phiên bản Kế hoạch (Plan Versioning):</strong> Bạn đang điều chỉnh kế hoạch gốc <strong>[{planForm.originalPlanCode}]</strong> để lưu thành <strong>Phiên bản v{planForm.versionNumber}</strong> ({planForm.planCode}). Phiên bản cũ sẽ được bảo lưu trong lịch sử kiểm toán và chuyển sang trạng thái <em>Đã thay thế (SUPERSEDED)</em>.
+                    <strong>Cơ chế Quản lý Phiên bản Kế hoạch:</strong> Bạn đang điều chỉnh kế hoạch gốc <strong>[{planForm.originalPlanCode}]</strong> để lưu thành <strong>Phiên bản v{planForm.versionNumber}</strong> ({planForm.planCode}). Phiên bản cũ sẽ được bảo lưu trong lịch sử kiểm toán và chuyển sang trạng thái <em>Đã thay thế</em>.
                   </div>
                 </div>
               )}
@@ -2145,7 +2173,7 @@ const InboundPlanningPage = () => {
 
                     <div className={`wms-field wms-field-span-2 ${planErrors.contractId ? 'has-error' : ''}`} style={{ position: 'relative' }}>
                       <label htmlFor="pf-contract" className="wms-label">
-                        Hợp đồng Nguyên phụ liệu (ACTIVE) <span className="wms-required">*</span>
+                        Hợp đồng Nguyên phụ liệu (Đang hiệu lực) <span className="wms-required">*</span>
                       </label>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <select
@@ -2255,7 +2283,7 @@ const InboundPlanningPage = () => {
                           >
                             {filteredActiveContracts.length === 0 ? (
                               <div className="wms-helper-text" style={{ padding: '6px 8px', textAlign: 'center' }}>
-                                Không tìm thấy hợp đồng ACTIVE phù hợp.
+                                Không tìm thấy hợp đồng đang hiệu lực phù hợp.
                               </div>
                             ) : (
                               filteredActiveContracts.map((c) => {
@@ -2584,7 +2612,11 @@ const InboundPlanningPage = () => {
                                   width: '135px',
                                   borderColor: bErr.scheduledDeliveryDate ? '#EF4444' : '#CBD5E1',
                                 }}
-                                min={currentContract?.effectiveFrom ? String(currentContract.effectiveFrom).slice(0, 10) : undefined}
+                                min={(() => {
+                                  const todayIso = new Date().toLocaleDateString('en-CA');
+                                  const effFrom = currentContract?.effectiveFrom ? String(currentContract.effectiveFrom).slice(0, 10) : '';
+                                  return effFrom && effFrom > todayIso ? effFrom : todayIso;
+                                })()}
                                 max={currentContract?.effectiveTo ? String(currentContract.effectiveTo).slice(0, 10) : undefined}
                                 value={batch.scheduledDeliveryDate ? String(batch.scheduledDeliveryDate).slice(0, 10) : ''}
                                 onChange={(e) => handleBatchFieldChange(bIdx, 'scheduledDeliveryDate', e.target.value)}
@@ -2670,7 +2702,14 @@ const InboundPlanningPage = () => {
                                       {it.materialCode || cMat?.materialCodeSnapshot || 'NVL'}
                                     </td>
                                     <td>
-                                      <div>{it.materialName || cMat?.materialNameSnapshot || '—'}</div>
+                                      <div>
+                                        {it.materialName || cMat?.materialNameSnapshot || '—'}
+                                        {(cMat?.colorSpec || cMat?.rawMaterialId?.color || it.rawMaterialId?.color) && (
+                                          <span style={{ color: '#64748B', fontSize: '12px', marginLeft: '6px' }}>
+                                            (Màu: {cMat?.colorSpec || cMat?.rawMaterialId?.color || it.rawMaterialId?.color})
+                                          </span>
+                                        )}
+                                      </div>
                                       {allRolls.length > 0 && totalBatchesLen > 1 && (
                                         <div
                                           onClick={() => {
@@ -2760,12 +2799,12 @@ const InboundPlanningPage = () => {
                                                       }}
                                                     >
                                                       <span>{isSelectedInThisBatch ? '☑' : '☐'}</span>
-                                                      <span>#{rIdx + 1} ({rollLen.toLocaleString('vi-VN')}m/cuộn):</span>
+                                                      <span>#{rIdx + 1} ({rollLen.toLocaleString('vi-VN')} mét/cuộn):</span>
                                                     </span>
 
                                                     {isLastBatchMulti ? (
                                                       <span style={{ fontWeight: 700 }}>
-                                                        {selectedRollQty}/{totalRollQty} cuộn ({(selectedRollQty * rollLen).toLocaleString('vi-VN')}m)
+                                                        {selectedRollQty}/{totalRollQty} cuộn ({(selectedRollQty * rollLen).toLocaleString('vi-VN')} mét)
                                                       </span>
                                                     ) : (
                                                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
@@ -2794,7 +2833,7 @@ const InboundPlanningPage = () => {
                                                         />
                                                         <span>/{totalRollQty} cuộn</span>
                                                         <strong style={{ marginLeft: '2px' }}>
-                                                          ({(selectedRollQty * rollLen).toLocaleString('vi-VN')}m)
+                                                          ({(selectedRollQty * rollLen).toLocaleString('vi-VN')} mét)
                                                         </strong>
                                                       </span>
                                                     )}
@@ -2839,7 +2878,7 @@ const InboundPlanningPage = () => {
                                                 >
                                                   <span>{isSelectedInThisBatch ? '☑' : '☐'}</span>
                                                   <strong>#{rIdx + 1}:</strong>
-                                                  <span>{rollLen.toLocaleString('vi-VN')}m</span>
+                                                  <span>{rollLen.toLocaleString('vi-VN')} mét</span>
                                                   {roll.note && <span style={{ opacity: 0.8, fontStyle: 'italic' }}>({roll.note})</span>}
                                                   {!isSelectedInThisBatch && otherBatchIndex >= 0 && (
                                                     <span style={{ fontSize: '9px', color: '#94A3B8' }}>(Đợt {otherBatchIndex + 1})</span>
@@ -2852,41 +2891,60 @@ const InboundPlanningPage = () => {
                                       )}
                                     </td>
                                     <td style={{ textAlign: 'center' }}>
-                                      {it.unit || cMat?.unitSnapshot || 'METER'}
+                                      {formatMaterialUnit(it.unit || cMat?.unitSnapshot, 'Mét')}
                                     </td>
                                     <td style={{ textAlign: 'right', fontWeight: 600, color: '#475569' }}>
                                       {cQty.toLocaleString('vi-VN')}
                                     </td>
                                     <td style={{ textAlign: 'right', background: '#F0F9FF' }}>
-                                      <input
-                                        id={`plan-batch-input-${bIdx}-item-${itIdx}`}
-                                        type="number"
-                                        className="wms-input"
-                                        style={{
-                                          textAlign: 'right',
-                                          fontWeight: 700,
-                                          color: '#0284C7',
-                                          padding: '4px 8px',
-                                          width: '125px',
-                                          borderColor: itErr || isHighlightedMismatch ? '#EF4444' : '#BAE6FD',
-                                          background: isLastBatchMulti ? '#F1F5F9' : '#FFFFFF',
-                                        }}
-                                        min={0}
-                                        max={cQty}
-                                        readOnly={isLastBatchMulti}
-                                        value={it.plannedQty !== undefined ? it.plannedQty : ''}
-                                        onChange={(e) => handleBatchItemQtyChange(bIdx, itIdx, e.target.value)}
-                                      />
-                                      {isLastBatchMulti && (
-                                        <div style={{ fontSize: '10px', color: '#0369A1', marginTop: '2px', fontWeight: 600 }}>
-                                          Tự động điền phần còn thiếu
-                                        </div>
-                                      )}
-                                      {itErr && (
-                                        <div style={{ fontSize: '11px', color: '#DC2626', marginTop: '2px' }}>
-                                          {itErr}
-                                        </div>
-                                      )}
+                                      {(() => {
+                                        const isRollManaged = allRolls.length > 0;
+                                        const isQtyLocked = isLastBatchMulti || isRollManaged;
+                                        return (
+                                          <>
+                                            <input
+                                              id={`plan-batch-input-${bIdx}-item-${itIdx}`}
+                                              type="number"
+                                              className="wms-input"
+                                              style={{
+                                                textAlign: 'right',
+                                                fontWeight: 700,
+                                                color: '#0284C7',
+                                                padding: '4px 8px',
+                                                width: '125px',
+                                                borderColor: itErr || isHighlightedMismatch ? '#EF4444' : '#BAE6FD',
+                                                background: isQtyLocked ? '#F1F5F9' : '#FFFFFF',
+                                                cursor: isQtyLocked ? 'not-allowed' : 'text',
+                                              }}
+                                              min={0}
+                                              max={cQty}
+                                              readOnly={isQtyLocked}
+                                              disabled={isRollManaged}
+                                              title={isRollManaged ? 'Số lượng được tính tự động từ các cuộn vải đã chọn' : undefined}
+                                              value={it.plannedQty !== undefined ? it.plannedQty : ''}
+                                              onChange={(e) => {
+                                                if (isQtyLocked) return;
+                                                handleBatchItemQtyChange(bIdx, itIdx, e.target.value);
+                                              }}
+                                            />
+                                            {isLastBatchMulti && (
+                                              <div style={{ fontSize: '10px', color: '#0369A1', marginTop: '2px', fontWeight: 600 }}>
+                                                Tự động điền phần còn thiếu
+                                              </div>
+                                            )}
+                                            {!isLastBatchMulti && isRollManaged && (
+                                              <div style={{ fontSize: '10px', color: '#64748B', marginTop: '2px' }}>
+                                                Theo cuộn đã chọn
+                                              </div>
+                                            )}
+                                            {itErr && (
+                                              <div style={{ fontSize: '11px', color: '#DC2626', marginTop: '2px' }}>
+                                                {itErr}
+                                              </div>
+                                            )}
+                                          </>
+                                        );
+                                      })()}
                                     </td>
                                   </tr>
                                 );
@@ -2971,8 +3029,11 @@ const InboundPlanningPage = () => {
                           {allocationBalance.map((bal, idx) => (
                             <tr key={idx} style={{ background: bal.isBalanced ? '#F0FDF4' : '#FEF2F2' }}>
                               <td style={{ fontWeight: 600 }}>{bal.materialCode}</td>
-                              <td>{bal.materialName}</td>
-                              <td style={{ textAlign: 'center' }}>{bal.unit}</td>
+                              <td>
+                                {bal.materialName}
+                                {bal.color && <span style={{ color: '#64748B', marginLeft: '6px' }}>(Màu: {bal.color})</span>}
+                              </td>
+                              <td style={{ textAlign: 'center' }}>{formatMaterialUnit(bal.unit, 'Mét')}</td>
                               <td style={{ textAlign: 'right', fontWeight: 600 }}>
                                 {bal.contractedQty.toLocaleString('vi-VN')}
                               </td>
@@ -3490,6 +3551,11 @@ const InboundPlanningPage = () => {
                                           {it.rawMaterialId?.materialCode || it.materialCode || 'NVL'}
                                         </strong>{' '}
                                         — {it.rawMaterialId?.materialName || it.materialName || '—'}
+                                        {it.rawMaterialId?.color && (
+                                          <span style={{ color: '#64748B', marginLeft: '6px' }}>
+                                            (Màu: {it.rawMaterialId.color})
+                                          </span>
+                                        )}
                                       </div>
                                       {rolls.length > 0 && (
                                         <div style={{
@@ -3519,7 +3585,7 @@ const InboundPlanningPage = () => {
                                                 }}
                                               >
                                                 <strong>{r.rollCode || `C-${String(rIdx + 1).padStart(2, '0')}`}:</strong>
-                                                <span>{Number(r.lengthMeters || 0).toLocaleString('vi-VN')}m</span>
+                                                <span>{Number(r.lengthMeters || 0).toLocaleString('vi-VN')} mét</span>
                                                 {r.note && <span style={{ opacity: 0.8, fontStyle: 'italic' }}>({r.note})</span>}
                                               </span>
                                             ))}
@@ -3528,10 +3594,10 @@ const InboundPlanningPage = () => {
                                       )}
                                     </td>
                                     <td>
-                                      {it.unitSnapshot ||
-                                        it.rawMaterialId?.unit ||
-                                        it.unit ||
-                                        'METER'}
+                                      {formatMaterialUnit(
+                                        it.unitSnapshot || it.rawMaterialId?.unit || it.unit,
+                                        'Mét'
+                                      )}
                                     </td>
                                     <td className="wms-td-number" style={{ fontWeight: 700 }}>
                                       {Number(it.plannedQty || 0).toLocaleString('vi-VN')}
@@ -3610,6 +3676,11 @@ const InboundPlanningPage = () => {
                             <td>
                               <div>
                                 <strong>{matCode}</strong> — {matName}
+                                {item.rawMaterialId?.color && (
+                                  <span style={{ color: '#64748B', marginLeft: '6px' }}>
+                                    (Màu: {item.rawMaterialId.color})
+                                  </span>
+                                )}
                               </div>
                               {allPlanRolls.length > 0 && (
                                 <div style={{
@@ -3639,7 +3710,7 @@ const InboundPlanningPage = () => {
                                         }}
                                       >
                                         <strong>{r.rollCode || `C-${String(rIdx + 1).padStart(2, '0')}`}:</strong>
-                                        <span>{Number(r.lengthMeters || 0).toLocaleString('vi-VN')}m</span>
+                                        <span>{Number(r.lengthMeters || 0).toLocaleString('vi-VN')} mét</span>
                                         {r.note && <span style={{ opacity: 0.8, fontStyle: 'italic' }}>({r.note})</span>}
                                       </span>
                                     ))}
@@ -3647,7 +3718,7 @@ const InboundPlanningPage = () => {
                                 </div>
                               )}
                             </td>
-                            <td>{unit}</td>
+                            <td>{formatMaterialUnit(unit, 'Mét')}</td>
                             <td className="wms-td-number" style={{ fontWeight: 700 }}>
                               {planned.toLocaleString('vi-VN')}
                               {allPlanRolls.length > 0 && (
@@ -3743,7 +3814,13 @@ const InboundPlanningPage = () => {
                         {selectedPlanForDetail.deviationResolution.actionTaken && (
                           <div style={{ fontSize: '12.5px', marginTop: '2px' }}>
                             <strong>Phương án: </strong>
-                            {selectedPlanForDetail.deviationResolution.actionTaken}
+                            {({
+                              AMEND_NEW_VERSION: 'Lập phụ lục & Tạo phiên bản mới',
+                              TERMINATE_CONTRACT: 'Chấm dứt hợp đồng mua bán',
+                              REQUEST_REPLACEMENT: 'Yêu cầu NCC giao bù / đổi hàng',
+                              ACCEPT_WITH_DEDUCTION: 'Chấp nhận và khấu trừ công nợ',
+                              RETURN_TO_SUPPLIER: 'Hoàn trả lô hàng cho nhà cung cấp',
+                            }[selectedPlanForDetail.deviationResolution.actionTaken] || 'Đã giải quyết sai lệch')}
                           </div>
                         )}
                         {selectedPlanForDetail.deviationResolution.resolutionNotes && (
@@ -3762,7 +3839,7 @@ const InboundPlanningPage = () => {
                   </div>
                 ) : (
                   <div className="wms-helper-text" style={{ fontStyle: 'italic', padding: '6px 0' }}>
-                    * Lô hàng đang trong trạng thái chờ cập kho. Kỹ thuật viên may sẽ thực hiện kiểm tra ngoại quan, khổ vải, GSM, độ co rút và kiểm định 4-Point System ngay khi xe giao hàng cập cảng dỡ hàng.
+                    * Lô hàng đang trong trạng thái chờ cập kho. Kỹ thuật viên may sẽ thực hiện kiểm tra ngoại quan, khổ vải, GSM, độ co rút và kiểm định hệ thống 4 điểm ngay khi xe giao hàng cập cảng dỡ hàng.
                   </div>
                 )}
               </div>
@@ -3838,7 +3915,7 @@ const InboundPlanningPage = () => {
                       className="wms-status-badge wms-status-completed"
                       style={{ fontSize: '12px', padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                     >
-                      <CheckCircle2 size={13} /> Đã trình báo Owner ({formatDate(selectedPlanForDetail.reportedToOwner.reportedAt)})
+                      <CheckCircle2 size={13} /> Đã trình báo Chủ cửa hàng ({formatDate(selectedPlanForDetail.reportedToOwner.reportedAt)})
                     </span>
                   ) : (
                     <button
@@ -3849,7 +3926,7 @@ const InboundPlanningPage = () => {
                       style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                     >
                       <Send size={13} />
-                      <span>{reportingOwner ? 'Đang gửi trình báo...' : 'Trình báo lên Owner'}</span>
+                      <span>{reportingOwner ? 'Đang gửi trình báo...' : 'Trình báo lên Chủ cửa hàng'}</span>
                     </button>
                   )
                 )}

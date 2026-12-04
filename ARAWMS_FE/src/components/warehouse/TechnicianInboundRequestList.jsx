@@ -1,4 +1,4 @@
-﻿/* UC-063 - Liệt kê yêu cầu nhập của Kỹ thuật may và các phiếu nhập thuộc từng yêu cầu. */
+/* UC-063 - Liệt kê yêu cầu nhập của Kỹ thuật may và các phiếu nhập thuộc từng yêu cầu. */
 import { useCallback, useEffect, useState } from 'react';
 import { materialInboundService as api } from '../../services/materialInboundService';
 import { getDirectLocalDrafts } from './DirectMaterialReceiptModal';
@@ -58,7 +58,7 @@ export default function TechnicianInboundRequestList({ onReceive, onOpenReceipt,
             <td><strong>{request.ticketCode}</strong>{request.legacyCompleted && <div><small>Phiếu lịch sử</small></div>}</td>
             <td>{request.requestedByTechnicianId?.fullName || (request.legacyCompleted ? 'Chưa lưu người yêu cầu' : '—')}</td>
             <td>{request.requestLines.map((line) => <div key={line.clientLineId || line.rawMaterialId?._id || String(line.rawMaterialId)}>
-              {line.rawMaterialId?.materialName || 'Vật tư không còn trong danh mục'} · {line.supplierNameSnapshot || line.supplierId?.supplierName || 'Chưa rõ nhà cung cấp'}: đã nhận {amount(line.receivedQty)} / {amount(line.acceptedQty ?? line.requestedQty)} {line.rawMaterialId?.unit || ''}
+              {line.rawMaterialId?.materialName || 'Vật tư không còn trong danh mục'} · {line.supplierNameSnapshot || line.supplierId?.supplierName || 'Chưa rõ nhà cung cấp'}: đã nhận {amount(line.receivedQty)} / {amount(line.acceptedQty ?? line.requestedQty)} {materialUnitLabel(line.rawMaterialId?.unit)}
             </div>)}</td>
             <td>{statusName[request.status] || request.status}</td>
             <td>{request.ticketType === 'INBOUND_FROM_PLAN' &&

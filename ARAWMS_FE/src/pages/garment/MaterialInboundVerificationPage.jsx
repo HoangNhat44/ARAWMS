@@ -180,7 +180,7 @@ export default function MaterialInboundVerificationPage() {
     if (plan.supersededByPlanId) return true;
 
     const cStatus = plan.contractId?.status;
-    if (cStatus && ['SUPERSEDED', 'CANCELLED', 'TERMINATED'].includes(cStatus)) return true;
+    if (cStatus && ['DRAFT_FRAMEWORK', 'PENDING_OWNER_APPROVAL', 'SUPERSEDED', 'CANCELLED', 'TERMINATED'].includes(cStatus)) return true;
     if (plan.contractId?.isLatestVersion === false) return true;
 
     return false;
@@ -189,6 +189,9 @@ export default function MaterialInboundVerificationPage() {
   const getReadOnlyReason = (plan) => {
     if (!plan) return '';
     const cStatus = plan.contractId?.status;
+    if (['DRAFT_FRAMEWORK', 'PENDING_OWNER_APPROVAL'].includes(cStatus)) {
+      return 'Hợp đồng chưa được kích hoạt hoạt động';
+    }
     if (plan.status === 'RESOLVED_SUPERSEDED' || cStatus === 'SUPERSEDED' || plan.contractId?.isLatestVersion === false) {
       return 'Hợp đồng / Kế hoạch đã có phiên bản mới thay thế';
     }
@@ -209,6 +212,14 @@ export default function MaterialInboundVerificationPage() {
       const fullContract = typeof plan.contractId === 'object' && plan.contractId !== null
         ? plan.contractId
         : null;
+      if (
+        ['RESOLVED_SUPERSEDED', 'CANCELLED'].includes(plan.status) ||
+        plan.supersededByPlanId ||
+        ['DRAFT_FRAMEWORK', 'PENDING_OWNER_APPROVAL', 'TERMINATED', 'CANCELLED', 'SUPERSEDED'].includes(fullContract?.status) ||
+        fullContract?.isLatestVersion === false
+      ) {
+        return;
+      }
 
       const planBaseCode = (plan.planCode || '').replace(/-V\d+$/i, '').trim().toUpperCase();
       const contractBaseCode = (fullContract?.contractCode || '').replace(/-V\d+$/i, '').trim().toUpperCase();
@@ -335,7 +346,8 @@ export default function MaterialInboundVerificationPage() {
       ? targetBatch.expectedItems
       : (plan.expectedItems || []);
 
-    const items = rawItems.map((item) => {
+    const items = [];
+    rawItems.forEach((item) => {
       const planned = Number(item.plannedQty) || 0;
       const passed = Number(item.actualVerifiedPassedQty);
       const defective = Number(item.actualDefectiveOrShortQty) || 0;
@@ -366,8 +378,8 @@ export default function MaterialInboundVerificationPage() {
 
       // 3. Dự phòng: nếu vẫn chưa có cuộn riêng lẻ nhưng plannedQty > 0 và là vải cuộn (METER/KG hoặc tên có vải/thun)
       if (rolls.length === 0 && planned > 0) {
-        const unit = String(item.material?.unit || item.unitSnapshot || '').toUpperCase();
-        const matName = String(item.material?.materialName || '').toLowerCase();
+        const unit = String(item.rawMaterialId?.unit || item.unitSnapshot || '').toUpperCase();
+        const matName = String(item.rawMaterialId?.materialName || '').toLowerCase();
         if (['METER', 'MET', 'M', 'KG', 'KILOGRAM', 'ROLL'].includes(unit) || matName.includes('vải') || matName.includes('thun')) {
           rolls = [
             {
@@ -382,18 +394,76 @@ export default function MaterialInboundVerificationPage() {
         }
       }
 
-      const totalRollsCount = rolls.reduce((s, r) => s + (Number(r.rollQty ?? 1) || 0), 0);
+      // 4. Tách từng cuộn vải (kể cả khi rollQty > 1) thành các hàng riêng lẻ để KTV kiểm định độc lập
+      const expandedRolls = [];
+      let seq = 1;
+      rolls.forEach((r) => {
+        const rQty = Math.max(1, Math.floor(Number(r.rollQty ?? 1) || 1));
+        const rLen = Number(r.lengthMeters || r.weightKg || 0);
+        for (let k = 0; k < rQty; k++) {
+          const baseCode = r.rollCode
+            ? (rQty > 1 ? `${r.rollCode}-${k + 1}` : r.rollCode)
+            : `C-${String(seq).padStart(2, '0')}`;
+          expandedRolls.push({
+            rollCode: baseCode,
+            rollIndex: seq,
+            plannedQty: rLen,
+            note: r.note || '',
+          });
+          seq += 1;
+        }
+      });
 
-      return {
-        rawMaterialId: rawMatId,
-        material: item.rawMaterialId,
-        plannedQty: planned,
-        actualVerifiedPassedQty: passed > 0 ? passed : (item.actualVerifiedPassedQty === 0 && defective > 0 ? 0 : planned),
-        actualDefectiveOrShortQty: defective,
-        defectReason: item.defectReason || '',
-        rollCount: totalRollsCount || item.rollCount || rolls.length || 0,
-        selectedRolls: rolls,
-      };
+      const expandedSum = expandedRolls.reduce((s, r) => s + r.plannedQty, 0);
+      const canSplitByRoll = expandedRolls.length > 0 && Math.abs(expandedSum - planned) < 0.01;
+
+      if (canSplitByRoll) {
+        let remainingPassed = passed > 0
+          ? passed
+          : (item.actualVerifiedPassedQty === 0 && defective > 0 ? 0 : planned);
+        let remainingDefective = defective;
+
+        expandedRolls.forEach((r) => {
+          const rollPlanned = r.plannedQty;
+          let rollPassed = rollPlanned;
+          let rollDefective = 0;
+
+          if (remainingDefective > 0) {
+            rollPassed = Math.min(rollPlanned, Math.max(0, remainingPassed));
+            rollDefective = Math.max(0, Math.round((rollPlanned - rollPassed) * 1000) / 1000);
+            remainingPassed = Math.max(0, Math.round((remainingPassed - rollPassed) * 1000) / 1000);
+            remainingDefective = Math.max(0, Math.round((remainingDefective - rollDefective) * 1000) / 1000);
+          }
+
+          items.push({
+            rawMaterialId: rawMatId,
+            material: item.rawMaterialId,
+            unitSnapshot: item.unitSnapshot,
+            rollCode: r.rollCode,
+            rollIndex: r.rollIndex,
+            totalRollsInMaterial: expandedRolls.length,
+            rollNote: r.note,
+            plannedQty: rollPlanned,
+            actualVerifiedPassedQty: rollPassed,
+            actualDefectiveOrShortQty: rollDefective,
+            defectReason: rollDefective > 0 ? (item.defectReason || '') : '',
+          });
+        });
+      } else {
+        items.push({
+          rawMaterialId: rawMatId,
+          material: item.rawMaterialId,
+          unitSnapshot: item.unitSnapshot,
+          rollCode: null,
+          rollIndex: null,
+          totalRollsInMaterial: 0,
+          rollNote: '',
+          plannedQty: planned,
+          actualVerifiedPassedQty: passed > 0 ? passed : (item.actualVerifiedPassedQty === 0 && defective > 0 ? 0 : planned),
+          actualDefectiveOrShortQty: defective,
+          defectReason: item.defectReason || '',
+        });
+      }
     });
     setVerificationItems(items);
   };
@@ -413,7 +483,8 @@ export default function MaterialInboundVerificationPage() {
       const pl = Number(it.plannedQty) || 0;
       if (d > 0 || p !== pl) {
         hasDeviation = true;
-        const name = it.material?.materialName || it.materialCodeSnapshot || 'Nguyên phụ liệu';
+        const baseName = it.material?.materialName || it.materialCodeSnapshot || 'Nguyên phụ liệu';
+        const name = it.rollCode ? `${baseName} (${it.rollCode})` : baseName;
         const reason = it.defectReason ? ` (${it.defectReason})` : '';
         defectLines.push(`${name}: Kế hoạch ${pl}, Thực đạt ${p}, Lỗi/thiếu ${d}${reason}`);
       }
@@ -438,15 +509,16 @@ export default function MaterialInboundVerificationPage() {
     if (!selectedPlan) return;
     setModalAlert(null);
 
-    // Ràng buộc bảo toàn số lượng: thực đạt + lỗi/thiếu phải bằng đúng số lượng kế hoạch
+    // Ràng buộc bảo toàn số lượng: thực đạt + lỗi/thiếu phải bằng đúng số lượng kế hoạch của từng dòng/cuộn
     for (let i = 0; i < verificationItems.length; i++) {
       const it = verificationItems[i];
       const planned = Number(it.plannedQty) || 0;
       const passed = Number(it.actualVerifiedPassedQty) || 0;
       const defective = Number(it.actualDefectiveOrShortQty) || 0;
-      const total = passed + defective;
-      const matName = it.material?.materialName || `Dòng #${i + 1}`;
-      if (total !== planned) {
+      const total = Math.round((passed + defective) * 1000) / 1000;
+      const baseName = it.material?.materialName || `Dòng #${i + 1}`;
+      const matName = it.rollCode ? `${baseName} - ${it.rollCode}` : baseName;
+      if (Math.abs(total - planned) >= 0.001) {
         const msg = `Mặt hàng [${matName}]: Tổng số lượng thực đạt (${passed}) + số lượng lỗi/thiếu (${defective}) = ${total}, không khớp với số lượng kế hoạch (${planned}). Vui lòng điều chỉnh để tổng đúng bằng ${planned}.`;
         showModalAlert('error', msg);
         return;
@@ -459,7 +531,8 @@ export default function MaterialInboundVerificationPage() {
       const defectLines = verificationItems
         .filter((it) => Number(it.actualDefectiveOrShortQty) > 0 || Number(it.actualVerifiedPassedQty) !== Number(it.plannedQty))
         .map((it) => {
-          const name = it.material?.materialName || it.materialCodeSnapshot || 'Nguyên phụ liệu';
+          const baseName = it.material?.materialName || it.materialCodeSnapshot || 'Nguyên phụ liệu';
+          const name = it.rollCode ? `${baseName} (${it.rollCode})` : baseName;
           const planned = Number(it.plannedQty) || 0;
           const passed = Number(it.actualVerifiedPassedQty) || 0;
           const short = Number(it.actualDefectiveOrShortQty) || 0;
@@ -472,16 +545,40 @@ export default function MaterialInboundVerificationPage() {
       setDeviationSummary(finalDeviationSummary);
     }
 
+    // Gộp các dòng cuộn cùng nguyên phụ liệu lại theo rawMaterialId để gửi đúng chuẩn API backend
+    const aggregatedMap = new Map();
+    verificationItems.forEach((it) => {
+      const key = String(it.rawMaterialId);
+      const passed = Number(it.actualVerifiedPassedQty) || 0;
+      const defective = Number(it.actualDefectiveOrShortQty) || 0;
+      const reason = String(it.defectReason || '').trim();
+      const formattedReason = reason ? (it.rollCode ? `[${it.rollCode}] ${reason}` : reason) : '';
+
+      if (!aggregatedMap.has(key)) {
+        aggregatedMap.set(key, {
+          rawMaterialId: it.rawMaterialId,
+          actualVerifiedPassedQty: passed,
+          actualDefectiveOrShortQty: defective,
+          defectReasons: formattedReason ? [formattedReason] : [],
+        });
+      } else {
+        const prev = aggregatedMap.get(key);
+        prev.actualVerifiedPassedQty = Math.round((prev.actualVerifiedPassedQty + passed) * 1000) / 1000;
+        prev.actualDefectiveOrShortQty = Math.round((prev.actualDefectiveOrShortQty + defective) * 1000) / 1000;
+        if (formattedReason) prev.defectReasons.push(formattedReason);
+      }
+    });
+
     setActionLoading(true);
     try {
       const payload = {
         batchNumber: selectedBatch?.batchNumber,
         batchId: selectedBatch?._id,
-        verifiedItems: verificationItems.map((it) => ({
-          rawMaterialId: it.rawMaterialId,
-          actualVerifiedPassedQty: Number(it.actualVerifiedPassedQty) || 0,
-          actualDefectiveOrShortQty: Number(it.actualDefectiveOrShortQty) || 0,
-          defectReason: it.defectReason || '',
+        verifiedItems: Array.from(aggregatedMap.values()).map((agg) => ({
+          rawMaterialId: agg.rawMaterialId,
+          actualVerifiedPassedQty: agg.actualVerifiedPassedQty,
+          actualDefectiveOrShortQty: agg.actualDefectiveOrShortQty,
+          defectReason: agg.defectReasons.join('; '),
         })),
         isMatchedWithPlan: isMatched,
         deviationSummary: finalDeviationSummary,
@@ -691,9 +788,6 @@ export default function MaterialInboundVerificationPage() {
           <h1 style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--ara-noir)', margin: 0 }}>
             Kế Hoạch & Nghiệm Thu Nhập Nguyên Phụ Liệu
           </h1>
-          <p style={{ color: 'var(--ara-text-muted)', fontSize: '0.92rem', margin: '0.35rem 0 0', maxWidth: '850px' }}>
-            Tiếp nhận kế hoạch giao hàng từ Kế toán, kiểm định chất lượng thực tế tại cửa kho theo từng đợt nhập, đối chiếu sai lệch và lập phiếu yêu cầu nhập kho gửi Quản lý kho duyệt.
-          </p>
         </div>
 
         <div style={{ display: 'flex', gap: '0.75rem' }}>
@@ -1233,7 +1327,7 @@ export default function MaterialInboundVerificationPage() {
                                     {family.versions.map((v, vIdx) => {
                                       const isCurPrimary = String(v._id || v.id) === String(family.primaryPlan._id || family.primaryPlan.id);
                                       const vTotalQty = (v.expectedItems || []).reduce((s, it) => s + (Number(it.plannedQty) || 0), 0);
-                                      const vUnit = v.expectedItems?.[0]?.unitSnapshot || v.expectedItems?.[0]?.rawMaterialId?.unit || 'METER';
+                                      const vUnit = formatUnitVi(v.expectedItems?.[0]?.unitSnapshot || v.expectedItems?.[0]?.rawMaterialId?.unit || 'METER');
                                       const vContractCode = typeof v.contractId === 'object' ? v.contractId?.contractCode : v.contractCode || '—';
 
                                       return (
@@ -2133,7 +2227,7 @@ export default function MaterialInboundVerificationPage() {
                                     ? item.selectedRolls
                                     : (Array.isArray(item.rollDetails) && item.rollDetails.length > 0 ? item.rollDetails : []);
                                   const isKg = ['KG', 'KILOGRAM'].includes(String(item.rawMaterialId?.unit || item.unitSnapshot || '').toUpperCase());
-                                  const qtyUnit = isKg ? 'kg' : 'm';
+                                  const qtyUnit = isKg ? 'kg' : 'mét';
 
                                   return (
                                   <tr key={iIdx} style={{ borderBottom: '1px solid var(--ara-border-subtle)' }}>
@@ -2466,91 +2560,58 @@ export default function MaterialInboundVerificationPage() {
                         const passed = Number(item.actualVerifiedPassedQty) || 0;
                         const defective = Number(item.actualDefectiveOrShortQty) || 0;
                         const planned = Number(item.plannedQty) || 0;
-                        const totalActual = passed + defective;
-                        const isMismatchSum = totalActual !== planned;
+                        const totalActual = Math.round((passed + defective) * 1000) / 1000;
+                        const isMismatchSum = Math.abs(totalActual - planned) >= 0.001;
                         const isKg = ['KG', 'KILOGRAM'].includes(String(item.material?.unit || item.unitSnapshot || '').toUpperCase());
-                        const qtyUnit = isKg ? 'kg' : 'm';
-                        const rollsCount = (item.selectedRolls || []).reduce((s, r) => s + (Number(r.rollQty ?? 1) || 0), 0);
+                        const qtyUnit = isKg ? 'kg' : 'mét';
 
                         return (
                           <tr
-                            key={idx}
+                            key={`${item.rawMaterialId}-${item.rollCode || idx}`}
                             style={{
                               borderBottom: '1px solid var(--ara-border-subtle)',
                               backgroundColor: isMismatchSum ? '#FFF5F5' : undefined,
                             }}
                           >
                             <td style={{ padding: '0.8rem 0.9rem' }}>
-                              <div style={{ fontWeight: 600, color: 'var(--ara-noir)' }}>
-                                {item.material?.materialName || 'Nguyên liệu'}
-                              </div>
-                              <div style={{ fontSize: '0.75rem', color: 'var(--ara-text-muted)' }}>
-                                Mã: {item.material?.materialCode} · Đơn vị tính: {formatUnitVi(item.material?.unit || item.unitSnapshot || 'METER')}
-                                {item.material?.widthCm ? ` · Khổ: ${item.material.widthCm} cm` : ''}
-                                {item.material?.gsm ? ` · Định lượng: ${item.material.gsm} g/m²` : ''}
-                              </div>
-
-                              {/* Chi tiết từng cuộn vải được giao đợt này giống bên kế toán */}
-                              {item.selectedRolls && item.selectedRolls.length > 0 && (
-                                <div
-                                  style={{
-                                    marginTop: '6px',
-                                    padding: '6px 8px',
-                                    background: '#F0F9FF',
-                                    border: '1px solid #BAE6FD',
-                                    borderRadius: '4px',
-                                  }}
-                                >
-                                  <div
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                <span style={{ fontWeight: 600, color: 'var(--ara-noir)' }}>
+                                  {item.material?.materialName || 'Nguyên liệu'}
+                                </span>
+                                {item.rollCode && (
+                                  <span
                                     style={{
                                       fontSize: '0.74rem',
                                       fontWeight: 700,
+                                      background: '#E0F2FE',
                                       color: '#0369A1',
-                                      marginBottom: '4px',
-                                      display: 'flex',
+                                      border: '1px solid #7DD3FC',
+                                      padding: '1px 7px',
+                                      borderRadius: '4px',
+                                      display: 'inline-flex',
                                       alignItems: 'center',
                                       gap: '4px',
                                     }}
                                   >
-                                    <Package size={13} color="#0284C7" />
-                                    <span>Chi tiết {rollsCount} cuộn được giao đợt này:</span>
-                                  </div>
-                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                                    {item.selectedRolls.map((r, rIdx) => {
-                                      const rQty = Number(r.rollQty ?? 1) || 1;
-                                      const rLen = Number(r.lengthMeters || r.weightKg || 0);
-                                      return (
-                                        <span
-                                          key={rIdx}
-                                          style={{
-                                            fontSize: '0.72rem',
-                                            background: '#FFFFFF',
-                                            color: '#0284C7',
-                                            padding: '2px 6px',
-                                            borderRadius: '3px',
-                                            border: '1px solid #7DD3FC',
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: '3px',
-                                            fontWeight: 600,
-                                          }}
-                                        >
-                                          <strong>{r.rollCode || `C-${String(rIdx + 1).padStart(2, '0')}`}:</strong>
-                                          {rQty > 1 && <span>{rQty} cuộn × </span>}
-                                          <span>{rLen.toLocaleString('vi-VN')}{qtyUnit}</span>
-                                          {r.note && <span style={{ opacity: 0.8, fontStyle: 'italic', fontWeight: 400 }}>({r.note})</span>}
-                                        </span>
-                                      );
-                                    })}
-                                  </div>
-                                </div>
-                              )}
+                                    <Package size={12} color="#0284C7" />
+                                    Cuộn {item.rollCode}
+                                    {item.totalRollsInMaterial > 1 ? ` (${item.rollIndex}/${item.totalRollsInMaterial})` : ''}
+                                  </span>
+                                )}
+                              </div>
+                              <div style={{ fontSize: '0.75rem', color: 'var(--ara-text-muted)', marginTop: '2px' }}>
+                                Mã: {item.material?.materialCode} · Đơn vị tính: {formatUnitVi(item.material?.unit || item.unitSnapshot || 'METER')}
+                                {item.material?.color ? ` · Màu: ${translateColorVi(item.material.color)}` : ''}
+                                {item.material?.widthCm ? ` · Khổ: ${item.material.widthCm} cm` : ''}
+                                {item.material?.gsm ? ` · Định lượng: ${item.material.gsm} g/m²` : ''}
+                                {item.rollNote ? ` · Ghi chú cuộn: ${item.rollNote}` : ''}
+                              </div>
                             </td>
                             <td style={{ padding: '0.8rem 0.9rem', fontWeight: 700 }}>
-                              <div>{planned.toLocaleString('vi-VN')}</div>
-                              {rollsCount > 0 && (
+                              <div>{planned.toLocaleString('vi-VN')} {item.rollCode ? qtyUnit : formatUnitVi(item.material?.unit || item.unitSnapshot || 'METER')}</div>
+                              {item.rollCode && (
                                 <div style={{ fontSize: '0.72rem', color: '#64748B', fontWeight: 600, marginTop: '2px' }}>
-                                  ({rollsCount} cuộn)
+                                  (1 cuộn)
                                 </div>
                               )}
                             </td>

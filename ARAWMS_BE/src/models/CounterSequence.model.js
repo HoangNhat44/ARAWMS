@@ -23,9 +23,12 @@ counterSequenceSchema.plugin(baseSchemaPlugin);
  * Static Helper: Atomic Code Generation
  */
 counterSequenceSchema.statics.getNextSequence = async function (sequenceKey, prefix, padLength = 5, options = {}) {
+  const update = options.minimum === undefined
+    ? { $inc: { seq: 1 } }
+    : [{ $set: { seq: { $add: [{ $max: ['$seq', options.minimum] }, 1] } } }];
   const counter = await this.findOneAndUpdate(
     { sequenceKey },
-    { $inc: { seq: 1 } },
+    update,
     { new: true, upsert: true, setDefaultsOnInsert: true, ...(options.session ? { session: options.session } : {}) }
   );
   const paddedSeq = String(counter.seq).padStart(padLength, '0');

@@ -11,6 +11,7 @@ import CounterSequence from '../../models/CounterSequence.model.js';
 import { mapGhnStatusToOrderStatus } from './ghn.service.js';
 import notificationTemplateService from '../conversational-commerce/chat-interface/notificationTemplate.service.js';
 import { emitOrderStatusUpdated } from '../../config/socket.js';
+import { restoreOriginalOrderAfterExchangeCancel } from '../order-fulfillment/order-management/orderManagement.service.js';
 
 // Trọng số tiến trình đơn hàng nội bộ của kho WMS (chống lùi trạng thái nội bộ)
 const WMS_INTERNAL_STATUS_RANK = Object.freeze({
@@ -209,6 +210,18 @@ export const applyGhnStatusToSalesOrder = async ({
   }
 
   await order.save();
+
+  // Nếu đơn đổi hàng bị hủy trên GHN -> đóng RMA và khôi phục đơn gốc về COMPLETED
+  if (normalizedGhnStatus === 'cancel' && order.status === 'CANCELLED' && order.orderType === 'EXCHANGE_ORDER') {
+    try {
+      await restoreOriginalOrderAfterExchangeCancel(order, {
+        cancelReason: reason || order.cancelReason || 'Đơn đổi bị hủy trên GHN',
+        actorUserId: order.sellerId,
+      });
+    } catch (restoreErr) {
+      console.warn('⚠️ [GHN Cancel Restore Original Order]:', restoreErr.message);
+    }
+  }
 
   const statusChanged = previousGhnStatus !== mapped.ghnStatus || previousOrderStatus !== order.status;
 

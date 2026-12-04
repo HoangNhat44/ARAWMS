@@ -1125,9 +1125,6 @@ export default function GarmentReturnInspectionPage() {
             <RotateCcw size={24} color="#B45309" />
             Kiểm tra & Quay video hàng hoàn/trả
           </h1>
-          <p style={{ margin: '6px 0 0', fontSize: '0.9rem', color: '#4B5563' }}>
-            Giai đoạn 1: Quét mã QR đơn hoàn → tự quay video &amp; quét mã vạch từng sản phẩm → quét mã QR đơn tiếp theo để tự động lưu video lên hệ thống. Giai đoạn 2: Phân loại hàng đạt / hàng lỗi &amp; gửi yêu cầu nhập kho.
-          </p>
         </div>
         <button
           type="button"
@@ -1389,7 +1386,7 @@ export default function GarmentReturnInspectionPage() {
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {recentOrders.slice(0, 8).map((ord) => {
-                    const meta = ORDER_STATUS_META[ord.status] || { label: ord.status, bg: '#F3F4F6', color: '#374151', border: '#E5E7EB' };
+                    const meta = ORDER_STATUS_META[ord.status] || { label: 'Chờ kiểm tra', bg: '#F3F4F6', color: '#374151', border: '#E5E7EB' };
                     return (
                       <button
                         key={ord._id}
@@ -2455,7 +2452,7 @@ export default function GarmentReturnInspectionPage() {
                         {u.disposition === 'QUARANTINE_DEFECT' ? 'Hàng lỗi' : 'Đạt nhập kho'}
                       </td>
                       <td style={{ padding: 8 }}>
-                        {ITEM_CONDITIONS.find((c) => c.value === u.condition)?.label || u.condition}
+                        {ITEM_CONDITIONS.find((c) => c.value === u.condition)?.label || 'Khác'}
                       </td>
                       <td style={{ padding: 8 }}>{u.note || '—'}</td>
                     </tr>

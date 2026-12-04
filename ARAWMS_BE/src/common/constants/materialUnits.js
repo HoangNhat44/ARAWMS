@@ -1,6 +1,6 @@
 /** Standard stock units shared by raw-material catalog, receiving, storage and outbound flows. */
 export const MATERIAL_UNIT_OPTIONS = [
-  { value: 'METER', label: 'Mét (m)' },
+  { value: 'METER', label: 'Mét' },
   { value: 'KG', label: 'Kilogram (kg)' },
   { value: 'PIECE', label: 'Cái / Chiếc (pc)' },
   { value: 'SPOOL', label: 'Cuộn / Ống chỉ (spool)' },
@@ -17,9 +17,11 @@ export const MATERIAL_UNIT_OPTIONS = [
 const standardCodes = new Set(MATERIAL_UNIT_OPTIONS.map(({ value }) => value));
 const customUnitPattern = /^[\p{L}\p{N}][\p{L}\p{N} /._()-]{0,23}$/u;
 
+const METER_ALIASES = new Set(['METER', 'METERS', 'METRE', 'M', 'MET', 'MÉT']);
+
 export function normalizeMaterialUnit(value) {
   const normalized = String(value || '').trim().replace(/\s+/g, ' ').toLocaleUpperCase('vi-VN');
-  return normalized;
+  return METER_ALIASES.has(normalized) ? 'METER' : normalized;
 }
 
 export function isValidMaterialUnit(value) {

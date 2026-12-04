@@ -3,23 +3,22 @@
  * @title        : Chat Interface Service
  * @author       : Nguyễn Quang Huy
  * @createdDate  : 2026-10-27
- * @lastModified : 2026-10-27
+ * @lastModified : 2026-11-29
  * @description  : Xử lý logic nghiệp vụ cho khung chat Messenger của Seller:
  *                 truy vấn hội thoại (UC-72), gắn/gỡ thẻ tag khách hàng (UC-73),
- *                 gửi tin nhắn qua Meta Graph API (UC-74), và ghi log kiểm toán (GBR-23).
+ *                 gửi tin nhắn qua Meta Graph API (UC-74), và ghi nhật ký kiểm toán nội bộ (SystemLog).
  * @module       : Conversational Commerce / Chat Interface
  * @layer        : Service
  * ============================================================================
  */
 
-import fs from 'fs';
 import axios from 'axios';
 import ChatConversation from '../../../models/ChatConversation.model.js';
 import ChatMessage from '../../../models/ChatMessage.model.js';
 import Customer from '../../../models/Customer.model.js';
 import SystemLog from '../../../models/SystemLog.model.js';
 import { ENV } from '../../../config/env.js';
-import { resolveAttachmentType } from '../../../common/middlewares/chatUpload.js';
+import { resolveAttachmentType, persistChatAttachment } from '../../../common/middlewares/chatUpload.js';
 import { emitNewMessage, emitConversationUpdated, emitConversationRead } from '../../../config/socket.js';
 
 /** Chuẩn hóa lỗi trả về từ Facebook Graph Send API sang deliveryStatus/deliveryError. */
@@ -38,8 +37,7 @@ const resolveFacebookError = (fbErr) => {
 };
 
 /**
- * Ghi SystemLog kiểm toán
- * @businessRule GBR-23 Ghi log kiểm toán cho dữ liệu quan trọng
+ * Ghi SystemLog kiểm toán nội bộ cho thao tác trên hộp thoại bán hàng.
  */
 const recordSystemLog = async ({ actor, majorFeature, subFeature, action, targetCollection, targetId, beforeSnapshot, afterSnapshot, req }) => {
   try {
@@ -62,7 +60,15 @@ const recordSystemLog = async ({ actor, majorFeature, subFeature, action, target
 };
 
 /**
- * UC-72: Xem danh sách hội thoại tập trung (View Messenger Conversations)
+ * ====================================================================================================================================
+ * [BẢNG TRA CỨU NGUỒN GỐC SỐ LIỆU & BỘ LỌC - BE: DANH SÁCH HỘI THOẠI (UC-72)]
+ * ====================================================================================================================================
+ * | STT | Trường trả về / Bộ lọc       | Màn hình FE hiển thị                     | Nguồn DB (Collection.field)                       | Nghiệp vụ / Công thức                             |
+ * |-----|------------------------------|------------------------------------------|---------------------------------------------------|---------------------------------------------------|
+ * | 1   | items[] (hội thoại)          | ConversationList.jsx, SellerChatPage.jsx | chat_conversations populate customers.*           | Shared Inbox (lọc status, tag, search regex)      |
+ * | 2   | unreadCount                  | Badge đỏ tin chưa đọc (ConversationList) | chat_conversations.unreadCount                    | +1 khi khách nhắn (chatRouting); 0 khi Seller mở  |
+ * | 3   | pagination.total             | Nút "Tất cả (N)" (ConversationList)      | ChatConversation.countDocuments(query)            | Tổng hội thoại khớp bộ lọc hiện tại               |
+ * ====================================================================================================================================
  */
 export const getConversations = async (filters, user) => {
   const { status, tag, search, page = 1, limit = 20 } = filters;
@@ -333,7 +339,6 @@ export const sendCustomerMessage = async (conversationId, { messageText, attachm
  * @param {Object} [req] - Express Request để ghi log.
  * @returns {Promise<Object>} Document ChatMessage vừa tạo.
  * @throws {Error} Nếu hội thoại không tồn tại, không có tệp, hoặc Seller không được phân công.
- * @businessRule GBR-23 Ghi SystemLog cho thao tác gửi tệp đến khách hàng.
  */
 export const sendCustomerAttachments = async (conversationId, files = [], messageText, user, req) => {
   if (!files.length) throw new Error('Vui lòng chọn ít nhất một tệp để gửi');
@@ -371,16 +376,17 @@ export const sendCustomerAttachments = async (conversationId, files = [], messag
     }
   }
 
-  // 3. Lưu metadata từng tệp và đẩy lên Messenger
+  // 3. Lưu tệp lên Cloudinary (ưu tiên khi deploy web, không ghi rác vào project) và đẩy lên Messenger
   for (const file of files) {
     const type = resolveAttachmentType(file.mimetype);
+    const stored = await persistChatAttachment(file);
     attachments.push({
       type,
-      url: `/uploads/chat/${file.filename}`,
+      url: stored.url,
       // Multer giải mã tên gốc theo latin1 -> chuyển về UTF-8 để giữ tiếng Việt
-      name: Buffer.from(file.originalname, 'latin1').toString('utf8'),
+      name: Buffer.from(file.originalname || stored.filename, 'latin1').toString('utf8'),
       mimeType: file.mimetype,
-      size: file.size,
+      size: file.size || stored.buffer.length,
     });
 
     if (!canPushToFacebook) continue;
@@ -388,8 +394,7 @@ export const sendCustomerAttachments = async (conversationId, files = [], messag
       const form = new FormData();
       form.append('recipient', JSON.stringify({ id: customer.facebookPsid }));
       form.append('message', JSON.stringify({ attachment: { type, payload: { is_reusable: true } } }));
-      const buffer = await fs.promises.readFile(file.path);
-      form.append('filedata', new Blob([buffer], { type: file.mimetype }), file.filename);
+      form.append('filedata', new Blob([stored.buffer], { type: file.mimetype }), stored.filename);
 
       const fbRes = await axios.post('https://graph.facebook.com/v19.0/me/messages', form, {
         params: { access_token: pageToken },
@@ -421,7 +426,7 @@ export const sendCustomerAttachments = async (conversationId, files = [], messag
   conversation.lastMessageAt = new Date();
   await conversation.save();
 
-  // 5. [BR: GBR-23] Ghi vết kiểm toán thao tác gửi tệp
+  // 5. Ghi vết kiểm toán nội bộ (SystemLog) cho thao tác gửi tệp
   await recordSystemLog({
     actor: user,
     action: 'SEND_CHAT_ATTACHMENT',

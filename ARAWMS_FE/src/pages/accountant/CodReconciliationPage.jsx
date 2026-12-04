@@ -4,22 +4,16 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
-  Search,
-  Truck,
-  DollarSign,
   ShieldAlert,
-  Send,
   X,
   Sparkles,
   FileText,
-  Building2,
   AlertCircle,
-  HelpCircle,
-  MessageSquare,
-  Eye,
 } from 'lucide-react';
 import accountantProcurementApi from '../../services/accountantProcurementApi.js';
+import './codReconciliation.css';
 
+// Định dạng số tiền sang đơn vị ₫ theo chuẩn Việt Nam
 const formatVnd = (val) => `${Number(val || 0).toLocaleString('vi-VN')} ₫`;
 
 const RECON_STATUS_MAP = {
@@ -72,17 +66,6 @@ const CodReconciliationPage = () => {
   const [sortBy, setSortBy] = useState('NEWEST'); // 'NEWEST' | 'OLDEST' | 'AMOUNT_DESC'
   const [activeTab, setActiveTab] = useState('ORDERS_LIST'); // ORDERS_LIST | RED_FLAGS
 
-  // Modal Xử lý khiếu nại Dispute
-  const [disputeItem, setDisputeItem] = useState(null);
-  const [disputeNote, setDisputeNote] = useState('');
-  const [submittingDispute, setSubmittingDispute] = useState(false);
-
-  // Trạng thái đang nhận phản hồi tra soát từ GHN
-  const [receivingFeedbackId, setReceivingFeedbackId] = useState(null);
-
-  // Modal Xem chi tiết phản hồi từ GHN
-  const [selectedFeedbackItem, setSelectedFeedbackItem] = useState(null);
-
   // Modal Xác nhận đã xử lý sai lệch (Custom Note)
   const [resolveModalItem, setResolveModalItem] = useState(null);
   const [resolveReason, setResolveReason] = useState('');
@@ -120,6 +103,7 @@ const CodReconciliationPage = () => {
     });
   }, [redFlagsList, sortBy]);
 
+  // [UC-115, UC-119] Tải danh sách đơn COD đối soát và danh sách cờ đỏ/tranh chấp hãng vận chuyển
   const loadData = async () => {
     try {
       setLoading(true);
@@ -159,6 +143,7 @@ const CodReconciliationPage = () => {
   }, [searchQuery]);
 
   // Nút 1: Thực thi Đối soát Tự động qua API GHN
+  // [UC-115] Execute Carrier COD Reconciliation - Nhấn nút thực thi đối soát COD tự động qua API GHN
   const handleSyncGhn = async () => {
     try {
       setSyncing(true);
@@ -180,6 +165,7 @@ const CodReconciliationPage = () => {
   };
 
   // Nút 2: Khởi tạo 5 đơn hàng mẫu (4 đơn tiền mặt + 1 chuyển khoản) để kiểm chứng
+  // [UC-115] Khởi tạo 5 đơn hàng mẫu (4 COD + 1 chuyển khoản) phục vụ kiểm thử luồng đối soát GHN
   const handleSeedSample = async () => {
     try {
       setSeeding(true);
@@ -200,61 +186,12 @@ const CodReconciliationPage = () => {
     }
   };
 
-  // Gửi khiếu nại hãng vận chuyển
-  const handleSendDispute = async (e) => {
-    e.preventDefault();
-    if (!disputeItem || !disputeNote.trim()) return;
-
-    try {
-      setSubmittingDispute(true);
-      await accountantProcurementApi.resolveCodDispute(disputeItem._id, {
-        redFlagStatus: 'ESCALATED_TO_DISPUTE',
-        investigationNote: disputeNote,
-      });
-
-      setFeedback({
-        type: 'success',
-        text: `Đã lập biên bản khiếu nại đơn vận [${disputeItem.waybillCode}] thành công!`,
-      });
-      setDisputeItem(null);
-      setDisputeNote('');
-      await loadData();
-    } catch (err) {
-      alert(err.response?.data?.message || 'Không thể gửi khiếu nại.');
-    } finally {
-      setSubmittingDispute(false);
-    }
-  };
-
-  // Nhận phản hồi kết luận tra soát chính thức từ Bưu cục GHN
-  const handleReceiveGhnFeedback = async (item) => {
-    if (!item) return;
-
-    try {
-      setReceivingFeedbackId(item._id);
-      await accountantProcurementApi.simulateGhnDisputeFeedback(item._id);
-
-      setFeedback({
-        type: 'success',
-        text: `Đã tiếp nhận văn bản kết luận tra soát chính thức từ Bưu cục GHN cho đơn [${item.orderCode}]!`,
-      });
-      await loadData();
-    } catch (err) {
-      alert(err.response?.data?.message || 'Không thể lấy phản hồi từ GHN.');
-    } finally {
-      setReceivingFeedbackId(null);
-    }
-  };
-
   // Mở modal nhập lý do và chọn nguyên nhân sai lệch
   const handleOpenResolveModal = (item) => {
     setResolveModalItem(item);
 
-    // Ưu tiên chọn nguồn gốc sai lệch theo đề xuất kết quả phản hồi của GHN
     let initialParty = 'ARA_STORE';
-    if (item.carrierProposedFaultParty && item.carrierProposedFaultParty !== 'NONE') {
-      initialParty = item.carrierProposedFaultParty;
-    } else if (item.resolvedFaultParty && item.resolvedFaultParty !== 'NONE') {
+    if (item.resolvedFaultParty && item.resolvedFaultParty !== 'NONE') {
       initialParty = item.resolvedFaultParty;
     }
     setResolvedFaultParty(initialParty);
@@ -275,6 +212,7 @@ const CodReconciliationPage = () => {
   };
 
   // Xác nhận lưu lý do và phương án hạch toán công nợ
+  // [UC-118] Gửi xác nhận chốt xử lý sai lệch COD (RESOLVED_ADJUSTED) lên backend và tải lại danh sách
   const handleConfirmResolveSubmit = async (e) => {
     e.preventDefault();
     if (!resolveModalItem) return;
@@ -315,19 +253,16 @@ const CodReconciliationPage = () => {
   };
 
   return (
-    <div>
+    <div className="ara-cod-page">
       {/* 1. PAGE HEADER ĐỒNG BỘ WMS */}
       <section className="wms-page-header">
         <div>
           <h1 className="wms-page-title">
-            Đối soát COD Tự động qua API Vận chuyển (GHN)
+            Đối soát COD Tự động qua API Vận chuyển
           </h1>
-          <p className="wms-page-subtitle">
-            Chuẩn nghiệp vụ WMS & Kế toán: Hệ thống tự động lọc các đơn hàng tiền mặt (COD) đã hoàn tất chu trình giao vận (Giao thành công hoặc Chuyển hoàn/Hủy). Tự động loại trừ đơn chuyển khoản trước và các đơn đang trên đường giao (chờ giao xong mới tới kỳ đối soát).
-          </p>
         </div>
 
-        <div className="wms-row-actions">
+        <div className="wms-row-actions ara-cod-header-actions">
           <button
             type="button"
             className="wms-btn wms-btn-default"
@@ -336,7 +271,7 @@ const CodReconciliationPage = () => {
             title="Tạo nhanh 6 đơn mẫu (3 đơn giao thành công, 1 đơn hoàn hàng, 1 đơn chuyển khoản, 1 đơn đang giao) để kiểm chứng tự động hóa"
           >
             <Sparkles size={16} />
-            {seeding ? 'Đang tạo mẫu...' : 'Tạo 6 đơn test mẫu'}
+            {seeding ? 'Đang tạo mẫu...' : 'Tạo 6 đơn mẫu'}
           </button>
 
           <button
@@ -369,7 +304,7 @@ const CodReconciliationPage = () => {
       )}
 
       {/* 3. KPI SUMMARY STRIP CHUẨN KẾ TOÁN */}
-      <section className="wms-kpi-strip" aria-label="Thống kê đối soát COD">
+      <section className="ara-cod-kpi-grid" aria-label="Thống kê đối soát COD">
         <div className="wms-kpi-card">
           <span className="wms-kpi-label">Tổng tiền COD Dự kiến</span>
           <span className="wms-kpi-value">{formatVnd(summary.totalExpectedCod)}</span>
@@ -385,7 +320,7 @@ const CodReconciliationPage = () => {
         </div>
 
         <div className="wms-kpi-card">
-          <span className="wms-kpi-label">Cờ đỏ Sai lệch (Red Flags)</span>
+          <span className="wms-kpi-label">Cờ đỏ Sai lệch</span>
           <span className="wms-kpi-value" style={{ color: 'var(--wms-danger)' }}>
             {summary.redFlagCount} đơn
           </span>
@@ -430,9 +365,9 @@ const CodReconciliationPage = () => {
 
       {/* 5. FILTER BAR KẾ TOÁN CHUẨN */}
       {activeTab === 'ORDERS_LIST' && (
-        <section className="wms-filter-bar" aria-label="Bộ lọc đối soát">
-          <div className="wms-filter-group">
-            <div className="wms-filter-field search-wide">
+        <section className="ara-cod-filter-bar" aria-label="Bộ lọc đối soát">
+          <div className="ara-cod-filter-grid">
+            <div className="wms-filter-field ara-cod-search-field">
               <label htmlFor="cod-search" className="wms-label">
                 Tìm kiếm Đơn hàng / Mã vận đơn
               </label>
@@ -496,12 +431,10 @@ const CodReconciliationPage = () => {
                 <option value="AMOUNT_DESC">Tiền COD giảm dần (Cao → Thấp)</option>
               </select>
             </div>
-          </div>
 
-          <div className="wms-row-actions">
             <button
               type="button"
-              className="wms-btn wms-btn-default"
+              className="wms-btn wms-btn-default ara-cod-reload-btn"
               onClick={loadData}
               disabled={loading}
             >
@@ -517,37 +450,37 @@ const CodReconciliationPage = () => {
       {/* ========================================================================= */}
       {activeTab === 'ORDERS_LIST' && (
         <div className="wms-table-card">
-          <div style={{ padding: '12px 18px', backgroundColor: 'var(--wms-bg-subtle)', borderBottom: '1px solid var(--wms-border)', fontSize: '12.5px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Truck size={16} color="var(--wms-accent-hover)" />
-            <span style={{ color: 'var(--wms-secondary)' }}>
-              Phạm vi đối soát: Chỉ hiển thị các đơn hàng <strong>Tiền mặt (COD) đã xuất kho và bàn giao cho đơn vị vận chuyển</strong> (có mã vận đơn GHN). Tự động loại trừ các đơn nội bộ trong kho (chờ xử lý, đang nhặt hàng, đã hủy trong kho) và đơn chuyển khoản trước.
-            </span>
-          </div>
-
-          <div className="wms-table-scroll">
-            <table className="wms-table">
+          <div className="ara-cod-table-wrap">
+            <table className="ara-cod-table">
+              <colgroup>
+                <col style={{ width: '13%' }} />
+                <col style={{ width: '14%' }} />
+                <col style={{ width: '31%' }} />
+                <col style={{ width: '14%' }} />
+                <col style={{ width: '14%' }} />
+                <col style={{ width: '14%' }} />
+              </colgroup>
               <thead>
                 <tr>
-                  <th style={{ width: '130px' }}>Mã đơn hàng</th>
-                  <th style={{ width: '150px' }}>Mã vận đơn GHN</th>
+                  <th>Mã đơn hàng</th>
+                  <th>Mã vận đơn GHN</th>
                   <th>Người nhận & Địa chỉ giao hàng</th>
-                  <th className="wms-td-number" style={{ width: '140px' }}>Tiền COD Dự kiến</th>
-                  <th style={{ width: '130px', textAlign: 'center' }}>Trạng thái giao</th>
-                  <th style={{ width: '150px', textAlign: 'center' }}>Đối soát COD</th>
-                 
+                  <th className="wms-td-number">Tiền COD Dự kiến</th>
+                  <th style={{ textAlign: 'center' }}>Trạng thái giao</th>
+                  <th style={{ textAlign: 'center' }}>Đối soát COD</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan="7" style={{ textAlign: 'center', padding: '36px' }}>
+                    <td colSpan="6" style={{ textAlign: 'center', padding: '36px' }}>
                       <RefreshCw size={24} className="wms-spin" style={{ margin: '0 auto 8px' }} />
                       <div>Đang tải dữ liệu đơn hàng tiền mặt...</div>
                     </td>
                   </tr>
                 ) : sortedOrders.length === 0 ? (
                   <tr>
-                    <td colSpan="7" style={{ textAlign: 'center', padding: '36px', color: 'var(--wms-secondary)' }}>
+                    <td colSpan="6" style={{ textAlign: 'center', padding: '36px', color: 'var(--wms-secondary)' }}>
                       Không tìm thấy đơn hàng tiền mặt nào phù hợp bộ lọc.
                     </td>
                   </tr>
@@ -559,14 +492,14 @@ const CodReconciliationPage = () => {
 
                     return (
                       <tr key={o._id}>
-                        <td>
+                        <td data-label="Mã đơn hàng">
                           <span className="wms-code-pill">{o.orderCode}</span>
                           <div className="wms-helper-text" style={{ marginTop: '2px' }}>
                             {new Date(o.createdAt).toLocaleDateString('vi-VN')}
                           </div>
                         </td>
 
-                        <td>
+                        <td data-label="Mã vận đơn GHN">
                           {waybill ? (
                             <span style={{ fontWeight: 700, color: 'var(--wms-accent-hover)' }}>{waybill}</span>
                           ) : (
@@ -575,7 +508,7 @@ const CodReconciliationPage = () => {
                           <div className="wms-helper-text">Giao Hàng Nhanh</div>
                         </td>
 
-                        <td>
+                        <td data-label="Người nhận & Địa chỉ">
                           <div style={{ fontWeight: 600, color: 'var(--wms-text-primary)' }}>
                             {o.shippingRecipient?.name || 'Khách lẻ'}
                           </div>
@@ -584,11 +517,11 @@ const CodReconciliationPage = () => {
                           </div>
                         </td>
 
-                        <td className="wms-td-number" style={{ color: 'var(--wms-text-primary)', fontSize: '13.5px' }}>
+                        <td data-label="Tiền COD Dự kiến" className="wms-td-number" style={{ color: 'var(--wms-text-primary)', fontSize: '13.5px' }}>
                           {formatVnd(o.financialSummary?.expectedCodAmount)}
                         </td>
 
-                        <td style={{ textAlign: 'center' }}>
+                        <td data-label="Trạng thái giao" style={{ textAlign: 'center' }}>
                           {o.status === 'DELIVERED' ? (
                             <div>
                               <span className="wms-status-badge wms-status-completed">Giao thành công</span>
@@ -608,7 +541,19 @@ const CodReconciliationPage = () => {
                           ) : (
                             <div>
                               <span className="wms-status-badge wms-status-processing">
-                                {o.status === 'HANDED_OVER_CARRIER' ? 'Đang giao hàng' : o.status}
+                                {({
+                                  HANDED_OVER_CARRIER: 'Đang giao hàng',
+                                  CARRIER_PICKED_UP: 'Đã lấy hàng',
+                                  PACKED: 'Đã đóng gói',
+                                  PICKING: 'Đang soạn hàng',
+                                  CONFIRMED_RESERVED: 'Đã xác nhận',
+                                  PENDING: 'Chờ xác nhận',
+                                  COMPLETED: 'Hoàn tất',
+                                  RETURN_REQUESTED: 'Yêu cầu trả hàng',
+                                  EXCHANGE_REQUESTED: 'Đang đổi hàng',
+                                  PARTIALLY_RETURNED: 'Hoàn một phần',
+                                  RETURN_FAILED: 'Hoàn thất bại',
+                                }[o.status] || 'Đang xử lý')}
                               </span>
                               <div className="wms-helper-text" style={{ fontSize: '11px', marginTop: '2px', color: 'var(--wms-secondary)' }}>
                                 Chờ giao hoàn tất
@@ -617,7 +562,7 @@ const CodReconciliationPage = () => {
                           )}
                         </td>
 
-                        <td style={{ textAlign: 'center' }}>
+                        <td data-label="Đối soát COD" style={{ textAlign: 'center' }}>
                           {o.status === 'HANDED_OVER_CARRIER' && o.codReconciliationStatus === 'UNRECONCILED' ? (
                             <span className="wms-status-badge wms-status-pending">
                               <Clock size={12} />
@@ -631,7 +576,7 @@ const CodReconciliationPage = () => {
                           )}
                         </td>
 
-                        
+
                       </tr>
                     );
                   })
@@ -650,25 +595,32 @@ const CodReconciliationPage = () => {
           <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--wms-border)', backgroundColor: 'var(--wms-danger-bg)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--wms-danger)', fontWeight: 700, fontSize: '15px' }}>
               <ShieldAlert size={18} />
-              <span>Danh sách các đơn hàng phát hiện sai lệch tiền COD (Cần xử lý khiếu nại)</span>
+              <span>Danh sách các đơn hàng phát hiện sai lệch tiền COD</span>
             </div>
-            <p style={{ margin: '4px 0 0 0', fontSize: '12.5px', color: 'var(--wms-text-body)' }}>
-              Hệ thống tự động so khớp tiền COD trên đơn hàng ARAWMS so với số tiền GHN báo thu thực tế. Kế toán cần lập biên bản khiếu nại hãng vận chuyển hoặc đối chiếu hàng hoàn để bảo vệ dòng tiền.
-            </p>
           </div>
 
-          <div className="wms-table-scroll">
-            <table className="wms-table">
+          <div className="ara-cod-table-wrap">
+            <table className="ara-cod-table">
+              <colgroup>
+                <col style={{ width: '11%' }} />
+                <col style={{ width: '11%' }} />
+                <col style={{ width: '11%' }} />
+                <col style={{ width: '11%' }} />
+                <col style={{ width: '11%' }} />
+                <col style={{ width: '23%' }} />
+                <col style={{ width: '12%' }} />
+                <col style={{ width: '10%' }} />
+              </colgroup>
               <thead>
                 <tr>
-                  <th style={{ width: '120px' }}>Mã đơn</th>
-                  <th style={{ width: '130px' }}>Mã vận đơn</th>
-                  <th className="wms-td-number" style={{ width: '130px' }}>Tiền Dự kiến</th>
-                  <th className="wms-td-number" style={{ width: '130px' }}>GHN Báo thu</th>
-                  <th className="wms-td-number" style={{ width: '130px' }}>Chênh lệch</th>
+                  <th>Mã đơn</th>
+                  <th>Mã vận đơn</th>
+                  <th className="wms-td-number">Tiền Dự kiến</th>
+                  <th className="wms-td-number">GHN Báo thu</th>
+                  <th className="wms-td-number">Chênh lệch</th>
                   <th>Lý do & Ghi chú sai lệch</th>
-                  <th style={{ width: '140px', textAlign: 'center' }}>Tiến độ khiếu nại</th>
-                  <th style={{ width: '160px', textAlign: 'center' }}>Hành động</th>
+                  <th style={{ textAlign: 'center' }}>Trạng thái xử lý</th>
+                  <th style={{ textAlign: 'center' }}>Hành động</th>
                 </tr>
               </thead>
               <tbody>
@@ -681,56 +633,19 @@ const CodReconciliationPage = () => {
                   </tr>
                 ) : (
                   sortedRedFlags.map((item) => {
-                    const isDisputing = item.redFlagStatus === 'ESCALATED_TO_DISPUTE';
-                    const isFeedbackReceived = item.redFlagStatus === 'CARRIER_FEEDBACK_RECEIVED';
                     const isResolved = item.redFlagStatus === 'RESOLVED_ADJUSTED';
 
                     return (
                       <tr key={item._id} style={item.varianceAmount !== 0 ? { backgroundColor: '#FFF5F5' } : {}}>
-                        <td><span className="wms-code-pill">{item.orderCode}</span></td>
-                        <td><span style={{ fontWeight: 700, color: 'var(--wms-accent-hover)' }}>{item.waybillCode}</span></td>
-                        <td className="wms-td-number">{formatVnd(item.systemExpectedCod)}</td>
-                        <td className="wms-td-number" style={{ color: 'var(--wms-success)' }}>{formatVnd(item.carrierReportedCod)}</td>
-                        <td className="wms-td-number" style={{ color: 'var(--wms-danger)', fontWeight: 700 }}>
+                        <td data-label="Mã đơn"><span className="wms-code-pill">{item.orderCode}</span></td>
+                        <td data-label="Mã vận đơn"><span style={{ fontWeight: 700, color: 'var(--wms-accent-hover)' }}>{item.waybillCode}</span></td>
+                        <td data-label="Tiền Dự kiến" className="wms-td-number">{formatVnd(item.systemExpectedCod)}</td>
+                        <td data-label="GHN Báo thu" className="wms-td-number" style={{ color: 'var(--wms-success)' }}>{formatVnd(item.carrierReportedCod)}</td>
+                        <td data-label="Chênh lệch" className="wms-td-number" style={{ color: 'var(--wms-danger)', fontWeight: 700 }}>
                           {item.varianceAmount > 0 ? `+${formatVnd(item.varianceAmount)}` : formatVnd(item.varianceAmount)}
                         </td>
-                        <td>
-                          {/* 1. Nút nhấn xem chi tiết phản hồi GHN nếu có */}
-                          {item.carrierDisputeFeedback && (
-                            <div style={{ marginBottom: isResolved ? '6px' : '0' }}>
-                              <button
-                                type="button"
-                                className="wms-btn wms-btn-xs"
-                                style={{
-                                  backgroundColor: '#FAF5FF',
-                                  color: '#7E22CE',
-                                  border: '1px solid #D8B4FE',
-                                  fontWeight: 600,
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                  padding: '3px 8px',
-                                  borderRadius: '6px',
-                                  cursor: 'pointer',
-                                }}
-                                onClick={() => setSelectedFeedbackItem(item)}
-                                title="Nhấn để xem toàn văn phản hồi giải trình từ bưu cục GHN"
-                              >
-                                <Eye size={12} />
-                                <span>Xem phản hồi GHN</span>
-                              </button>
-                              {item.carrierProposedFaultParty && item.carrierProposedFaultParty !== 'NONE' && !isResolved && (
-                                <div style={{ fontSize: '11px', color: '#64748B', marginTop: '3px' }}>
-                                  Đề xuất: <strong style={{ color: item.carrierProposedFaultParty === 'CARRIER_GHN' ? '#DC2626' : '#0284C7' }}>
-                                    {item.carrierProposedFaultParty === 'CARRIER_GHN' ? 'Lệch do GHN' : 'Lệch do Shop'}
-                                  </strong>
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                          {/* 2. Nếu đã hoàn tất xử lý */}
-                          {isResolved && (
+                        <td data-label="Lý do & Ghi chú">
+                          {isResolved ? (
                             <div>
                               {item.resolvedFaultParty && item.resolvedFaultParty !== 'NONE' && (
                                 <div style={{ marginBottom: '3px' }}>
@@ -740,9 +655,9 @@ const CodReconciliationPage = () => {
                                       fontWeight: 700,
                                       padding: '2px 7px',
                                       borderRadius: '4px',
-                                      backgroundColor: item.resolvedFaultParty === 'ARA_STORE' ? '#F0F9FF' : '#FEF2F2',
-                                      color: item.resolvedFaultParty === 'ARA_STORE' ? '#0284C7' : '#DC2626',
-                                      border: item.resolvedFaultParty === 'ARA_STORE' ? '1px solid #BAE6FD' : '1px solid #FECACA',
+                                      backgroundColor: item.resolvedFaultParty === 'ARA_STORE' ? 'var(--wms-primary-subtle)' : 'var(--wms-danger-bg)',
+                                      color: item.resolvedFaultParty === 'ARA_STORE' ? 'var(--wms-accent-hover)' : 'var(--wms-danger)',
+                                      border: item.resolvedFaultParty === 'ARA_STORE' ? '1px solid var(--wms-border)' : '1px solid var(--wms-danger-border)',
                                     }}
                                   >
                                     {item.resolvedFaultParty === 'ARA_STORE' ? 'Lệch do ARA (Công nợ theo GHN)' : 'Lệch do GHN (Công nợ theo ARA)'}
@@ -753,81 +668,22 @@ const CodReconciliationPage = () => {
                                 {item.investigationNote || 'Đã ghi nhận phương án giải quyết'}
                               </div>
                             </div>
-                          )}
-
-                          {/* 3. Nếu chưa có phản hồi GHN và chưa xử lý */}
-                          {!item.carrierDisputeFeedback && !isResolved && (
+                          ) : (
                             <div style={{ color: 'var(--wms-secondary)', fontStyle: 'italic', fontWeight: 500, fontSize: '12px' }}>
-                              {isDisputing ? 'Đang chờ GHN tra soát...' : 'Chưa ghi nhận lý do sai lệch'}
+                              Chưa ghi nhận lý do sai lệch
                             </div>
                           )}
                         </td>
-                        <td style={{ textAlign: 'center' }}>
+                        <td data-label="Trạng thái xử lý" style={{ textAlign: 'center' }}>
                           {isResolved ? (
                             <span className="wms-status-badge wms-status-completed">Đã xử lý xong</span>
-                          ) : isFeedbackReceived ? (
-                            <div>
-                              <span
-                                className="wms-status-badge"
-                                style={{
-                                  backgroundColor: '#FAF5FF',
-                                  color: '#7E22CE',
-                                  border: '1px solid #D8B4FE',
-                                  fontWeight: 700,
-                                }}
-                              >
-                                <MessageSquare size={12} /> GHN đã phản hồi
-                              </span>
-                              <div className="wms-helper-text" style={{ fontSize: '11px', marginTop: '2px', color: '#7E22CE' }}>
-                                Chờ kế toán chốt
-                              </div>
-                            </div>
-                          ) : isDisputing ? (
-                            <div>
-                              <span className="wms-status-badge wms-status-processing">Đã gửi khiếu nại</span>
-                              <div className="wms-helper-text" style={{ fontSize: '11px', marginTop: '2px', color: 'var(--wms-accent-hover)' }}>
-                                Chờ GHN trả lời
-                              </div>
-                            </div>
                           ) : (
                             <span className="wms-status-badge wms-status-rejected">Chờ xử lý</span>
                           )}
                         </td>
-                        <td style={{ textAlign: 'center' }}>
+                        <td data-label="Hành động" style={{ textAlign: 'center' }}>
                           {!isResolved && (
-                            <div className="wms-row-actions" style={{ justifyContent: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                              {!isDisputing && !isFeedbackReceived && (
-                                <button
-                                  type="button"
-                                  className="wms-btn wms-btn-danger wms-btn-sm"
-                                  onClick={() => {
-                                    setDisputeItem(item);
-                                    setDisputeNote(`Khiếu nại sai lệch tiền thu hộ COD đơn ${item.orderCode} - Mã vận đơn ${item.waybillCode}.`);
-                                  }}
-                                >
-                                  Khiếu nại
-                                </button>
-                              )}
-
-                              {isDisputing && (
-                                <button
-                                  type="button"
-                                  className="wms-btn wms-btn-sm"
-                                  style={{
-                                    backgroundColor: '#FAF5FF',
-                                    color: '#7E22CE',
-                                    border: '1px solid #D8B4FE',
-                                    fontWeight: 600,
-                                  }}
-                                  disabled={receivingFeedbackId === item._id}
-                                  onClick={() => handleReceiveGhnFeedback(item)}
-                                  title="Nhận văn bản kết luận tra soát thực địa từ Bưu cục Giao Hàng Nhanh"
-                                >
-                                  <Truck size={13} className={receivingFeedbackId === item._id ? 'wms-spin' : ''} />
-                                  <span>{receivingFeedbackId === item._id ? 'Đang nhận...' : 'Nhận phản hồi GHN'}</span>
-                                </button>
-                              )}
-
+                            <div className="wms-row-actions" style={{ justifyContent: 'center', gap: '6px' }}>
                               <button
                                 type="button"
                                 className="wms-btn wms-btn-primary wms-btn-sm"
@@ -849,88 +705,7 @@ const CodReconciliationPage = () => {
         </div>
       )}
 
-      {/* 6. MODAL KHIẾU NẠI HÃNG VẬN CHUYỂN CHUẨN WMS MODAL */}
-      {disputeItem && (
-        <div className="wms-modal-backdrop" role="dialog" aria-modal="true">
-          <div className="wms-modal-dialog" style={{ maxWidth: '520px' }}>
-            <div className="wms-modal-header">
-              <h3 className="wms-modal-title" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <ShieldAlert size={18} color="var(--wms-danger)" />
-                <span>Lập Khiếu nại Sai lệch COD tới Giao Hàng Nhanh</span>
-              </h3>
-              <button
-                type="button"
-                className="wms-btn wms-btn-default wms-btn-sm"
-                onClick={() => setDisputeItem(null)}
-              >
-                <X size={14} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSendDispute}>
-              <div className="wms-modal-body">
-                <div style={{ backgroundColor: 'var(--wms-bg-subtle)', border: '1px solid var(--wms-border)', padding: '12px 14px', borderRadius: 'var(--wms-radius-md)', marginBottom: '14px', fontSize: '13px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                    <span style={{ color: 'var(--wms-secondary)' }}>Mã đơn hàng:</span>
-                    <strong>{disputeItem.orderCode}</strong>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                    <span style={{ color: 'var(--wms-secondary)' }}>Mã vận đơn GHN:</span>
-                    <strong style={{ color: 'var(--wms-accent-hover)' }}>{disputeItem.waybillCode}</strong>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                    <span style={{ color: 'var(--wms-secondary)' }}>Tiền COD dự kiến:</span>
-                    <strong>{formatVnd(disputeItem.systemExpectedCod)}</strong>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                    <span style={{ color: 'var(--wms-secondary)' }}>Tiền GHN báo thu:</span>
-                    <strong style={{ color: 'var(--wms-success)' }}>{formatVnd(disputeItem.carrierReportedCod)}</strong>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px dashed var(--wms-border-strong)', paddingTop: '6px', marginTop: '6px' }}>
-                    <span style={{ color: 'var(--wms-danger)', fontWeight: 600 }}>Chênh lệch cần đòi:</span>
-                    <strong style={{ color: 'var(--wms-danger)', fontSize: '14px' }}>{formatVnd(Math.abs(disputeItem.varianceAmount))}</strong>
-                  </div>
-                </div>
-
-                <div className="wms-field">
-                  <label htmlFor="dispute-content" className="wms-label">
-                    Nội dung khiếu nại & Yêu cầu giải trình <span className="wms-required">*</span>
-                  </label>
-                  <textarea
-                    id="dispute-content"
-                    className="wms-textarea"
-                    rows="4"
-                    value={disputeNote}
-                    onChange={(e) => setDisputeNote(e.target.value)}
-                    required
-                    placeholder="Nhập nội dung tranh chấp gửi tới bộ phận đối soát của GHN..."
-                  />
-                </div>
-              </div>
-
-              <div className="wms-modal-footer">
-                <button
-                  type="button"
-                  className="wms-btn wms-btn-default"
-                  onClick={() => setDisputeItem(null)}
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  className="wms-btn wms-btn-danger"
-                  disabled={submittingDispute}
-                >
-                  <Send size={15} />
-                  <span>{submittingDispute ? 'Đang gửi...' : 'Gửi Khiếu nại Hãng vận chuyển'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* 7. MODAL XỬ LÝ SAI LỆCH COD & CHỌN BÊN CHỊU TRÁCH NHIỆM CÔNG NỢ */}
+      {/* 6. MODAL XỬ LÝ SAI LỆCH COD & CHỌN BÊN CHỊU TRÁCH NHIỆM CÔNG NỢ */}
       {resolveModalItem && (
         <div className="wms-modal-backdrop" role="dialog" aria-modal="true">
           <div className="wms-modal-dialog" style={{ maxWidth: '560px' }}>
@@ -974,44 +749,6 @@ const CodReconciliationPage = () => {
                   </div>
                 </div>
 
-                {/* HIỂN THỊ KẾT QUẢ ĐIỀU TRA TỪ GHN NẾU ĐÃ CÓ */}
-                {resolveModalItem.carrierDisputeFeedback && (
-                  <div
-                    style={{
-                      backgroundColor: '#FAF5FF',
-                      border: '1px solid #D8B4FE',
-                      borderRadius: '8px',
-                      padding: '12px 14px',
-                      marginBottom: '14px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#7E22CE', fontWeight: 700, fontSize: '13px' }}>
-                        <Truck size={15} />
-                        <span>Phản Hồi Giải Trình Từ Bưu Cục GHN:</span>
-                      </div>
-                      {resolveModalItem.carrierDisputeFeedbackAt && (
-                        <span style={{ fontSize: '11px', color: '#9333EA' }}>
-                          {new Date(resolveModalItem.carrierDisputeFeedbackAt).toLocaleString('vi-VN')}
-                        </span>
-                      )}
-                    </div>
-                    <div style={{ fontSize: '12.5px', color: '#4C1D95', lineHeight: '1.5' }}>
-                      {resolveModalItem.carrierDisputeFeedback}
-                    </div>
-                    {resolveModalItem.carrierProposedFaultParty && resolveModalItem.carrierProposedFaultParty !== 'NONE' && (
-                      <div style={{ marginTop: '8px', paddingTop: '6px', borderTop: '1px dashed #E9D5FF', fontSize: '11.5px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <span style={{ color: '#6B21A8' }}>Gợi ý hướng xử lý:</span>
-                        <strong style={{ color: resolveModalItem.carrierProposedFaultParty === 'CARRIER_GHN' ? '#DC2626' : '#0284C7' }}>
-                          {resolveModalItem.carrierProposedFaultParty === 'CARRIER_GHN'
-                            ? 'Lệch do GHN (GHN bồi hoàn đủ)'
-                            : 'Lệch do ARA Store (Shop tự chịu)'}
-                        </strong>
-                      </div>
-                    )}
-                  </div>
-                )}
-
                 {/* 2 OPTIONS CHỌN BÊN CHỊU TRÁCH NHIỆM SAI LỆCH */}
                 <div className="wms-field" style={{ marginBottom: '14px' }}>
                   <label className="wms-label" style={{ fontWeight: 700, marginBottom: '6px', display: 'block' }}>
@@ -1044,7 +781,7 @@ const CodReconciliationPage = () => {
                         </strong>
                       </div>
                       <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '6px', lineHeight: '1.4' }}>
-                        👉 Tiền công nợ COD sẽ <strong>tính theo bên Vận chuyển (GHN)</strong> ({formatVnd(resolveModalItem.carrierReportedCod)}). Shop tự chịu khoản lệch.
+                        👉 Tiền công nợ COD sẽ <strong>tính theo bên Vận chuyển (GHN)</strong> ({formatVnd(resolveModalItem.carrierReportedCod)}). Cửa hàng tự chịu khoản lệch.
                       </div>
                     </label>
 
@@ -1074,7 +811,7 @@ const CodReconciliationPage = () => {
                         </strong>
                       </div>
                       <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '6px', lineHeight: '1.4' }}>
-                        👉 Tiền công nợ COD sẽ <strong>tính theo bên ARA</strong> ({formatVnd(resolveModalItem.systemExpectedCod)}). GHN/shipper phải bồi hoàn đủ.
+                        👉 Tiền công nợ COD sẽ <strong>tính theo bên ARA</strong> ({formatVnd(resolveModalItem.systemExpectedCod)}). GHN/bưu tá phải bồi hoàn đủ.
                       </div>
                     </label>
                   </div>
@@ -1115,8 +852,8 @@ const CodReconciliationPage = () => {
                     required
                     placeholder={
                       resolvedFaultParty === 'ARA_STORE'
-                        ? 'VD: Shop báo giá nhầm / Đồng ý chiết khấu cho khách / Gửi thiếu quà tặng nên bớt tiền...'
-                        : 'VD: Shipper thu thiếu tiền tại nhà khách / Làm rách bọc hàng / GHN xác nhận bồi hoàn đủ...'
+                        ? 'VD: Cửa hàng báo giá nhầm / Đồng ý chiết khấu cho khách / Gửi thiếu quà tặng nên bớt tiền...'
+                        : 'VD: Bưu tá thu thiếu tiền tại nhà khách / Làm rách bọc hàng / GHN xác nhận bồi hoàn đủ...'
                     }
                   />
                   <span className="wms-helper-text" style={{ marginTop: '4px' }}>
@@ -1143,173 +880,6 @@ const CodReconciliationPage = () => {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* 8. MODAL CHI TIẾT PHẢN HỒI TỪ GIAO HÀNG NHANH */}
-      {selectedFeedbackItem && (
-        <div
-          className="wms-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setSelectedFeedbackItem(null)}
-          style={{ zIndex: 1050 }}
-        >
-          <div
-            className="wms-modal-dialog"
-            style={{ maxWidth: '560px', width: '92%' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="wms-modal-header" style={{ padding: '16px 20px', borderBottom: '1px solid var(--wms-border)' }}>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Truck size={20} color="#7E22CE" />
-                  <h3 className="wms-modal-title" style={{ fontSize: '16px', fontWeight: 700, margin: 0, color: '#7E22CE' }}>
-                    Chi Tiết Phản Hồi Từ Giao Hàng Nhanh
-                  </h3>
-                </div>
-                <div className="wms-helper-text" style={{ fontSize: '12px', marginTop: '3px' }}>
-                  Đơn hàng: <span className="wms-code-pill" style={{ fontWeight: 700 }}>{selectedFeedbackItem.orderCode}</span> • Mã vận đơn: <span style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--wms-accent-hover)' }}>{selectedFeedbackItem.waybillCode}</span>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="wms-btn wms-btn-default wms-btn-xs"
-                onClick={() => setSelectedFeedbackItem(null)}
-                style={{ borderRadius: '50%', width: '28px', height: '28px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-              >
-                <X size={15} />
-              </button>
-            </div>
-
-            <div className="wms-modal-body" style={{ padding: '16px 20px', maxHeight: '420px', overflowY: 'auto' }}>
-              {/* Tóm tắt số tiền */}
-              <div
-                style={{
-                  backgroundColor: 'var(--wms-bg-subtle)',
-                  border: '1px solid var(--wms-border)',
-                  padding: '12px 14px',
-                  borderRadius: 'var(--wms-radius-md)',
-                  marginBottom: '14px',
-                  fontSize: '13px',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                  <span style={{ color: 'var(--wms-secondary)' }}>Tiền COD dự kiến (Bên ARA):</span>
-                  <strong>{formatVnd(selectedFeedbackItem.systemExpectedCod)}</strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                  <span style={{ color: 'var(--wms-secondary)' }}>Tiền GHN báo thu:</span>
-                  <strong style={{ color: 'var(--wms-success)' }}>{formatVnd(selectedFeedbackItem.carrierReportedCod)}</strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px dashed var(--wms-border-strong)', paddingTop: '6px', marginTop: '6px' }}>
-                  <span style={{ color: 'var(--wms-danger)', fontWeight: 600 }}>Chênh lệch đối soát:</span>
-                  <strong style={{ color: 'var(--wms-danger)', fontSize: '13.5px' }}>
-                    {formatVnd(Math.abs(selectedFeedbackItem.varianceAmount))}
-                  </strong>
-                </div>
-              </div>
-
-              {/* Văn bản giải trình từ GHN */}
-              <div
-                style={{
-                  backgroundColor: '#FAF5FF',
-                  border: '1px solid #D8B4FE',
-                  borderRadius: '8px',
-                  padding: '14px',
-                  marginBottom: '14px',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                  <span style={{ fontSize: '13px', fontWeight: 700, color: '#7E22CE', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <MessageSquare size={14} /> Văn bản kết luận từ CSKH / Bưu cục GHN:
-                  </span>
-                  {selectedFeedbackItem.carrierDisputeFeedbackAt && (
-                    <span style={{ fontSize: '11px', color: '#9333EA', fontWeight: 500 }}>
-                      {new Date(selectedFeedbackItem.carrierDisputeFeedbackAt).toLocaleString('vi-VN')}
-                    </span>
-                  )}
-                </div>
-                <div
-                  style={{
-                    fontSize: '13px',
-                    color: '#334155',
-                    lineHeight: '1.6',
-                    backgroundColor: '#FFFFFF',
-                    padding: '12px',
-                    borderRadius: '6px',
-                    border: '1px solid #E9D5FF',
-                    whiteSpace: 'pre-wrap',
-                  }}
-                >
-                  {selectedFeedbackItem.carrierDisputeFeedback}
-                </div>
-
-                {selectedFeedbackItem.carrierProposedFaultParty && selectedFeedbackItem.carrierProposedFaultParty !== 'NONE' && (
-                  <div style={{ marginTop: '10px', paddingTop: '8px', borderTop: '1px dashed #D8B4FE', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ color: '#6B21A8', fontWeight: 600 }}>Đề xuất trách nhiệm:</span>
-                    <strong style={{ color: selectedFeedbackItem.carrierProposedFaultParty === 'CARRIER_GHN' ? '#DC2626' : '#0284C7' }}>
-                      {selectedFeedbackItem.carrierProposedFaultParty === 'CARRIER_GHN'
-                        ? 'Lệch do GHN (GHN chấp thuận bồi hoàn)'
-                        : 'Lệch do ARA Store (Shop tự chịu)'}
-                    </strong>
-                  </div>
-                )}
-              </div>
-
-              {/* Nếu đã xử lý xong */}
-              {selectedFeedbackItem.redFlagStatus === 'RESOLVED_ADJUSTED' && (
-                <div
-                  style={{
-                    backgroundColor: '#F0FDF4',
-                    border: '1px solid #BBF7D0',
-                    borderRadius: '8px',
-                    padding: '12px 14px',
-                    fontSize: '12.5px',
-                  }}
-                >
-                  <div style={{ fontWeight: 700, color: '#166534', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <CheckCircle2 size={14} /> Kế toán đã chốt xử lý:
-                  </div>
-                  <div>
-                    Bên chịu trách nhiệm: <strong style={{ color: selectedFeedbackItem.resolvedFaultParty === 'ARA_STORE' ? '#0284C7' : '#DC2626' }}>
-                      {selectedFeedbackItem.resolvedFaultParty === 'ARA_STORE' ? 'Lệch do ARA Store' : 'Lệch do GHN'}
-                    </strong>
-                  </div>
-                  {selectedFeedbackItem.investigationNote && (
-                    <div style={{ marginTop: '4px', color: '#374151' }}>
-                      Ghi chú: {selectedFeedbackItem.investigationNote}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="wms-modal-footer" style={{ padding: '12px 20px', borderTop: '1px solid var(--wms-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <button
-                type="button"
-                className="wms-btn wms-btn-default wms-btn-sm"
-                onClick={() => setSelectedFeedbackItem(null)}
-              >
-                Đóng
-              </button>
-
-              {selectedFeedbackItem.redFlagStatus !== 'RESOLVED_ADJUSTED' && (
-                <button
-                  type="button"
-                  className="wms-btn wms-btn-primary wms-btn-sm"
-                  onClick={() => {
-                    const itemToResolve = selectedFeedbackItem;
-                    setSelectedFeedbackItem(null);
-                    handleOpenResolveModal(itemToResolve);
-                  }}
-                >
-                  <CheckCircle2 size={14} />
-                  <span>Tiến hành xử lý</span>
-                </button>
-              )}
-            </div>
           </div>
         </div>
       )}

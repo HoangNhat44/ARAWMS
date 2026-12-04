@@ -366,9 +366,6 @@ export default function FinishedGoodsInspectionPage() {
           <h1 style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--ara-noir)', margin: 0 }}>
             Kiểm Định Chất Lượng & Yêu Cầu Nhập Kho Thành Phẩm
           </h1>
-          <p style={{ color: 'var(--ara-text-muted)', fontSize: '0.92rem', margin: '0.35rem 0 0', maxWidth: '820px' }}>
-            Nghiệm thu các loại thành phẩm may từ xưởng gia công, kiểm định đường may, kích thước, phom dáng, tách số lượng đạt chuẩn và gửi yêu cầu nhập kho tới Quản lý kho.
-          </p>
         </div>
 
         <div style={{ display: 'flex', gap: '0.75rem' }}>
@@ -1159,7 +1156,7 @@ export default function FinishedGoodsInspectionPage() {
                               <div>
                                 {item.defectCategory && item.defectCategory !== 'NONE' && (
                                   <div style={{ fontWeight: 700, color: '#B91C1C' }}>
-                                    {DEFECT_CATEGORY_LABELS[item.defectCategory] || item.defectCategory}
+                                    {DEFECT_CATEGORY_LABELS[item.defectCategory] || 'Lỗi khác'}
                                   </div>
                                 )}
                                 {item.defectNote && <div style={{ color: '#4B5563' }}>{item.defectNote}</div>}

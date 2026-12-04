@@ -66,7 +66,7 @@ export const computeOrderReturnOutcome = (expectedTotalQty, units = []) => {
   return {
     inspectionResult: 'FAILED',
     orderStatus: 'RETURN_FAILED',
-    rmaStatus: 'REJECTED',
+    rmaStatus: 'UNBOXED_INSPECTED',
     passedQty,
     defectQty,
   };
@@ -1321,6 +1321,7 @@ export const finalizeReturnInspectionsAndRequestInbound = async (payload = {}, u
           inspectionCode: insp.inspectionCode,
           orderId: String(insp.orderId),
           orderCode: insp.orderCode,
+          rmaId: insp.rmaId ? String(insp.rmaId) : null,
           inspectionResult: outcome.inspectionResult,
           orderStatus: outcome.orderStatus,
           passedQty: outcome.passedQty,
@@ -1333,6 +1334,7 @@ export const finalizeReturnInspectionsAndRequestInbound = async (payload = {}, u
 
     announceTechnicalInbound({ ticketCodes: [responsePayload?.restockTicket?.ticketCode, responsePayload?.defectTicket?.ticketCode],
       label: 'phiếu nhập hàng hoàn (nhập lại / hàng lỗi)', detail: `${responsePayload?.finalizedCount || 0} đơn`, actor: user });
+
     return responsePayload;
   } finally {
     await dbSession.endSession();

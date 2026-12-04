@@ -15,6 +15,7 @@
 import React, { useState, useEffect } from 'react';
 import { Modal, Badge, Row, Col, Card, Alert, Button, ListGroup, Spinner, Stack, Form, ButtonGroup } from 'react-bootstrap';
 import { sellerService } from '../../services/sellerService';
+import { getGhnStatusLabel } from '../../utils/ghnStatusLabel';
 import { useToast } from '../../context/ToastContext';
 import { Icon, formatVnd, ORDER_STATUS_VARIANT, ORDER_STATUS_CLASS } from './SellerUi';
 
@@ -178,13 +179,35 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
     pickedStatuses.includes(String(ghnStatus || '').toLowerCase()) ||
     ['PACKED', 'HANDED_OVER_CARRIER', 'CARRIER_PICKED_UP', 'DELIVERED', 'COMPLETED', 'RETURN_REQUESTED', 'EXCHANGE_REQUESTED', 'RETURNED', 'RETURN_COMPLETED'].includes(status);
   const isCancelable = ['PENDING', 'CONFIRMED_RESERVED', 'PICKING'].includes(status) && !isShipperPicked && status !== 'CANCELLED';
+  const isCancelableReturnRequest = status === 'RETURN_REQUESTED' && Boolean(order.linkedReturnRequestId);
 
-  // Tính toán tổng tiền realtime theo items hiện tại
+  /*
+   * ====================================================================================================================================
+   * [BẢNG TRA CỨU NGUỒN GỐC SỐ LIỆU, TRẠNG THÁI & ĐIỀU KIỆN - MODAL CHI TIẾT ĐƠN HÀNG (UC-80 / UC-81)]
+   * ====================================================================================================================================
+   * | STT | Mục trên UI (Số liệu / Trạng thái / Nút)| Hàm FE & Trường hiển thị                        | API, Hàm BE & Nguồn DB (Collection.field)                           | Nghiệp vụ / Công thức / Điều kiện                 |
+   * |-----|-----------------------------------------|-------------------------------------------------|---------------------------------------------------------------------|---------------------------------------------------|
+   * | 1   | Trạng thái đơn hàng & Lịch sử mốc       | status, currentStatusObj, statusHistoryList[]   | GET /api/orders/:id -> sales_orders.{status, statusHistory[]}       | Ánh xạ nhãn từ ORDER_STATUSES                     |
+   * | 2   | Mã vận đơn & Trạng thái GHN realtime    | waybillCode, ghnStatus, ghnStatusName           | POST /api/orders/:id/sync-ghn -> sales_orders.warehouseFulfillment  | Đồng bộ GHN [BR: GBR-13]; bỏ qua với đơn POS      |
+   * | 3   | Tiền hàng / Phí ship / Giảm giá / Tổng  | currentSubtotal, shippingFee, discount, total   | sales_orders.{items[], financialSummary}                            | sub=Σ(qty*price); total=sub+ship-discount         |
+   * | 4   | Quyền sửa sản phẩm trong đơn            | isPending (status === 'PENDING')                | PUT /api/orders/:id/items -> updateOrderItemsAndDetails             | [BR: GBR-10] Chỉ sửa khi PENDING (chưa giữ kho)   |
+   * | 5   | Quyền sửa thông tin người nhận          | canEditRecipient, handleSaveRecipient()         | PATCH /api/orders/:id/recipient -> updateOrderRecipient             | Cho sửa khi chưa lấy hàng (ghnStatus=ready_to_pick)|
+   * | 6   | Quyền hủy đơn hàng                      | isCancelable, isShipperPicked                   | POST /api/orders/:id/cancel -> orderManagement.service.js:cancelOrder| [BR: GBR-11] Chưa lấy hàng -> nhả reservedQty    |
+   * | 7   | Nút gửi tin nhắn xác nhận / hủy qua FB  | isFacebookOrder (channel FACEBOOK/FANPAGE)      | POST /api/orders/:id/send-confirmation & /send-cancel-inquiry       | Chỉ bật với đơn kênh Facebook (ẩn với sàn/POS)    |
+   * ====================================================================================================================================
+   */
   const financial = order.financialSummary || {};
+  const isExchangeOrder = order.orderType === 'EXCHANGE_ORDER';
+  const returnUnboxingVideoUrl =
+    order.warehouseFulfillment?.returnUnboxingVideoUrl ||
+    order.linkedReturnRequestId?.warehouseInspection?.unboxingVideoUrl ||
+    '';
   const currentSubtotal = items.reduce((sum, it) => sum + (it.orderedQty || 1) * (it.unitSalePrice || 0), 0);
   const shippingFee = Number(financial.shippingFee) || 0;
   const discountAmount = Number(financial.discountAmount) || 0;
-  const currentTotal = currentSubtotal + shippingFee - discountAmount;
+  const currentTotal = isExchangeOrder
+    ? Math.max(0, Number(financial.expectedCodAmount ?? financial.totalOrderAmount ?? (currentSubtotal + shippingFee - discountAmount)))
+    : currentSubtotal + shippingFee - discountAmount;
   const recipient = recipientState || {};
   const isMaskedRecipient = [recipient.name, recipient.phone, recipient.address].some((v) => String(v || '').includes('*'));
   const canEditRecipient =
@@ -341,7 +364,7 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
         setGhnStatusName(updated.warehouseFulfillment?.ghnStatusName || '');
         if (onStatusUpdated) onStatusUpdated(updated);
         showSuccess(
-          `Đã đồng bộ từ GHN! Mã vận đơn: ${updated.warehouseFulfillment?.waybillCode || 'GHN'} — Trạng thái: ${updated.warehouseFulfillment?.ghnStatusName || updated.status}`,
+          `Đã đồng bộ từ GHN! Mã vận đơn: ${updated.warehouseFulfillment?.waybillCode || 'GHN'} — Trạng thái: ${getGhnStatusLabel(updated.warehouseFulfillment?.ghnStatus, updated.warehouseFulfillment?.ghnStatusName) || updated.status}`,
           'Đồng bộ GHN Realtime'
         );
       }
@@ -363,13 +386,20 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
       setError('');
       const res = await sellerService.cancelOrder(order._id || order.id, cancelReason);
       if (res.success) {
-        const updated = res.data || { ...order, status: 'CANCELLED', cancelReason };
-        setStatus(updated.status || 'CANCELLED');
+        const updated = res.data || { ...order, status: isCancelableReturnRequest ? 'COMPLETED' : 'CANCELLED', cancelReason };
+        setStatus(updated.status || (isCancelableReturnRequest ? 'COMPLETED' : 'CANCELLED'));
+        if (updated.statusHistory) setStatusHistoryList(updated.statusHistory);
         setWaybillCode(updated.warehouseFulfillment?.waybillCode || waybillCode);
         setGhnStatus(updated.warehouseFulfillment?.ghnStatus || ghnStatus);
         setGhnStatusName(updated.warehouseFulfillment?.ghnStatusName || ghnStatusName);
         if (onStatusUpdated) onStatusUpdated(updated);
-        showSuccess('Đã hủy đơn hàng và giải phóng tồn kho giữ chỗ thành công!', 'Hủy đơn hàng');
+        if (updated.status === 'COMPLETED') {
+          showSuccess('Đã hủy yêu cầu trả hàng — đơn hàng đã trở về trạng thái Hoàn tất!', 'Hủy yêu cầu trả hàng');
+        } else if (isExchangeOrder) {
+          showSuccess('Đã hủy đơn đổi hàng — đơn gốc đã trở về trạng thái Hoàn tất!', 'Hủy đơn đổi hàng');
+        } else {
+          showSuccess('Đã hủy đơn hàng và giải phóng tồn kho giữ chỗ thành công!', 'Hủy đơn hàng');
+        }
       }
     } catch (err) {
       const msg = err.message || 'Lỗi hủy đơn hàng';
@@ -384,7 +414,7 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
    * Mở hộp thoại xác nhận hỏi lại khách & lý do hủy đơn hàng
    */
   const handleCancelOrder = () => {
-    if (!isCancelable) {
+    if (!isCancelable && !isCancelableReturnRequest) {
       showError('Shipper đã lấy hàng, không thể hủy đơn hàng này.', 'Không thể hủy đơn');
       return;
     }
@@ -392,10 +422,10 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
     setCancelInquirySent(false);
     setPromptDialog({
       isOpen: true,
-      title: 'Xác nhận hủy đơn hàng',
-      label: 'Lý do hủy đơn hàng:',
-      value: 'Khách đổi ý hủy đơn',
-      targetStatus: 'CANCELLED',
+      title: isCancelableReturnRequest ? 'Xác nhận hủy yêu cầu trả hàng' : 'Xác nhận hủy đơn hàng',
+      label: isCancelableReturnRequest ? 'Lý do hủy yêu cầu trả hàng:' : 'Lý do hủy đơn hàng:',
+      value: isCancelableReturnRequest ? 'Khách hủy yêu cầu trả hàng' : 'Khách đổi ý hủy đơn',
+      targetStatus: isCancelableReturnRequest ? 'COMPLETED' : 'CANCELLED',
       field: 'cancelReason',
     });
   };
@@ -428,7 +458,7 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
     if (!promptDialog.value.trim() || !cancelConfirmedWithCustomer) return;
     const { value } = promptDialog;
     setPromptDialog({ ...promptDialog, isOpen: false });
-    executeCancelOrder(value.trim());
+    void executeCancelOrder(value.trim());
   };
 
   const formatDate = (dateStr) => {
@@ -650,7 +680,7 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
                   </div>
                   {discountAmount > 0 && (
                     <div className="d-flex justify-content-between text-success mb-1">
-                      <span>Khuyến mãi / Giảm giá</span>
+                      <span>{isExchangeOrder ? 'Cấn trừ giá trị hàng đổi cũ' : 'Khuyến mãi / Giảm giá'}</span>
                       <span className="fw-semibold">-{formatVnd(discountAmount)}</span>
                     </div>
                   )}
@@ -771,6 +801,37 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
             )}
           </Card>
 
+          {/* Video mở hộp kiểm hàng hoàn (KCS Garment) */}
+          {returnUnboxingVideoUrl && (
+            <Card className="shadow-sm">
+              <SectionTitle icon="camera-video">
+                Video Mở Hàng Kiểm Định (KCS)
+              </SectionTitle>
+              <Card.Body className="d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+                <div className="text-truncate" style={{ maxWidth: '72%' }}>
+                  <span className="text-secondary me-1">Link video mở hàng:</span>
+                  <a
+                    href={returnUnboxingVideoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary fw-semibold text-break"
+                  >
+                    {returnUnboxingVideoUrl}
+                  </a>
+                </div>
+                <a
+                  href={returnUnboxingVideoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1"
+                >
+                  <Icon name="play-circle" />
+                  Xem video mở hàng
+                </a>
+              </Card.Body>
+            </Card>
+          )}
+
           {/* Khối 3: Vận đơn & Trạng thái Realtime Giao Hàng Nhanh */}
           {order.orderType !== 'POS_DIRECT' && (
             <Card className="shadow-sm">
@@ -805,7 +866,7 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
                   <div>
                     <span className="text-secondary me-1">Trạng thái GHN:</span>
                     <Badge bg="info" text="dark" className="font-monospace">
-                      {ghnStatusName || ghnStatus || 'Chờ lấy hàng'}
+                      {getGhnStatusLabel(ghnStatus, ghnStatusName) || 'Chờ lấy hàng'}
                     </Badge>
                   </div>
                 </div>
@@ -922,7 +983,7 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
                 <Icon name="check-circle" /> Xác nhận chốt đơn
               </Button>
             )}
-            {isCancelable && (
+            {(isCancelable || isCancelableReturnRequest) && (
               <Button
                 size="sm"
                 variant="outline-danger"
@@ -930,7 +991,7 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
                 disabled={updating}
                 onClick={handleCancelOrder}
               >
-                <Icon name="x-circle" /> Hủy Đơn Hàng
+                <Icon name="x-circle" /> {isCancelableReturnRequest ? 'Hủy yêu cầu trả hàng' : 'Hủy Đơn Hàng'}
               </Button>
             )}
             <Button size="sm" className="btn-wms-default" onClick={onClose}>

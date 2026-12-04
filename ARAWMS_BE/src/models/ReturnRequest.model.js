@@ -58,6 +58,15 @@ const returnRequestSchema = new Schema(
       reviewedAt: Date,
       rejectReason: { type: String, trim: true },
       voucherId: { type: Schema.Types.ObjectId, ref: 'CashFlowVoucher' },
+      supportingDocuments: [
+        {
+          name: { type: String, required: true },
+          url: { type: String, required: true },
+          fileSize: { type: Number },
+          mimeType: { type: String },
+          uploadedAt: { type: Date, default: Date.now },
+        },
+      ],
     },
     warehouseInspection: {
       inspectedByStaffId: { type: Schema.Types.ObjectId, ref: 'User' },
@@ -67,6 +76,7 @@ const returnRequestSchema = new Schema(
     },
     financialAccounting: {
       returnedMerchandiseValue: { type: Number, default: 0 },
+      surchargeMode: { type: String, enum: ['NONE', 'PERCENT_10', 'CUSTOM'], default: 'NONE' },
       apply10PercentSurcharge: { type: Boolean, default: false },
       surcharge10PercentAmount: { type: Number, default: 0 },
       exchangeOrderId: { type: Schema.Types.ObjectId, ref: 'SalesOrder' },

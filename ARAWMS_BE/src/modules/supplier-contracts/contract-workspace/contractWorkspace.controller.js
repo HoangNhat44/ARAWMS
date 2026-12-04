@@ -37,17 +37,8 @@ export const updateSupplier = async (req, res, next) => {
 
 export const getMaterialsCatalog = async (req, res, next) => {
   try {
-    const data = await contractWorkspaceService.listRawMaterialsCatalog(req.query);
+    const data = await contractWorkspaceService.listRawMaterialsCatalog();
     res.status(200).json({ success: true, data });
-  } catch (error) {
-    next(error);
-  }
-};
-
-export const createRawMaterial = async (req, res, next) => {
-  try {
-    const data = await contractWorkspaceService.createRawMaterialQuick(req.body);
-    res.status(201).json({ success: true, message: 'Đã thêm nguyên phụ liệu mới thành công.', data });
   } catch (error) {
     next(error);
   }
@@ -169,7 +160,6 @@ export default {
   createSupplier,
   updateSupplier,
   getMaterialsCatalog,
-  createRawMaterial,
   getContracts,
   getContractDetail,
   getContractVersions,

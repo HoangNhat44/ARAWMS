@@ -403,56 +403,6 @@ export const resolveDispute = async (itemId, payload, currentUserId) => {
 };
 
 /**
- * 4.1. Mô phỏng Phản hồi từ Hãng vận chuyển GHN (Sandbox Webhook Simulator)
- * Cho phép kế toán hoặc tester mô phỏng kết quả điều tra thực địa từ bưu cục GHN
- */
-export const simulateGhnDisputeFeedback = async (itemId, payload = {}) => {
-  const item = await CodReconciliationItem.findById(itemId);
-  if (!item) {
-    const err = new Error('Không tìm thấy bản ghi đối soát cờ đỏ');
-    err.statusCode = 404;
-    throw err;
-  }
-
-  // Phản hồi là kết luận điều tra độc lập từ phía GHN, shop không tự ý lựa chọn
-  let scenario = payload.scenario;
-  if (!scenario) {
-    const charSum = (item.waybillCode || item.orderCode || '')
-      .split('')
-      .reduce((acc, c) => acc + c.charCodeAt(0), 0);
-    scenario = charSum % 2 === 0 ? 'CARRIER_FAULT' : 'SHOP_FAULT';
-  }
-
-  let feedbackMessage = '';
-  let proposedParty = 'CARRIER_GHN';
-
-  const varianceFormatted = `${Number(Math.abs(item.varianceAmount || 0)).toLocaleString('vi-VN')} ₫`;
-
-  if (scenario === 'CARRIER_FAULT') {
-    proposedParty = 'CARRIER_GHN';
-    feedbackMessage =
-      payload.customMessage ||
-      `[GHN CSKH phản hồi]: Bưu cục GHN đã làm việc với bưu tá giao tuyến. Shipper xác nhận do sơ suất đã thu thiếu ${varianceFormatted} của người nhận. Bưu cục GHN chấp thuận khiếu nại và sẽ bồi hoàn đủ ${varianceFormatted} vào kỳ thanh toán COD kế tiếp.`;
-  } else if (scenario === 'SHOP_FAULT') {
-    proposedParty = 'ARA_STORE';
-    feedbackMessage =
-      payload.customMessage ||
-      `[GHN CSKH phản hồi]: Bưu cục GHN đã liên hệ người nhận đơn hàng. Người nhận cung cấp ảnh chụp tin nhắn xác nhận Shop đồng ý bớt ${varianceFormatted} do sản phẩm có lỗi nhỏ / thỏa thuận riêng, shipper thu ${Number(item.carrierReportedCod || 0).toLocaleString('vi-VN')} ₫ đúng theo yêu cầu của khách. GHN từ chối bồi hoàn, đề nghị Shop tự cân đối sổ sách.`;
-  } else {
-    proposedParty = payload.carrierProposedFaultParty || 'NONE';
-    feedbackMessage = payload.customMessage || `[GHN CSKH phản hồi]: Đã tiếp nhận và xử lý khiếu nại đơn hàng ${item.orderCode}.`;
-  }
-
-  item.carrierDisputeFeedback = feedbackMessage;
-  item.carrierDisputeFeedbackAt = new Date();
-  item.carrierProposedFaultParty = proposedParty;
-  item.redFlagStatus = 'CARRIER_FEEDBACK_RECEIVED';
-  await item.save();
-
-  return item;
-};
-
-/**
  * 5. Mock / Seed 5 đơn hàng mẫu (gồm 4 đơn tiền mặt + 1 đơn chuyển khoản) phục vụ test trực quan
  */
 export const seedMockOrdersForTesting = async () => {

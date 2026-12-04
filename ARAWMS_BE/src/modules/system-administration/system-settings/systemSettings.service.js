@@ -1,7 +1,7 @@
 /*
  * Người thực hiện: Nguyễn Ngọc Huy-HE171157
  * Ngày thực hiện: 30-10-2026
- * Chức năng: OWNER-EXT-02..05; GBR-05/06/11/12/19 - Lưu cấu hình và ngưỡng từng mặt hàng.
+ * Chức năng: OWNER-EXT-02..05; [BR: GBR-08]/[BR: GBR-09]/[BR: GBR-14]/[BR: GBR-15]/[BR: GBR-22] - Lưu cấu hình và ngưỡng từng mặt hàng.
  */
 import SystemSetting from '../../../models/SystemSetting.model.js';
 import RawMaterial from '../../../models/RawMaterial.model.js';

@@ -1,5 +1,5 @@
 /* Nguyễn Ngọc Huy-HE171157 | 2-11-2026
- * UC-12/13, phản hồi 3/6/8; GBR-14: Báo cáo điều hành, phân công nhập hàng và trả nợ nhà cung cấp có kiểm tra quyền và phiên bản.
+ * UC-009, UC-103, UC-104, UC-113 và UC-114: Báo cáo điều hành, phân công nhập hàng và trả nợ nhà cung cấp có kiểm tra quyền và phiên bản.
  */
 import mongoose from 'mongoose';
 import { ownerRouter } from '../../../common/middlewares/ownerRouter.js';
@@ -20,12 +20,12 @@ const router = ownerRouter();
 router.get('/business-activity', asyncHandler(async (req, res) => {
   res.json({ success: true, data: await businessActivity(req.query) });
 }));
-// Nguyễn Ngọc Huy-HE171157, 2-11-2026: UC-12/13 - Biểu đồ 12 tháng độc lập khoảng ngày của báo cáo tổng hợp.
+// UC-104: Sản phẩm bán chạy, xu hướng và tổng hợp 12 tháng.
 router.get('/best-sellers', asyncHandler(async (req, res) => res.json({ success: true, data: await bestSellersReport(req.query) })));
 router.get('/trend', asyncHandler(async (req, res) => res.json({ success: true, data: await trendReport(req.query) })));
 router.get('/annual', asyncHandler(async (req, res) => res.json({ success: true, data: await annualReport(req.query) })));
 router.get('/', asyncHandler(async (req, res) => res.json({ success: true, data: await operationsReport(req.query) })));
-// Phản hồi 3/8; GBR-14: Phiếu trả nợ có hợp đồng gốc, số tiền không vượt dư nợ; cập nhật cùng một giao dịch.
+// UC-113, [BR: GBR-17]: Phiếu chi trả nợ bắt buộc có hợp đồng gốc (`contractId`), số tiền không vượt dư nợ; cập nhật cùng một giao dịch.
 router.post('/payments', asyncHandler(async (req, res) => {
   objectId(req.body.contractId); numberField(req.body.amount, 'Số tiền', 1, 1e12); const note = textField(req.body.note, 'Nội dung thanh toán', 500, 5);
   if (!['CASH', 'BANK_TRANSFER'].includes(req.body.paymentMethod)) throw httpError(400, 'Chọn tiền mặt hoặc chuyển khoản.');

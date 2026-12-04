@@ -42,6 +42,8 @@ const STATUS_LABELS = {
   EXCHANGE_REQUESTED: 'Đang đổi hàng',
   RETURNED: 'Đã hoàn về kho',
   RETURN_COMPLETED: 'Hoàn thành công',
+  PARTIALLY_RETURNED: 'Hoàn một phần',
+  RETURN_FAILED: 'Hoàn không thành công',
 };
 
 const skuKeyOf = (it) => String(it?.skuId?._id || it?.skuId || '');
@@ -70,6 +72,9 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
   const [returnWaybillCode, setReturnWaybillCode] = useState('');
   const [reasonDescription, setReasonDescription] = useState(COMMON_REASONS[0]);
   const [selectedItems, setSelectedItems] = useState({});
+  // Phụ phí chỉ áp dụng cho ĐƠN ĐỔI HÀNG ('NONE' | 'PERCENT_10' | 'CUSTOM')
+  const [exchangeSurchargeMode, setExchangeSurchargeMode] = useState('NONE');
+  const [exchangeCustomSurcharge, setExchangeCustomSurcharge] = useState('');
 
   // Refund banking & Customer name (luôn viết chữ IN HOA mặc định dù không bật CapsLock)
   const [customerReturnName, setCustomerReturnName] = useState('');
@@ -81,13 +86,12 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
   const [exchangeSearch, setExchangeSearch] = useState('');
   const [exchangeSkuResults, setExchangeSkuResults] = useState([]);
   const [searchingSkus, setSearchingSkus] = useState(false);
+  const [exchangeSearchError, setExchangeSearchError] = useState('');
   const [selectedExchangeSkus, setSelectedExchangeSkus] = useState([]);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successResult, setSuccessResult] = useState(null);
-  const [sendingRefund, setSendingRefund] = useState(false);
-  const [refundSent, setRefundSent] = useState(false);
 
   useEffect(() => {
     if (initialOrder) {
@@ -111,26 +115,42 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
     }
     setError('');
     setSuccessResult(null);
-    setRefundSent(false);
+    setExchangeSurchargeMode('NONE');
+    setExchangeCustomSurcharge('');
+    setExchangeSearch('');
+    setExchangeSearchError('');
+    setSelectedExchangeSkus([]);
   }, [initialOrder, isOpen]);
 
-  if (!isOpen) return null;
+  // Tự động tải danh sách SKU khả dụng khi chọn chế độ Đổi Sản Phẩm Mới
+  useEffect(() => {
+    if (!isOpen || returnType !== 'EXCHANGE_PRODUCT') return;
+    let cancelled = false;
+    const loadInitialSkus = async () => {
+      try {
+        setSearchingSkus(true);
+        setExchangeSearchError('');
+        const res = await sellerService.lookupRealtimeStock('');
+        if (!cancelled) {
+          const list = Array.isArray(res?.data) ? res.data : [];
+          setExchangeSkuResults(list);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setExchangeSkuResults([]);
+          setExchangeSearchError(err?.message || 'Không thể tải danh sách sản phẩm tồn kho.');
+        }
+      } finally {
+        if (!cancelled) setSearchingSkus(false);
+      }
+    };
+    loadInitialSkus();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, returnType]);
 
-  // Gửi yêu cầu hoàn tiền cho Kế toán duyệt lập phiếu chi
-  const handleSendRefundRequest = async () => {
-    const rmaId = successResult?.rma?._id;
-    if (!rmaId) return;
-    try {
-      setSendingRefund(true);
-      setError('');
-      const res = await sellerService.submitRefundRequest(rmaId, { note: reasonDescription });
-      if (res.success) setRefundSent(true);
-    } catch (err) {
-      setError(err.message || 'Không gửi được yêu cầu hoàn tiền');
-    } finally {
-      setSendingRefund(false);
-    }
-  };
+  if (!isOpen) return null;
 
   // Tìm kiếm đơn hàng cũ
   const handleSearchOldOrders = async () => {
@@ -183,68 +203,79 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
     return sum + qty * (Number(item.unitSalePrice) || 0);
   }, 0);
 
-  // Phân loại lỗi theo chuẩn BR.md: GBR-12 (Lỗi cửa hàng/xưởng -> miễn 100% phí) vs GBR-11 (Lỗi khách hàng -> phụ phí 10%)
+  // Phân loại lỗi (để định tuyến kiểm định) và tính phụ phí đổi hàng (chỉ áp dụng cho EXCHANGE_PRODUCT)
   const isStoreFault = /lỗi vải|sút chỉ|đứt nút|lỗi xưởng|nhà sản xuất|giao nhầm|sai mẫu|sai màu|nhầm màu|nhầm mã|hư hỏng/i.test(
     reasonDescription || ''
   );
-  const surchargeAmount = isStoreFault ? 0 : Math.round(calculatedReturnedValue * 0.1);
-  const netRefundAmount = Math.max(0, calculatedReturnedValue - surchargeAmount);
+  const autoExchange10Pct = Math.round(calculatedReturnedValue * 0.1);
+  const parsedExchangeCustom = Number(exchangeCustomSurcharge || 0);
+  const exchangeSurchargeAmount =
+    returnType === 'EXCHANGE_PRODUCT'
+      ? exchangeSurchargeMode === 'PERCENT_10'
+        ? autoExchange10Pct
+        : exchangeSurchargeMode === 'CUSTOM'
+        ? Math.max(0, Math.round(Number.isFinite(parsedExchangeCustom) ? parsedExchangeCustom : 0))
+        : 0
+      : 0;
 
-  // Tra cứu SKU mới để đổi
+  // Tra cứu SKU mới để đổi (tìm từ 1 ký tự hoặc trả về danh sách mặc định khi xóa trống)
   const handleSearchExchangeSkus = async (query) => {
     setExchangeSearch(query);
-    if (!query || query.trim().length < 2) {
-      setExchangeSkuResults([]);
-      return;
-    }
     try {
       setSearchingSkus(true);
-      const res = await sellerService.lookupRealtimeStock(query.trim());
-      if (res.success) {
-        setExchangeSkuResults(res.data || []);
-      }
-    } catch {
+      setExchangeSearchError('');
+      const res = await sellerService.lookupRealtimeStock((query || '').trim());
+      const list = Array.isArray(res?.data) ? res.data : [];
+      setExchangeSkuResults(list);
+    } catch (err) {
       setExchangeSkuResults([]);
+      setExchangeSearchError(err?.message || 'Lỗi khi tìm kiếm sản phẩm mới.');
     } finally {
       setSearchingSkus(false);
     }
   };
 
   const handleAddExchangeSku = (sku) => {
-    const exists = selectedExchangeSkus.find((s) => s._id === sku._id);
+    const targetId = String(sku.skuId || sku._id || '');
+    if (!targetId) return;
+    const avail = sku.availableQty ?? Math.max(0, (sku.onHandQty || 0) - (sku.reservedQty || 0));
+    const exists = selectedExchangeSkus.find((s) => String(s._id) === targetId);
     if (exists) {
       setSelectedExchangeSkus((prev) =>
-        prev.map((s) => (s._id === sku._id ? { ...s, qty: s.qty + 1 } : s))
+        prev.map((s) =>
+          String(s._id) === targetId ? { ...s, qty: Math.min(avail || s.available || 999, s.qty + 1) } : s
+        )
       );
     } else {
       setSelectedExchangeSkus((prev) => [
         ...prev,
         {
-          _id: sku._id,
+          _id: targetId,
           skuCode: sku.skuCode,
           skuBarcode: sku.skuBarcode,
+          productName: sku.productName || sku.styleName || '',
           retailPrice: sku.retailPrice || 0,
           qty: 1,
-          available: (sku.onHandQty || 0) - (sku.reservedQty || 0),
+          available: avail,
         },
       ]);
     }
-    setExchangeSearch('');
-    setExchangeSkuResults([]);
   };
 
   const handleRemoveExchangeSku = (skuId) => {
     setSelectedExchangeSkus((prev) => prev.filter((s) => s._id !== skuId));
   };
 
-  // Tổng tiền hàng đổi mới
+  // Tổng tiền hàng đổi mới & phí vận chuyển mặc định đơn đổi (+30.000đ cộng vào COD)
+  const EXCHANGE_SHIPPING_FEE = 30000;
   const calculatedExchangeValue = selectedExchangeSkus.reduce(
     (sum, s) => sum + s.qty * s.retailPrice,
     0
   );
 
-  // Chênh lệch: Dương -> Khách bù; Âm -> Hoàn lại khách
-  const priceDifference = calculatedExchangeValue - calculatedReturnedValue;
+  // Tiền thu COD đơn đổi: Chênh lệch hàng (mới - cũ) + phụ phí đổi hàng (nếu có) + 30.000đ ship
+  const priceDifference =
+    calculatedExchangeValue - calculatedReturnedValue + exchangeSurchargeAmount + EXCHANGE_SHIPPING_FEE;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -277,6 +308,13 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
       return;
     }
 
+    if (returnType === 'EXCHANGE_PRODUCT' && exchangeSurchargeMode === 'CUSTOM') {
+      if (exchangeCustomSurcharge === '' || Number.isNaN(Number(exchangeCustomSurcharge)) || Number(exchangeCustomSurcharge) < 0) {
+        setError('Số tiền phụ phí đổi hàng phải lớn hơn hoặc bằng 0.');
+        return;
+      }
+    }
+
     try {
       setLoading(true);
       setError('');
@@ -287,6 +325,8 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
         returnWaybillCode: (returnWaybillCode || '').toUpperCase().trim(),
         reasonDescription,
         faultType: isStoreFault ? 'STORE_FAULT' : 'CUSTOMER_FAULT',
+        surchargeMode: returnType === 'EXCHANGE_PRODUCT' ? exchangeSurchargeMode : 'NONE',
+        surchargeAmount: returnType === 'EXCHANGE_PRODUCT' ? exchangeSurchargeAmount : 0,
         returnItems,
         refundBanking:
           returnType === 'RETURN_FOR_REFUND'
@@ -316,7 +356,8 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
                 ...currentOrder.shippingRecipient,
                 name: (customerReturnName || currentOrder.shippingRecipient?.name || '').toUpperCase().trim(),
               },
-              shippingFee: 0,
+              shippingFee: EXCHANGE_SHIPPING_FEE,
+              surchargeAmount: exchangeSurchargeAmount,
             });
             if (exRes.success) {
               createdExchangeOrder = exRes.data;
@@ -381,23 +422,11 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
             </Alert>
 
             {successResult.returnType === 'RETURN_FOR_REFUND' && (
-              <Alert variant={refundSent ? 'success' : 'warning'} className="text-start small border">
+              <Alert variant="success" className="text-start small border">
                 <div className="fw-bold text-dark mb-1 d-flex align-items-center gap-1">
-                  <Icon name="cash-coin" /> Hoàn tiền cho khách:
+                  <Icon name="cash-coin" /> Đã gửi thông báo cho Kế toán:
                 </div>
-                {refundSent ? (
-                  <>Đã gửi yêu cầu hoàn tiền cho <strong>Kế toán</strong>. Kế toán sẽ duyệt và lập phiếu chi chuyển khoản cho khách.</>
-                ) : (
-                  <>
-                    Seller <strong>không tự hoàn tiền</strong>. Bấm nút bên dưới để gửi yêu cầu cho Kế toán duyệt và tạo phiếu chi.
-                    <div className="mt-2">
-                      <Button size="sm" variant="dark" disabled={sendingRefund} onClick={handleSendRefundRequest}>
-                        {sendingRefund ? <Spinner size="sm" animation="border" className="me-1" /> : <Icon name="send" className="me-1" />}
-                        Gửi yêu cầu hoàn tiền cho Kế toán
-                      </Button>
-                    </div>
-                  </>
-                )}
+                Hệ thống đã tự động gửi thông báo hoàn <strong>100% giá trị sản phẩm</strong> sang <strong>Kế toán</strong> để lập phiếu chi. Sau khi Kế toán xác nhận thanh toán kèm ảnh chuyển khoản, bạn sẽ nhận được thông báo ngay.
               </Alert>
             )}
 
@@ -568,20 +597,33 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
                         )}
                       </InputGroup>
 
-                      {exchangeSkuResults.length > 0 && (
-                        <ListGroup className="mb-3 border" style={{ maxHeight: 150, overflowY: 'auto' }}>
-                          {exchangeSkuResults.map((sku) => {
-                            const avail = (sku.onHandQty || 0) - (sku.reservedQty || 0);
+                      {exchangeSearchError && (
+                        <Alert variant="danger" className="py-1 px-2 mb-2 small">
+                          {exchangeSearchError}
+                        </Alert>
+                      )}
+
+                      {exchangeSkuResults.length > 0 ? (
+                        <ListGroup className="mb-3 border" style={{ maxHeight: 180, overflowY: 'auto' }}>
+                          {exchangeSkuResults.map((sku, idx) => {
+                            const skuId = String(sku.skuId || sku._id || idx);
+                            const avail = sku.availableQty ?? Math.max(0, (sku.onHandQty || 0) - (sku.reservedQty || 0));
                             return (
                               <ListGroup.Item
-                                key={sku._id}
+                                key={skuId}
                                 action
+                                type="button"
                                 disabled={avail <= 0}
                                 onClick={() => handleAddExchangeSku(sku)}
                                 className="d-flex justify-content-between align-items-center py-1"
                               >
                                 <div>
-                                  <span className="fw-bold">{sku.skuCode}</span> - {sku.styleName || sku.productName}
+                                  <span className="fw-bold">{sku.skuCode}</span> - {sku.productName || sku.styleName}
+                                  {(sku.color || sku.size) && (
+                                    <span className="text-muted ms-1">
+                                      ({[sku.color, sku.size].filter(Boolean).join(' / ')})
+                                    </span>
+                                  )}
                                   <span className="text-muted ms-2">{formatVnd(sku.retailPrice)}</span>
                                 </div>
                                 <Badge bg={avail > 0 ? 'success' : 'danger'}>
@@ -591,6 +633,15 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
                             );
                           })}
                         </ListGroup>
+                      ) : (
+                        !searchingSkus &&
+                        !exchangeSearchError && (
+                          <div className="text-muted small fst-italic mb-2">
+                            {exchangeSearch.trim()
+                              ? `Không tìm thấy sản phẩm nào khớp với "${exchangeSearch.trim()}".`
+                              : 'Chưa có sản phẩm nào trong danh mục SKU.'}
+                          </div>
+                        )
                       )}
 
                       {/* Danh sách các món mới đã chọn để gửi đổi */}
@@ -646,24 +697,77 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
                         </div>
                       )}
 
+                      {/* Phụ phí đổi hàng (chỉ áp dụng cho Đơn Đổi Hàng) */}
+                      <div className="p-2 rounded bg-white border mb-2">
+                        <div className="fw-semibold text-dark mb-1">Phụ phí đổi hàng (nếu có):</div>
+                        <div className="d-flex flex-wrap gap-3 align-items-center">
+                          <Form.Check
+                            type="radio"
+                            name="exchangeSurchargeMode"
+                            id="ex-surcharge-none"
+                            checked={exchangeSurchargeMode === 'NONE'}
+                            onChange={() => setExchangeSurchargeMode('NONE')}
+                            label="Không phụ phí (0 ₫)"
+                          />
+                          <Form.Check
+                            type="radio"
+                            name="exchangeSurchargeMode"
+                            id="ex-surcharge-10"
+                            checked={exchangeSurchargeMode === 'PERCENT_10'}
+                            onChange={() => setExchangeSurchargeMode('PERCENT_10')}
+                            label={`Phụ phí 10% (${formatVnd(autoExchange10Pct)})`}
+                          />
+                          <Form.Check
+                            type="radio"
+                            name="exchangeSurchargeMode"
+                            id="ex-surcharge-custom"
+                            checked={exchangeSurchargeMode === 'CUSTOM'}
+                            onChange={() => setExchangeSurchargeMode('CUSTOM')}
+                            label="Nhập số tiền"
+                          />
+                        </div>
+                        {exchangeSurchargeMode === 'CUSTOM' && (
+                          <div className="mt-2" style={{ maxWidth: 240 }}>
+                            <Form.Control
+                              type="number"
+                              size="sm"
+                              min="0"
+                              placeholder="Nhập phụ phí đổi hàng (VNĐ)..."
+                              value={exchangeCustomSurcharge}
+                              onChange={(e) => setExchangeCustomSurcharge(e.target.value)}
+                            />
+                          </div>
+                        )}
+                      </div>
+
                       {/* Tính toán chênh lệch giá */}
                       <div className="p-2 rounded bg-light border d-flex justify-content-between align-items-center">
                         <div>
                           <div>Tổng tiền hàng mới: <strong>{formatVnd(calculatedExchangeValue)}</strong></div>
                           <div>Giá trị hàng cũ trả lại: <strong>{formatVnd(calculatedReturnedValue)}</strong></div>
+                          <div>
+                            Phí vận chuyển (tự động cộng COD):{' '}
+                            <strong className="text-primary">+{formatVnd(EXCHANGE_SHIPPING_FEE)}</strong>
+                          </div>
+                          {exchangeSurchargeAmount > 0 && (
+                            <div>
+                              Phụ phí đổi hàng:{' '}
+                              <strong className="text-danger">+{formatVnd(exchangeSurchargeAmount)}</strong>
+                            </div>
+                          )}
                         </div>
                         <div className="text-end">
-                          <div className="small text-muted">Chênh lệch tài chính:</div>
+                          <div className="small text-muted">Tổng thu hộ COD dự kiến:</div>
                           {priceDifference > 0 ? (
                             <span className="fw-bold text-danger fs-6">
-                              Khách bù thêm: {formatVnd(priceDifference)}
+                              Thu COD khách: {formatVnd(priceDifference)}
                             </span>
                           ) : priceDifference < 0 ? (
                             <span className="fw-bold text-success fs-6">
                               Hoàn lại khách: {formatVnd(Math.abs(priceDifference))}
                             </span>
                           ) : (
-                            <span className="fw-bold text-muted fs-6">Ngang giá</span>
+                            <span className="fw-bold text-muted fs-6">0 ₫</span>
                           )}
                         </div>
                       </div>
@@ -735,29 +839,15 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
                         </Col>
                       </Row>
 
-                      {/* Bảng tính hoàn tiền tự động */}
+                      {/* Bảng tính hoàn tiền 100% giá trị sản phẩm (không phụ phí) */}
                       <div className="mt-2 p-2 rounded bg-light border small">
-                        <div className="d-flex justify-content-between align-items-center mb-1">
-                          <span className="fw-semibold text-dark">Quy tắc nghiệp vụ áp dụng:</span>
-                          <Badge bg={isStoreFault ? 'success' : 'warning'} text={isStoreFault ? 'light' : 'dark'}>
-                            {isStoreFault
-                              ? 'Lỗi xưởng hoặc cửa hàng - Miễn phí hoàn trả'
-                              : 'Lỗi khách hoặc đổi ý - Phụ phí 10%'}
-                          </Badge>
-                        </div>
                         <div className="d-flex justify-content-between text-muted">
-                          <span>Tổng giá trị sản phẩm trả:</span>
+                          <span>Tổng giá trị sản phẩm trả (Hoàn 100%):</span>
                           <strong>{formatVnd(calculatedReturnedValue)}</strong>
                         </div>
-                        <div className="d-flex justify-content-between text-muted">
-                          <span>Phụ phí hoàn trả:</span>
-                          <strong className={surchargeAmount > 0 ? 'text-danger' : 'text-success'}>
-                            -{formatVnd(surchargeAmount)}
-                          </strong>
-                        </div>
                         <div className="d-flex justify-content-between border-top pt-1 mt-1 fw-bold text-dark">
-                          <span>Số tiền hoàn thực nhận:</span>
-                          <span className="text-primary fs-6">{formatVnd(netRefundAmount)}</span>
+                          <span>Số tiền Kế toán sẽ chi hoàn:</span>
+                          <span className="text-primary fs-6">{formatVnd(calculatedReturnedValue)}</span>
                         </div>
                       </div>
                     </>

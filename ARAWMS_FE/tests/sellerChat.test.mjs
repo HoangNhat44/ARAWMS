@@ -13,6 +13,8 @@ import {
   formatVnd,
   validateOutgoingMessage,
   filterConversations,
+  extractClipboardFiles,
+  normalizePastedFile,
 } from '../src/utils/sellerChatUtils.js';
 
 // ============================================================================
@@ -233,4 +235,68 @@ test('parseOrderReceiptDetails: Trích xuất đúng mã đơn có dấu # và M
   assert.equal(details.waybillCode, 'L4ABCD99');
   assert.equal(details.codAmount, '628.000 đ');
 });
+
+// ============================================================================
+// 8. Các ca biên & bất thường bổ sung (Boundary & Abnormal Cases)
+// ============================================================================
+test('[B] validateOutgoingMessage: Chấp nhận đúng biên 2000 ký tự và từ chối attachment thiếu URL', () => {
+  const exactMax = validateOutgoingMessage({ text: 'a'.repeat(2000) });
+  assert.equal(exactMax.isValid, true);
+
+  const badAttachment = validateOutgoingMessage({ text: '', attachments: [{ type: 'image' }] });
+  assert.equal(badAttachment.isValid, false);
+  assert.match(badAttachment.error, /thiếu đường dẫn URL/);
+});
+
+test('[A][B] filterConversations & parseOrderReceiptDetails: Xử lý input không phải mảng, object customerId lồng nhau, và input rỗng', () => {
+  assert.deepEqual(filterConversations(null, { search: 'abc' }), []);
+  assert.deepEqual(filterConversations('invalid', {}), []);
+
+  const nested = [
+    {
+      _id: 'c_nested',
+      customerId: { fullName: 'Đỗ Thu Trang', phone: '0909888777' },
+      lastMessage: { text: 'Cho mình đặt size S' },
+      tags: ['Chờ chốt'],
+      status: 'ACTIVE',
+    },
+  ];
+  assert.equal(filterConversations(nested, { search: 'Thu Trang' }).length, 1);
+  assert.equal(filterConversations(nested, { search: '0909888' }).length, 1);
+  assert.equal(filterConversations(nested, { search: 'size s' }).length, 1);
+  assert.equal(filterConversations(nested, { tag: 'Không có' }).length, 0);
+
+  assert.deepEqual(parseOrderReceiptDetails(''), { orderCode: null, waybillCode: null, codAmount: null });
+  assert.deepEqual(parseOrderReceiptDetails(null), { orderCode: null, waybillCode: null, codAmount: null });
+});
+
+// ============================================================================
+// 9. extractClipboardFiles & normalizePastedFile: Dán ảnh từ clipboard
+// ============================================================================
+test('[N][B] extractClipboardFiles: Trích xuất ảnh từ clipboardData.items và fallback clipboardData.files', () => {
+  const pngBlob = new File([new Uint8Array([137, 80, 78, 71])], 'image.png', { type: 'image/png' });
+  const fromItems = extractClipboardFiles({
+    items: [
+      { kind: 'string', type: 'text/plain', getAsFile: () => null },
+      { kind: 'file', type: 'image/png', getAsFile: () => pngBlob },
+    ],
+    files: [pngBlob], // Không được nhân đôi khi items đã có file
+  });
+  assert.equal(fromItems.length, 1);
+  assert.match(fromItems[0].name, /^anh-dan-\d+_1\.png$/);
+  assert.equal(fromItems[0].type, 'image/png');
+
+  const jpegFile = new File([new Uint8Array([255, 216])], 'san-pham.jpg', { type: 'image/jpeg' });
+  const fromFiles = extractClipboardFiles({
+    items: [],
+    files: [jpegFile],
+  });
+  assert.equal(fromFiles.length, 1);
+  assert.equal(fromFiles[0].name, 'san-pham.jpg'); // Giữ nguyên tên gốc nếu không phải tên mặc định
+
+  assert.deepEqual(extractClipboardFiles(null), []);
+  assert.deepEqual(extractClipboardFiles({ items: [{ kind: 'string', type: 'text/plain' }], files: [] }), []);
+  assert.equal(normalizePastedFile(null), null);
+});
+
 

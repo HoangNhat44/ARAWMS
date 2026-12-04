@@ -1,0 +1,264 @@
+/*
+ * Stylesheet: codReconciliation.css
+ * Role: ACCOUNTANT (Kế toán kho & Tài chính)
+ * Module: Đối soát COD Tự động qua API GHN (/accountant/cod-reconciliation)
+ */
+
+.ara-cod-page {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-x: clip;
+}
+
+.ara-cod-page .wms-page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.ara-cod-page .wms-page-header > div:first-child {
+  flex: 1 1 300px;
+  min-width: 0;
+}
+
+.ara-cod-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+/* KPI Strip: 4 cột đều trên desktop, 2 cột tablet, 1 cột mobile */
+.ara-cod-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.ara-cod-kpi-grid .wms-kpi-card {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* Tabs bar */
+.ara-cod-page .wms-tabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  overflow: visible;
+}
+
+/* Filter bar: lưới đều nhau, không tràn */
+.ara-cod-filter-bar {
+  background: var(--wms-bg-surface, #FFFFFF);
+  border: 1px solid var(--wms-border, #C8B9A6);
+  border-radius: var(--wms-radius-lg, 8px);
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+
+.ara-cod-filter-grid {
+  display: grid;
+  grid-template-columns: 2fr 1.25fr 1.25fr 1.15fr auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.ara-cod-filter-grid .wms-filter-field {
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+}
+
+.ara-cod-filter-grid .wms-label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--wms-text-secondary, #574F46);
+  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ara-cod-filter-grid .wms-input,
+.ara-cod-filter-grid .wms-select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 36px;
+  font-size: 12.5px;
+}
+
+.ara-cod-reload-btn {
+  height: 36px;
+  white-space: nowrap;
+}
+
+/* Tables: Chống tràn ngang tuyệt đối trên mọi màn hình */
+.ara-cod-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.ara-cod-table {
+  width: 100%;
+  table-layout: fixed;
+  min-width: 0;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.ara-cod-table th {
+  background: var(--wms-bg-subtle, #F3EDE4);
+  color: var(--wms-text-secondary, #574F46);
+  font-weight: 700;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.2px;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--wms-border, #C8B9A6);
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.3;
+}
+
+.ara-cod-table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--wms-primary-subtle, #EFE6DA);
+  color: var(--wms-text-body, #26221E);
+  vertical-align: middle;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.ara-cod-table tbody tr:hover {
+  background-color: #FAF7F2;
+}
+
+/* Responsive Breakpoints */
+@media (max-width: 1280px) {
+  .ara-cod-table {
+    font-size: 12px;
+  }
+
+  .ara-cod-table th,
+  .ara-cod-table td {
+    padding: 9px 6px;
+  }
+}
+
+@media (max-width: 1180px) {
+  .ara-cod-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ara-cod-filter-grid .ara-cod-search-field {
+    grid-column: 1 / -1;
+  }
+
+  .ara-cod-reload-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 1024px) {
+  .ara-cod-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .ara-cod-table,
+  .ara-cod-table colgroup {
+    display: block;
+    width: 100%;
+  }
+
+  .ara-cod-table thead {
+    display: none;
+  }
+
+  .ara-cod-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px;
+    background: var(--wms-bg-subtle, #F3EDE4);
+  }
+
+  .ara-cod-table tbody tr {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--wms-border, #C8B9A6);
+    border-radius: 10px;
+    padding: 10px 14px;
+    background: #FFFFFF;
+  }
+
+  .ara-cod-table tbody td {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 7px 0;
+    border-bottom: 1px dashed var(--wms-primary-subtle, #EFE6DA);
+    text-align: right !important;
+  }
+
+  .ara-cod-table tbody td:last-child {
+    border-bottom: none;
+    padding-bottom: 2px;
+  }
+
+  .ara-cod-table tbody td::before {
+    content: attr(data-label);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--wms-text-secondary, #574F46);
+    text-transform: uppercase;
+    text-align: left;
+    flex-shrink: 0;
+    max-width: 42%;
+  }
+
+  .ara-cod-table tbody td[colspan] {
+    display: block;
+    text-align: center !important;
+  }
+
+  .ara-cod-table tbody td[colspan]::before {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .ara-cod-header-actions {
+    width: 100%;
+  }
+
+  .ara-cod-header-actions .wms-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 600px) {
+  .ara-cod-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ara-cod-filter-grid {
+    grid-template-columns: 1fr;
+  }
+}

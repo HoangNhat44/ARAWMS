@@ -1,3 +1,6 @@
+/**
+ * Chi tiết kế hoạch trong một hợp đồng theo UC-044. Đối chiếu danh mục dự kiến, lượng kiểm đạt và các đợt giao đã ghi nhận.
+ */
 import { useEffect } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { Result } from 'antd';
@@ -8,6 +11,7 @@ import { ResourceState, Table, Status, labels, quantity, datetime } from './Owne
 
 // Dùng cùng dữ liệu kế hoạch đã được API hợp đồng ghép từ material_inbound_plans và raw_materials.
 // Không cộng số lượng các đơn vị khác nhau; mỗi nguyên liệu được thể hiện trên một dòng riêng.
+/** Hiển thị từng nguyên liệu và cuộn đi kèm. Giữ đơn vị, lượng dự kiến, lượng kiểm đạt và lượng lỗi/thiếu của từng dòng. */
 function PlanItems({ items }) {
   return <Table headings={['Mã / tên nguyên liệu', 'Đơn vị', 'Số lượng dự kiến', 'Kiểm đạt', 'Lỗi / thiếu']} empty={!items.length}>
     {items.map((item, index) => {
@@ -22,7 +26,7 @@ function PlanItems({ items }) {
                 <span style={{ fontSize: '11px', color: '#0369a1', fontWeight: 600 }}>{rolls.length} cuộn:</span>
                 {rolls.map((r, rIdx) => (
                   <span key={rIdx} style={{ fontSize: '10px', background: '#e0f2fe', color: '#0369a1', padding: '1px 5px', borderRadius: '3px' }}>
-                    {r.rollCode || `C-${rIdx + 1}`}: {r.lengthMeters}m {r.note ? `(${r.note})` : ''}
+                    {r.rollCode || `C-${rIdx + 1}`}: {r.lengthMeters} mét {r.note ? `(${r.note})` : ''}
                   </span>
                 ))}
               </div>
@@ -41,6 +45,7 @@ function PlanItems({ items }) {
   </Table>;
 }
 
+/** Tải hợp đồng theo mã trên URL rồi tìm kế hoạch thuộc hợp đồng đó. Chuyển trạng thái tải, lỗi hoặc không tìm thấy về giao diện. */
 export default function InboundPlanDetailPage() {
   const { id, planId } = useParams(); const location = useLocation();
   // Tải mới khi mở trực tiếp URL; chỉ chấp nhận kế hoạch nằm trong hợp đồng đang xem.
@@ -89,13 +94,10 @@ export default function InboundPlanDetailPage() {
                 <dt>Kế toán trình báo</dt>
                 <dd>Đã gửi trình Ban Quản trị lúc {datetime(plan.reportedToOwner.reportedAt)}</dd>
                 <dt>Ghi chú của Kế toán</dt>
-                <dd>{plan.reportedToOwner.reportNotes || 'Đề nghị xem xét điều chỉnh phiên bản hoặc chấm dứt hợp đồng'}</dd>
+                <dd>{plan.reportedToOwner.reportNotes || 'Chưa có ghi chú'}</dd>
               </>
             )}
           </dl>
-          <div style={{ marginTop: '12px', fontSize: '12.5px', color: '#9F1239' }}>
-            💡 Hợp đồng liên quan: <strong>{contract.code}</strong> ({contract.supplier?.name || 'NCC'}) hiện đang được phân loại <strong>{contract.status === 'DEVIATION_FLAGGED' ? 'Cảnh báo sai lệch (DEVIATION_FLAGGED)' : contract.status}</strong> để Kế toán và Ban Quản lý xử lý theo 2 phương án: <strong>Chấm dứt Hợp đồng</strong> hoặc <strong>Tạo Phiên bản mới (v2)</strong>.
-          </div>
         </section>
       )}
       <section className="owner-content-panel"><h2>Nguyên liệu dự kiến nhập</h2><PlanItems items={plan.items} /></section>

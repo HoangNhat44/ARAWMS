@@ -113,14 +113,14 @@ export const CashFlowComparisonChart = ({ series = [], currentLabel, previousLab
             className={`acc-chart-tab ${mode === 'IN_COMPARE' ? 'active' : ''}`}
             onClick={() => setMode('IN_COMPARE')}
           >
-            Thu: Kỳ này vs Cũ
+            Thu: Kỳ này và Kỳ trước
           </button>
           <button
             type="button"
             className={`acc-chart-tab ${mode === 'OUT_COMPARE' ? 'active' : ''}`}
             onClick={() => setMode('OUT_COMPARE')}
           >
-            Chi: Kỳ này vs Cũ
+            Chi: Kỳ này và Kỳ trước
           </button>
           <button
             type="button"
@@ -605,7 +605,7 @@ export const CodAndDebtComparisonCard = ({
     <div className="acc-chart-card">
       <div className="acc-chart-header">
         <div>
-          <h3 className="acc-chart-title">Đối soát COD (2 kỳ) &amp; Top Dư nợ Nhà cung cấp</h3>
+          <h3 className="acc-chart-title">Đối soát COD (2 kỳ) &amp; Dư nợ Nhà cung cấp cao nhất</h3>
           <p className="acc-chart-subtitle">
             So sánh tỷ lệ khớp tiền COD vận chuyển và các khoản nợ NCC cần ưu tiên chi trả
           </p>
@@ -619,7 +619,7 @@ export const CodAndDebtComparisonCard = ({
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ fontSize: 12.5, fontWeight: 700, color: '#334155', textTransform: 'uppercase' }}>
-          Top Nhà cung cấp có dư nợ phải trả cao nhất
+          Nhà cung cấp có dư nợ phải trả cao nhất
         </div>
         {topDebtSuppliers.length === 0 ? (
           <div style={{ fontSize: 13, color: '#64748B', padding: '8px 0' }}>

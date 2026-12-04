@@ -19,8 +19,7 @@ import SystemLog from '../../../models/SystemLog.model.js';
 import { emitConversationUpdated } from '../../../config/socket.js';
 
 /**
- * Ghi SystemLog kiểm toán
- * @businessRule GBR-23 Ghi log kiểm toán cho dữ liệu khách hàng
+ * Ghi SystemLog kiểm toán nội bộ cho dữ liệu hồ sơ khách hàng CRM.
  */
 const recordSystemLog = async ({ actor, majorFeature, subFeature, action, targetCollection, targetId, targetCode, beforeSnapshot, afterSnapshot, req }) => {
   try {
@@ -43,6 +42,40 @@ const recordSystemLog = async ({ actor, majorFeature, subFeature, action, target
   }
 };
 
+const VN_PHONE_REGEX = /^0\d{9}$/;
+
+// Kiểm tra email tuyến tính O(n), tránh regex backtracking (SonarQube S8786)
+const isValidEmail = (value) => {
+  if (!value || /\s/.test(value)) return false;
+  const atIndex = value.indexOf('@');
+  if (atIndex <= 0 || atIndex !== value.lastIndexOf('@')) return false;
+  const domain = value.slice(atIndex + 1);
+  const dotIndex = domain.indexOf('.');
+  return dotIndex > 0 && dotIndex < domain.length - 1 && !domain.endsWith('.');
+};
+
+const createHttpError = (message, statusCode = 400) => {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  return err;
+};
+
+const validateContactFields = ({ phone, email }) => {
+  if (phone !== undefined && phone !== null && String(phone).trim() !== '') {
+    const normalizedPhone = String(phone).trim();
+    if (!VN_PHONE_REGEX.test(normalizedPhone)) {
+      throw createHttpError('Số điện thoại không đúng định dạng (10 chữ số bắt đầu bằng 0)', 400);
+    }
+  }
+
+  if (email !== undefined && email !== null && String(email).trim() !== '') {
+    const normalizedEmail = String(email).trim();
+    if (!isValidEmail(normalizedEmail)) {
+      throw createHttpError('Email không đúng định dạng', 400);
+    }
+  }
+};
+
 /**
  * UC-70: Cập nhật thông tin hồ sơ của khách hàng trong hệ thống (Edit Customer Information)
  */
@@ -59,9 +92,26 @@ export const updateCustomer = async (customerId, updateData, user, req) => {
     throw new Error('Không thể thay đổi định danh Facebook PSID');
   }
 
+  validateContactFields({ phone: updateData.phone, email: updateData.email });
+
+  if (updateData.phone !== undefined) {
+    const normalizedPhone = updateData.phone === null ? '' : String(updateData.phone).trim();
+    if (normalizedPhone) {
+      const duplicate = await Customer.findOne({
+        phone: normalizedPhone,
+        _id: { $ne: customer._id },
+      }).lean();
+      if (duplicate) {
+        throw createHttpError('Số điện thoại khách hàng đã tồn tại trong hệ thống', 409);
+      }
+    }
+    customer.phone = normalizedPhone;
+  }
+
   if (updateData.fullName) customer.fullName = updateData.fullName.trim();
-  if (updateData.phone !== undefined) customer.phone = updateData.phone;
-  if (updateData.email !== undefined) customer.email = updateData.email;
+  if (updateData.email !== undefined) {
+    customer.email = updateData.email === null ? '' : String(updateData.email).trim();
+  }
   if (Array.isArray(updateData.addresses)) customer.addresses = updateData.addresses;
 
   if (Array.isArray(updateData.tags)) {
@@ -116,13 +166,30 @@ export const updateCustomer = async (customerId, updateData, user, req) => {
  * UC-71: Tạo hồ sơ khách hàng mới khi tiếp nhận khách lạ qua khung chat (Create New Customer Profile)
  */
 export const createCustomer = async (customerData, user, req) => {
+  validateContactFields({ phone: customerData.phone, email: customerData.email });
+
+  const normalizedPhone =
+    customerData.phone !== undefined && customerData.phone !== null
+      ? String(customerData.phone).trim()
+      : undefined;
+
+  if (normalizedPhone) {
+    const existingCustomer = await Customer.findOne({ phone: normalizedPhone }).lean();
+    if (existingCustomer) {
+      throw createHttpError('Số điện thoại khách hàng đã tồn tại trong hệ thống', 409);
+    }
+  }
+
   const customerCode = await CounterSequence.getNextSequence('CUSTOMER_CODE', 'CUST', 5);
 
   const customer = await Customer.create({
     customerCode,
     fullName: customerData.fullName?.trim() || 'Khách hàng mới',
-    phone: customerData.phone,
-    email: customerData.email,
+    phone: normalizedPhone,
+    email:
+      customerData.email !== undefined && customerData.email !== null
+        ? String(customerData.email).trim()
+        : undefined,
     facebookPsid: customerData.facebookPsid || undefined,
     addresses: customerData.addresses || [],
     tags: customerData.tags || ['Khách mới'],
@@ -186,9 +253,76 @@ export const getCustomerPurchaseHistory = async (customerId) => {
 const escapeRegex = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * Lấy danh sách khách hàng CRM có tìm kiếm, lọc theo tag / kênh Messenger, sắp xếp và phân trang
+ * ====================================================================================================================================
+ * [BẢNG TRA CỨU NGUỒN GỐC SỐ LIỆU & BỘ LỌC - BE: QUẢN LÝ KHÁCH HÀNG CRM (getCustomerList)]
+ * ====================================================================================================================================
+ * | STT | Trường trả về / Bộ lọc       | Màn hình FE hiển thị                     | Nguồn DB (Collection.field)                       | Nghiệp vụ / Công thức                             |
+ * |-----|------------------------------|------------------------------------------|---------------------------------------------------|---------------------------------------------------|
+ * | 1   | summary.totalCustomers       | KPI "Tổng khách hàng" (SellerCustomers)  | customers (isDeleted !== true)                    | Customer.aggregate: $sum: 1 (toàn tệp chưa xóa)   |
+ * | 2   | summary.messengerLinkedCount | KPI "Liên kết Facebook Messenger"        | customers.facebookPsid                            | $sum: 1 khi facebookPsid != null và != ''         |
+ * | 3   | summary.vipCount             | KPI "Khách hàng VIP"                     | customers.tags[]                                  | $sum: 1 khi mảng tags chứa 'Khách VIP'            |
+ * | 4   | summary.totalRevenue         | KPI "Tổng chi tiêu tích lũy"             | customers.totalSpent                              | Σ customers.totalSpent (cập nhật khi đặt/hủy đơn) |
+ * | 5   | availableTags[]              | Dropdown "Tất cả thẻ phân loại"          | Customer.distinct('tags', isDeleted != true)      | Tập hợp tag đang gắn trên hồ sơ khách hàng        |
+ * | 6   | items[] & pagination.total   | Bảng khách hàng & Phân trang (10/trang)  | customers (search/channel/tag/sortBy/page/limit)  | countDocuments(query) + skip/limit                |
+ * ====================================================================================================================================
  */
+/**
+ * Đồng bộ lại `totalOrders` và `totalSpent` trên `customers` từ dữ liệu thực tế của `sales_orders`
+ * (loại trừ đơn `CANCELLED` / đã xóa). Giúp tự động khớp 100% giữa trang Quản Lý Đơn Hàng và
+ * trang Quản Lý Khách Hàng kể cả với các đơn import trước đó hoặc đơn được chỉnh sửa giá/số lượng.
+ *
+ * @param {string|import('mongoose').Types.ObjectId|null} [targetCustomerId=null] - Truyền ID để đồng bộ 1 khách, bỏ trống để đồng bộ toàn bộ.
+ */
+const syncCustomerOrderStatsFromSalesOrders = async (targetCustomerId = null) => {
+  const orderMatch = {
+    isDeleted: { $ne: true },
+    status: { $ne: 'CANCELLED' },
+    customerId: targetCustomerId ? targetCustomerId : { $ne: null },
+  };
+
+  const orderStatsAgg = await SalesOrder.aggregate([
+    { $match: orderMatch },
+    {
+      $group: {
+        _id: '$customerId',
+        orderCount: { $sum: 1 },
+        spentTotal: { $sum: { $ifNull: ['$financialSummary.totalOrderAmount', 0] } },
+      },
+    },
+  ]);
+
+  if (orderStatsAgg.length === 0) return;
+
+  const targetIds = orderStatsAgg.map((row) => row._id);
+  const existingCustomers = await Customer.find({ _id: { $in: targetIds }, isDeleted: { $ne: true } })
+    .select('_id totalOrders totalSpent')
+    .lean();
+  const existingMap = new Map(existingCustomers.map((c) => [String(c._id), c]));
+
+  const bulkOps = [];
+  for (const row of orderStatsAgg) {
+    const cust = existingMap.get(String(row._id));
+    if (!cust) continue;
+    const expectedOrders = Number(row.orderCount) || 0;
+    const expectedSpent = Number(row.spentTotal) || 0;
+    if ((cust.totalOrders || 0) !== expectedOrders || (cust.totalSpent || 0) !== expectedSpent) {
+      bulkOps.push({
+        updateOne: {
+          filter: { _id: row._id },
+          update: { $set: { totalOrders: expectedOrders, totalSpent: expectedSpent } },
+        },
+      });
+    }
+  }
+
+  if (bulkOps.length > 0) {
+    await Customer.bulkWrite(bulkOps, { ordered: false });
+  }
+};
+
 export const getCustomerList = async (filters = {}) => {
+  await syncCustomerOrderStatsFromSalesOrders();
+
   const {
     search = '',
     tag = '',
@@ -311,7 +445,7 @@ export const getCustomerList = async (filters = {}) => {
       totalPages: Math.max(1, Math.ceil(total / limitNum)),
     },
     summary,
-    availableTags: (allTags || []).filter(Boolean).sort(),
+    availableTags: (allTags || []).filter(Boolean).sort((a, b) => a.localeCompare(b, 'vi')),
   };
 };
 
@@ -323,13 +457,17 @@ export const getCustomerById = async (customerId) => {
   if (!customer) {
     throw new Error('Khách hàng không tồn tại');
   }
-  const latestConv = await ChatConversation.findOne({ customerId: customer._id })
-    .select('_id pageName lastMessageAt')
-    .sort({ lastMessageAt: -1 })
-    .lean();
+  await syncCustomerOrderStatsFromSalesOrders(customer._id);
+  const [freshCustomer, latestConv] = await Promise.all([
+    Customer.findOne({ _id: customer._id, isDeleted: { $ne: true } }).lean(),
+    ChatConversation.findOne({ customerId: customer._id })
+      .select('_id pageName lastMessageAt')
+      .sort({ lastMessageAt: -1 })
+      .lean(),
+  ]);
 
   return {
-    ...customer,
+    ...(freshCustomer || customer),
     latestConversationId: latestConv?._id || null,
     latestPageName: latestConv?.pageName || null,
   };

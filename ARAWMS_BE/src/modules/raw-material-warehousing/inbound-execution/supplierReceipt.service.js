@@ -26,6 +26,7 @@ import { getDeliveryBatchContext, commitDeliveryReceipt } from './deliveryPlan.s
 import { validateInboundRequestReceipt, applyInboundRequestReceipt } from './technicianInboundRequest.service.js';
 import { isFractionalMaterialUnit, isValidMaterialUnitForType, normalizeMaterialUnit } from '../../../common/constants/materialUnits.js';
 import { canAccessLocation, locationScopeFilter } from '../../../common/services/warehouseAccess.js';
+import { resolveContractUnitPricesForReceipt, syncRawMaterialUnitCost } from '../../../common/services/materialCostBreakdown.service.js';
 
 // Các hàm tiện ích: chuyển id, làm tròn, so sánh số lượng, ném lỗi, kiểm tra quyền vị trí, kiểm tra số lượng theo đơn vị
 const id = (value) => String(value || '');
@@ -669,15 +670,21 @@ export async function confirmSupplierReceipt(receiptId, input, user) {
       const receivedAt = receipt.receivedAt || now;
       const quarantineBalances = new Map(locations.filter((item) => item.warehouseType === 'DEFECT_QUARANTINE')
         .map((item) => [id(item._id), item.currentOccupancy || 0]));
+      const { contractId: resolvedContractId, priceMap: contractPriceMap } = await resolveContractUnitPricesForReceipt(receipt, session);
       for (const [lineIndex, line] of receipt.receiptLines.entries()) {
         const material = byMaterial.get(id(line.rawMaterialId));
         const supplierId = line.supplierId || receipt.supplierId;
         const supplierNameSnapshot = line.supplierNameSnapshot || supplierById.get(id(supplierId))?.supplierName || receipt.purchaseSourceName;
-        const unitCost = receipt.inboundRequestId ? line.unitCost : line.unitCost ?? material.unitCost;
+        const contractUnitPrice = contractPriceMap.get(id(material._id));
+        const unitCost = (line.unitCost != null && Number(line.unitCost) > 0)
+          ? Number(line.unitCost)
+          : (contractUnitPrice ?? (receipt.inboundRequestId ? line.unitCost : line.unitCost ?? material.unitCost));
         for (const roll of line.rolls) {
           const barcode = await nextRawMaterialBarcode(session);
           const [createdRoll] = await FabricRoll.create([{ rollBarcode: barcode,
-            rawMaterialId: material._id, supplierId, supplierNameSnapshot, inboundTicketId: receipt._id,
+            rawMaterialId: material._id, supplierId, supplierNameSnapshot,
+            contractId: resolvedContractId || undefined,
+            inboundTicketId: receipt._id,
             clientLineId: roll.clientLineId, supplierRollCode: roll.supplierRollCode, supplierLotCode: roll.lotCode,
             measuredWidthCm: roll.widthCm > 0 ? roll.widthCm : material.widthCm || undefined, defectReason: roll.defectReason,
             initialLengthMeters: roll.lengthMeters, currentLengthMeters: roll.lengthMeters,
@@ -706,6 +713,7 @@ export async function confirmSupplierReceipt(receiptId, input, user) {
           material.onHandQty = round(before + line.acceptedQty);
           material.pendingPutawayQty = round((material.pendingPutawayQty || 0) + line.acceptedQty);
           await material.save({ session });
+          await syncRawMaterialUnitCost(material._id, session);
           const accepted = material.materialType === 'FABRIC' ? line.rolls.filter((item) => item.quality === 'ACCEPTED')
             .map((item) => [{ locationId: item.locationId, quantity: item.lengthMeters }])
             : line.lots.filter((item) => item.quality === 'ACCEPTED').map((item) => item.allocations);

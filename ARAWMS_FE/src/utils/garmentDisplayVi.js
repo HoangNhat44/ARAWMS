@@ -102,6 +102,7 @@ export const PRODUCT_TERM_VI_MAP = [
 export const UNIT_VI_MAP = {
   METER: 'Mét',
   METERS: 'Mét',
+  MET: 'Mét',
   M: 'Mét',
   KG: 'Kg',
   KILOGRAM: 'Kg',
@@ -123,6 +124,7 @@ export const ROLE_VI_MAP = {
   GARMENT_TECHNICIAN: 'Kỹ thuật viên may',
   WAREHOUSE_MANAGER: 'Quản lý kho',
   WAREHOUSE_STAFF: 'Nhân viên kho',
+  ACCOUNTANT: 'Kế toán',
   ADMIN: 'Quản trị viên',
   OWNER: 'Chủ doanh nghiệp',
   SELLER: 'Nhân viên bán hàng',
@@ -168,6 +170,20 @@ export const STATUS_VI_MAP = {
   CLOSED: 'Đã đóng',
   ACTIVE: 'Đang hoạt động',
   INACTIVE: 'Ngừng hoạt động',
+  SCHEDULED: 'Đã lên lịch',
+  IN_INSPECTION: 'Đang kiểm định',
+  VERIFIED_MATCHED: 'Đã nghiệm thu khớp',
+  DEVIATION_REPORTED: 'Có sai lệch kiểm định',
+  RESOLVED_SUPERSEDED: 'Đã xử lý thay thế',
+  SUPERSEDED: 'Đã thay thế',
+  TERMINATED: 'Đã chấm dứt',
+  WAITING_PICKING: 'Chờ soạn hàng',
+  PICKING: 'Đang soạn hàng',
+  WAITING_DISCREPANCY: 'Chờ xử lý sai lệch',
+  DISCREPANCY_REPORTED: 'Đã báo sai lệch',
+  RETURN_REQUESTED: 'Yêu cầu trả hàng',
+  EXCHANGE_REQUESTED: 'Đang đổi hàng',
+  DELIVERED: 'Đã giao thành công',
 };
 
 export const translateColorVi = (color) => {

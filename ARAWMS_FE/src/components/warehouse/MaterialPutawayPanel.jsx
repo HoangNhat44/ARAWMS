@@ -237,7 +237,7 @@ export default function MaterialPutawayPanel() {
           <span><strong>{item.materialCode} · {item.materialName}</strong>
             <small>{item.kind === 'ROLL' ? 'Cây vải' : 'Lô'} {item.lotOrRollCode} · Nhà cung cấp: {item.supplierName || 'Chưa xác định'}</small>
             <small>Màu: {item.color || '—'} · Khổ: {item.widthCm ? `${item.widthCm} cm` : '—'} · Ngày nhập: {formatDate(item.receivedAt)}</small>
-            <small>Chờ xếp: <b>{item.pendingQuantity} {item.pendingUnit}</b> · Kệ đích: <b>{item.targetLocations.join(', ') || 'Chờ Quản lý kho chọn kệ'}</b> · {item.quality === 'REJECTED' ? 'Hàng không đạt' : 'Hàng đạt'}</small>
+            <small>Chờ xếp: <b>{item.pendingQuantity} {materialUnitLabel(item.pendingUnit)}</b> · Kệ đích: <b>{item.targetLocations.join(', ') || 'Chờ Quản lý kho chọn kệ'}</b> · {item.quality === 'REJECTED' ? 'Hàng không đạt' : 'Hàng đạt'}</small>
             <code>{item.barcode}</code></span>{item.imageUrl && <img src={item.imageUrl} alt="" />}</label>)}</div>
         <label className="putaway-copies">Số bản mỗi barcode<input type="number" min="1" max="10" step="1"
           value={printDialog.copies} onChange={(event) => setPrintDialog((current) => ({ ...current, copies: event.target.value }))} /></label>

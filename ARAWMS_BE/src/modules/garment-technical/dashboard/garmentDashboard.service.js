@@ -16,6 +16,7 @@ import FinishedGoodsTicket from '../../../models/FinishedGoodsTicket.model.js';
 import ReturnInspection from '../../../models/ReturnInspection.model.js';
 import GarmentLot from '../../../models/GarmentLot.model.js';
 import MaterialInboundPlan from '../../../models/MaterialInboundPlan.model.js';
+import SupplierContract from '../../../models/SupplierContract.model.js';
 import StocktakeSession from '../../../models/StocktakeSession.model.js';
 import RemnantRecoveryRequest from '../../../models/RemnantRecoveryRequest.model.js';
 import ProductUnit, { DEFECT_HELD_STATUSES } from '../../../models/ProductUnit.js';
@@ -54,6 +55,10 @@ const toDayKey = (date) => {
 export const getGarmentDashboardSummary = async (query = {}, user) => {
   const range = Object.prototype.hasOwnProperty.call(RANGE_DAYS, query.range) ? query.range : '30d';
   const periodFilter = dateFilterFor(range);
+
+  const hiddenContractIds = await SupplierContract.find({
+    status: { $in: ['DRAFT_FRAMEWORK', 'PENDING_OWNER_APPROVAL', 'TERMINATED', 'CANCELLED', 'SUPERSEDED'] },
+  }).distinct('_id');
 
   const [
     sewingTickets,
@@ -100,6 +105,8 @@ export const getGarmentDashboardSummary = async (query = {}, user) => {
 
     MaterialInboundPlan.find({
       isDeleted: { $ne: true },
+      status: { $nin: ['RESOLVED_SUPERSEDED', 'CANCELLED'] },
+      ...(hiddenContractIds.length > 0 ? { contractId: { $nin: hiddenContractIds } } : {}),
       ...periodFilter,
     })
       .select('planCode status createdAt')

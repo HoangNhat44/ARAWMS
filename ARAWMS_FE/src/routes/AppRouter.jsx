@@ -39,6 +39,7 @@ import { useAuth } from '../hooks/useAuth';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import { getRoleHome } from './roleHome';
 
+// Tải các trang Owner khi truy cập để tách chúng khỏi gói mã khởi tạo của các vai trò khác.
 const OwnerLayout = lazy(() => import('../pages/Owner/OwnerLayout'));
 const InboundPlanDetailPage = lazy(() => import('../pages/Owner/InboundPlanDetailPage'));
 const ContractDetailPage = lazy(() => import('../pages/Owner/ContractDetailPage'));
@@ -56,6 +57,7 @@ const OwnerRecordDetailPage = lazy(() => import('../pages/Owner/OwnerRecordDetai
 const StockAdjustmentDetailPage = lazy(() => import('../pages/Owner/StockAdjustmentDetailPage'));
 const OwnerDeviationDetailPage = lazy(() => import('../pages/Owner/OwnerDeviationDetailPage'));
 const OwnerPlanDeviationsPage = lazy(() => import('../pages/Owner/OwnerPlanDeviationsPage'));
+const OwnerCashFlowReportPage = lazy(() => import('../pages/Owner/OwnerCashFlowReportPage'));
 
 const SessionError = ({ message, retry }) => (
   <div className="ara-account-page" style={{ padding: '2rem', textAlign: 'center' }}>
@@ -148,7 +150,7 @@ export default function AppRouter() {
           <Route path="/garment/remnant-recovery" element={<GarmentCuttingAndRemnantPage />} />
         </Route>
 
-        {/* Phân hệ Chủ xưởng (Owner) */}
+        {/* Route cha kiểm tra vai trò Owner. Các route con dùng chung bố cục của chủ cửa hàng. */}
         <Route path="/owner" element={<ProtectedRoute role="OWNER"><OwnerLayout /></ProtectedRoute>}>
           <Route index element={<Navigate to="dashboard" replace />} />
           <Route path="dashboard" element={<OperationsPage key="dashboard" />} />
@@ -170,7 +172,8 @@ export default function AppRouter() {
           <Route path="payables" element={<OperationsPage key="payables" mode="payables" />} />
           <Route path="material-stocktakes" element={<Navigate to="/owner/stock-adjustments?warehouseType=RAW_MATERIAL" replace />} />
           <Route path="finished-stocktakes" element={<Navigate to="/owner/stock-adjustments?warehouseType=FINISHED_GOODS" replace />} />
-          <Route path="cash-flow" element={<Navigate to="/owner/dashboard" replace />} />
+          <Route path="cash-flow" element={<Navigate to="/owner/cash-flow-report" replace />} />
+          <Route path="cash-flow-report" element={<OwnerCashFlowReportPage />} />
           <Route path="employees" element={<EmployeesPage />} />
           <Route path="employees/new" element={<EmployeeCreatePage />} />
           <Route path="employees/:employeeId/permissions" element={<Navigate to="/owner/employees" replace />} />
