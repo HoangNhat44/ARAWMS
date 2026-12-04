@@ -279,7 +279,36 @@ export default function BulkStockForm({ direction, products, ownerId, sourceTick
       .reduce((sum, row) => sum + (Number(row.quantity) || 0), 0) !== Number(line.quantity));
   const invalidAllocation = direction === 'IN' && (invalidAllocationRows || allocationIncomplete);
   return <section className="product-card receiving-card">
-    <div className="product-card-head"><div><span className="product-section-number">{direction === 'IN' ? '02' : '01'}</span><h2>{direction === 'IN' ? 'Kiểm nhận và chọn vị trí kho' : 'Tạo yêu cầu xuất kho hàng loạt'}</h2></div><span className="product-badge active">{direction === 'IN' ? 'Theo lệnh kỹ thuật' : 'Yêu cầu xuất kho'}</span></div>
+    <div className="product-card-head">
+      <div><span className="product-section-number">{direction === 'IN' ? '02' : '01'}</span><h2>{direction === 'IN' ? 'Kiểm nhận và chọn vị trí kho' : 'Tạo yêu cầu xuất kho hàng loạt'}</h2></div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <span className="product-badge active">{direction === 'IN' ? 'Theo lệnh kỹ thuật' : 'Yêu cầu xuất kho'}</span>
+        {onCancel && (
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label="Đóng"
+            title="Đóng"
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: '50%',
+              border: '1px solid var(--ara-border, #D5C4B0)',
+              background: '#FFFFFF',
+              color: 'var(--ara-text-muted, #514536)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: '1.15rem',
+              lineHeight: 1,
+              cursor: 'pointer',
+            }}
+          >
+            ×
+          </button>
+        )}
+      </div>
+    </div>
     {direction === 'IN' ? (
       <p className="product-muted receiving-intro">Lệnh {sourceTicket?.code} ghi số lượng đạt KCS theo từng SKU. Nhập số thực nhận, số đạt và chọn kệ; chỉ số lượng đạt được cấp barcode riêng từng chiếc.</p>
     ) : (
