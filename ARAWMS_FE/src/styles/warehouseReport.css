@@ -13,6 +13,10 @@
 .fg-metric-defect > span { color: #a32121; }
 .fg-metric-value > span { color: #825500; }
 .fg-metric-value strong { color: #825500; }
+/* UC-043, UC-015 - Màu nhãn tình trạng tồn NPL (dưới ngưỡng / hết hàng). Không dùng lớp "empty" vì
+   productConfiguration.css có quy tắc chung .empty thêm padding lớn làm nhãn to hơn các nhãn khác. */
+.fg-status.warn { background: #fff0df; color: #904d00; }
+.fg-status.danger { background: #fde3e3; color: #a32121; }
 .wr-table td, .wr-table th { white-space: nowrap; }
 .wr-table code { font-size: .78rem; }
 

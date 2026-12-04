@@ -7,7 +7,8 @@
  * nhập xuất) dùng khoảng ngày đã chọn. Giá trị tồn tính theo giá niêm yết: giá bán lẻ SKU với thành phẩm,
  * đơn giá nguyên phụ liệu với nguyên phụ liệu. Không có số liệu nào nhập tay.
  *
- * Các phần: A = kho thành phẩm, B = kho nguyên phụ liệu, C = dùng chung (vị trí, kiểm kê,
+ * Các phần: A = kho thành phẩm, B = kho nguyên phụ liệu (UC-043: tồn theo mã, sổ cuộn vải, sổ lô phụ liệu,
+ * phân bổ theo ô kệ, nhập – xuất trong kỳ, hàng cần xử lý), C = dùng chung (vị trí, kiểm kê,
  * nhập xuất). Kết quả được lưu vào ManagerReport.content và bị khóa khi báo cáo được gửi.
  */
 import Product from '../../../models/Product.model.js';
@@ -23,6 +24,11 @@ import StocktakeSession from '../../../models/StocktakeSession.model.js';
 import StocktakeRecord from '../../../models/StocktakeRecord.model.js';
 import InventoryTransaction from '../../../models/InventoryTransaction.model.js';
 import User from '../../../models/User.model.js';
+import MaterialCategory from '../../../models/MaterialCategory.model.js';
+import Supplier from '../../../models/Supplier.model.js';
+// UC-043 - Dùng chung quy tắc tình trạng tồn và cách tính lượng lô trên kệ với màn hình Kho nguyên phụ liệu
+import { stockStatusOf, lotPlacements } from '../../raw-material-warehousing/stock-lookup/stockLookup.service.js';
+import { NON_STOCK_TRANSACTIONS } from '../../raw-material-warehousing/stock-lookup/stockLookup.validation.js';
 
 export const REPORT_SCHEMA = 'warehouse-report-v1';
 const DAY = 24 * 60 * 60 * 1000;
@@ -185,18 +191,36 @@ async function returnsInPeriod({ from, to }) {
 /* ------------------------------------------------------------------ B. Kho nguyên phụ liệu */
 
 async function materialsSection(range, now) {
-  const [materials, rolls, lots, cutting] = await Promise.all([
-    RawMaterial.find(live).select('materialCode materialName materialType category unit color widthCm unitCost onHandQty reservedQty pendingPutawayQty safetyStockThreshold fifoAgingThresholdDays isActive').lean(),
+  const [materials, rolls, lots, cutting, periodMoves, categories] = await Promise.all([
+    RawMaterial.find(live).select('materialCode materialName materialType category supplierId unit color widthCm unitCost onHandQty reservedQty pendingPutawayQty safetyStockThreshold fifoAgingThresholdDays isActive').lean(),
     FabricRoll.find({ ...live, status: { $nin: ['DEPLETED', 'RETURNED_TO_SUPPLIER', 'ISSUED_FOR_CUTTING'] } })
       .select('rollBarcode rawMaterialId measuredWidthCm initialLengthMeters currentLengthMeters locationId status isRemnantRoll fifoInboundTimestamp putawayConfirmedAt').lean(),
     MaterialStockLot.find({ status: { $in: ['PENDING_PUTAWAY', 'IN_STOCK', 'QUARANTINED'] } })
-      .select('lotBarcode rawMaterialId currentQty status fifoInboundTimestamp').lean(),
+      .select('lotBarcode supplierLotCode rawMaterialId initialQty currentQty quality status fifoInboundTimestamp allocations').lean(),
     InventoryTransaction.find({ transactionType: 'OUTBOUND_ISSUE_CUTTING', createdAt: { $gte: range.from, $lt: range.to } })
       .select('rawMaterialId referenceId quantityChange').lean(),
+    // UC-043 - B5: tổng nhập / xuất trong kỳ của từng mã (chỉ giao dịch làm thay đổi tồn NPL)
+    InventoryTransaction.aggregate([
+      { $match: { warehouseType: 'RAW_MATERIAL', rawMaterialId: { $ne: null }, transactionType: { $nin: NON_STOCK_TRANSACTIONS },
+        createdAt: { $gte: range.from, $lt: range.to } } },
+      { $group: { _id: '$rawMaterialId',
+        inbound: { $sum: { $cond: [{ $gt: ['$quantityChange', 0] }, '$quantityChange', 0] } },
+        outbound: { $sum: { $cond: [{ $lt: ['$quantityChange', 0] }, { $abs: '$quantityChange' }, 0] } } } },
+    ]),
+    MaterialCategory.find(live).select('categoryCode categoryName').lean(),
   ]);
   const materialById = new Map(materials.map((material) => [id(material), material]));
-  const locationCodes = new Map((await WarehouseLocation.find({ _id: { $in: rolls.map((roll) => roll.locationId).filter(Boolean) } })
-    .select('locationCode').lean()).map((location) => [id(location), location.locationCode]));
+  // UC-043 - Ô kệ của cuộn vải và của các phần lô phụ liệu đã lên kệ
+  const placementsByLot = new Map(lots.map((lot) => [id(lot), lotPlacements(lot)]));
+  const locationIds = [...rolls.map((roll) => roll.locationId), ...[...placementsByLot.values()].flat().map((placement) => placement.locationId)].filter(Boolean);
+  const [locationRows, suppliers] = await Promise.all([
+    WarehouseLocation.find({ _id: { $in: locationIds } }).select('locationCode').lean(),
+    Supplier.find({ _id: { $in: materials.map((material) => material.supplierId).filter(Boolean) } }).select('supplierName').lean(),
+  ]);
+  const locationCodes = new Map(locationRows.map((location) => [id(location), location.locationCode]));
+  const categoryName = new Map(categories.map((category) => [category.categoryCode, category.categoryName]));
+  const supplierName = new Map(suppliers.map((supplier) => [id(supplier), supplier.supplierName]));
+  const movesByMaterial = new Map(periodMoves.map((row) => [id(row._id), row]));
   // Lấy đơn vị tính của nguyên phụ liệu
   const unitOf = (materialId) => materialById.get(id(materialId))?.unit || '';
 
@@ -209,12 +233,22 @@ async function materialsSection(range, now) {
     return totalsByUnit.get(key);
   };
   let value = 0;
+  const stockStatus = { OK: 0, LOW: 0, OUT: 0 };
   const items = materials.map((material) => {
     const onHand = num(material.onHandQty);
     const reserved = num(material.reservedQty);
+    const available = Math.max(0, onHand - reserved);
+    const moves = movesByMaterial.get(id(material));
+    // UC-043, UC-015 - Danh mục, nhà cung cấp, ngưỡng an toàn, tình trạng tồn và nhập / xuất trong kỳ của mã
     const row = { materialCode: material.materialCode, materialName: material.materialName, materialType: material.materialType,
-      unit: material.unit, color: material.color || '', onHand, reserved, available: Math.max(0, onHand - reserved),
-      pendingPutaway: num(material.pendingPutawayQty), unitCost: num(material.unitCost), value: onHand * num(material.unitCost) };
+      category: material.category || '', categoryName: categoryName.get(material.category) || material.category || '',
+      supplierName: supplierName.get(id(material.supplierId)) || '',
+      unit: material.unit, color: material.color || '', onHand, reserved, available,
+      pendingPutaway: num(material.pendingPutawayQty), threshold: num(material.safetyStockThreshold),
+      stockStatus: stockStatusOf(available, material.safetyStockThreshold), isActive: material.isActive !== false,
+      periodIn: Math.round(num(moves?.inbound) * 100) / 100, periodOut: Math.round(num(moves?.outbound) * 100) / 100,
+      unitCost: num(material.unitCost), value: onHand * num(material.unitCost) };
+    if (row.isActive) stockStatus[row.stockStatus] += 1;
     const total = totalFor(material.materialType, material.unit);
     total.onHand += row.onHand; total.reserved += row.reserved; total.available += row.available;
     total.pendingPutaway += row.pendingPutaway; total.value += row.value;
@@ -222,12 +256,14 @@ async function materialsSection(range, now) {
     return row;
   }).sort((a, b) => b.value - a.value);
 
-  const attention = { belowSafety: [], aging: [], pendingPutaway: [], pendingCheckOrDefect: [] };
+  // UC-043, UC-015 - Hết hàng (không còn lượng có thể xuất) tách riêng khỏi nhóm dưới ngưỡng an toàn
+  const attention = { outOfStock: [], belowSafety: [], aging: [], pendingPutaway: [], pendingCheckOrDefect: [] };
   for (const material of materials) {
     const available = Math.max(0, num(material.onHandQty) - num(material.reservedQty));
-    if (material.isActive !== false && available < num(material.safetyStockThreshold)) {
-      attention.belowSafety.push({ materialCode: material.materialCode, materialName: material.materialName, unit: material.unit,
-        available, threshold: num(material.safetyStockThreshold) });
+    const status = stockStatusOf(available, material.safetyStockThreshold);
+    if (material.isActive !== false && status !== 'OK') {
+      attention[status === 'OUT' ? 'outOfStock' : 'belowSafety'].push({ materialCode: material.materialCode, materialName: material.materialName,
+        unit: material.unit, available, onHand: num(material.onHandQty), reserved: num(material.reservedQty), threshold: num(material.safetyStockThreshold) });
     }
     if (num(material.pendingPutawayQty) > 0) {
       attention.pendingPutaway.push({ code: material.materialCode, name: material.materialName, unit: material.unit,
@@ -278,6 +314,35 @@ async function materialsSection(range, now) {
     }
   }
 
+  // UC-043 - B3: sổ lô phụ liệu còn trong kho (FIFO), kèm các ô kệ đang chứa lô
+  const lotRows = lots.filter((lot) => num(lot.currentQty) > 0).map((lot) => {
+    const material = materialById.get(id(lot.rawMaterialId));
+    const placements = placementsByLot.get(id(lot)) || [];
+    return { lotBarcode: lot.lotBarcode, supplierLotCode: lot.supplierLotCode || '', materialCode: material?.materialCode || '',
+      materialName: material?.materialName || '', unit: material?.unit || '', initialQty: num(lot.initialQty), remainingQty: num(lot.currentQty),
+      quality: lot.quality || '', status: lot.status, inboundAt: lot.fifoInboundTimestamp || null, ageDays: ageDays(lot.fifoInboundTimestamp, now),
+      locationCodes: placements.map((placement) => locationCodes.get(id(placement.locationId))).filter(Boolean) };
+  }).sort((a, b) => a.materialCode.localeCompare(b.materialCode) || new Date(a.inboundAt || 0) - new Date(b.inboundAt || 0));
+
+  // UC-043 - B4: lượng nguyên phụ liệu trên từng ô kệ (tổng theo đơn vị, không cộng mét với cái)
+  const byLocation = new Map();
+  const place = (locationId, material, quantity) => {
+    const code = locationCodes.get(id(locationId));
+    if (!code || !material || quantity <= 0) return;
+    const entry = byLocation.get(code) || { locationCode: code, pieces: 0, materials: new Set(), quantities: new Map() };
+    entry.pieces += 1; entry.materials.add(material.materialCode);
+    entry.quantities.set(material.unit, (entry.quantities.get(material.unit) || 0) + quantity);
+    byLocation.set(code, entry);
+  };
+  for (const roll of rolls) place(roll.locationId, materialById.get(id(roll.rawMaterialId)), num(roll.currentLengthMeters));
+  for (const lot of lots) {
+    for (const placement of placementsByLot.get(id(lot)) || []) place(placement.locationId, materialById.get(id(lot.rawMaterialId)), placement.quantity);
+  }
+  const locationRowsOut = [...byLocation.values()].map((entry) => ({ locationCode: entry.locationCode, pieces: entry.pieces,
+    materialCount: entry.materials.size, materialCodes: [...entry.materials].sort(),
+    quantities: [...entry.quantities.entries()].map(([unit, quantity]) => ({ unit, quantity: Math.round(quantity * 100) / 100 })) }))
+    .sort((a, b) => a.locationCode.localeCompare(b.locationCode));
+
   const cuttingByUnit = new Map();
   for (const movement of cutting) {
     const material = materialById.get(id(movement.rawMaterialId));
@@ -289,8 +354,18 @@ async function materialsSection(range, now) {
 
   return {
     overview: { totals: [...totalsByUnit.values()].sort((a, b) => a.materialType.localeCompare(b.materialType)), value,
-      materialCount: materials.length, rollCount: rolls.length, remnantRollCount: rolls.filter((roll) => roll.isRemnantRoll).length },
-    items, rolls: rollRows, attention,
+      materialCount: materials.length, rollCount: rolls.length, remnantRollCount: rolls.filter((roll) => roll.isRemnantRoll).length,
+      // UC-043, UC-015 - Số mã đang dùng theo tình trạng tồn và số lô phụ liệu còn trong kho
+      stockStatus, lotCount: lotRows.length },
+    items, rolls: rollRows, lots: lotRows, byLocation: locationRowsOut, attention,
+    // UC-043 - Tổng nhập / xuất trong kỳ theo loại và đơn vị
+    period: [...items.reduce((map, row) => {
+      if (!row.periodIn && !row.periodOut) return map;
+      const key = `${row.materialType}:${row.unit}`;
+      const entry = map.get(key) || { materialType: row.materialType, unit: row.unit, inbound: 0, outbound: 0 };
+      entry.inbound += row.periodIn; entry.outbound += row.periodOut;
+      return map.set(key, entry);
+    }, new Map()).values()],
     cutting: { documents: new Set(cutting.map((movement) => id(movement.referenceId))).size, lines: cutting.length,
       byUnit: [...cuttingByUnit.values()] },
   };
