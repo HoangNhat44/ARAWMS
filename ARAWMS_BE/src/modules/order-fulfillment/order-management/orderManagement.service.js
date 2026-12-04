@@ -423,8 +423,11 @@ export const createDirectOrder = async (orderData, user, req) => {
     codReconciliationStatus: 'UNRECONCILED',
   });
 
-  // 4b. [BR: GBR-10] Nếu autoConfirm = true: khóa giữ chỗ tồn kho nguyên tử (+reservedQty), tạo vận đơn GHN ([BR: GBR-13]) và gửi thông báo chốt đơn vào chat
-  //     Nếu đơn đang PENDING (khách chưa chốt): KHÔNG đẩy vận đơn GHN sớm để tránh tự nhảy trạng thái.
+  // 4b. [BR: GBR-10] Lý do nghiệp vụ & chống ngoại lệ Race Condition (Overselling):
+  //     Không đọc tồn rồi mới lưu tách rời (dễ bán âm kho khi 2 Seller chốt cùng mili-giây cho sản phẩm cuối),
+  //     mà khóa giữ chỗ nguyên tử bằng findOneAndUpdate($expr: onHand - reserved >= orderedQty); nếu lỗi giữa chừng
+  //     thì rollback toàn bộ reservedQty đã giữ trước đó và xóa đơn vừa tạo.
+  //     Với đơn PENDING (khách chưa chốt): cố tình KHÔNG tạo vận đơn GHN sớm để tránh phát sinh vận đơn ảo.
   if (shouldAutoConfirm) {
     const reservedSoFar = [];
     const txPayloads = [];
@@ -1310,6 +1313,10 @@ export const createPosDirectOrder = async (posData, user, req) => {
     sellerId: user._id,
     orderType: 'POS_DIRECT',
     channel: 'POS_OFFLINE',
+    sourceDetails: {
+      sourceType: 'POS',
+      sourceName: 'Tại quầy AraStore POS',
+    },
     status: 'COMPLETED',
     statusHistory: [{
       from: 'NONE',
@@ -1494,19 +1501,33 @@ export const getOrderList = async (filters, user) => {
 
   if (filters.customerId) baseQuery.customerId = new mongoose.Types.ObjectId(filters.customerId);
 
-  // Lọc theo Kênh / Nguồn đơn hàng (Shopee, TikTok, Facebook, POS...)
+  // Lọc theo Kênh / Nguồn đơn hàng (tách bạch từng kênh: Shopee, TikTok, Facebook, POS, Excel tổng hợp)
   let channelCondition = null;
   if (filters.channel && filters.channel !== 'ALL') {
     if (filters.channel === 'POS') {
-      channelCondition = { $or: [{ orderType: 'POS_DIRECT' }, { channel: 'POS_OFFLINE' }] };
+      channelCondition = {
+        $or: [
+          { orderType: 'POS_DIRECT' },
+          { channel: 'POS_OFFLINE' },
+          { 'sourceDetails.sourceType': 'POS' },
+        ],
+      };
     } else if (filters.channel === 'ONLINE') {
       baseQuery.channel = { $nin: ['POS_OFFLINE'] };
       baseQuery.orderType = { $ne: 'POS_DIRECT' };
     } else if (filters.channel === 'FACEBOOK') {
+      // Loại trừ POS và các sàn TMĐT (phòng đơn POS cũ mang default sourceType='FANPAGE')
       channelCondition = {
-        $or: [
-          { channel: { $in: ['FACEBOOK', 'FACEBOOK_MESSENGER'] } },
-          { 'sourceDetails.sourceType': 'FANPAGE' },
+        $and: [
+          {
+            $or: [
+              { channel: { $in: ['FACEBOOK', 'FACEBOOK_MESSENGER'] } },
+              { 'sourceDetails.sourceType': 'FANPAGE' },
+            ],
+          },
+          { orderType: { $ne: 'POS_DIRECT' } },
+          { channel: { $nin: ['POS_OFFLINE', 'SHOPEE', 'TIKTOK', 'EXCEL_IMPORT', 'ZALO', 'HOTLINE', 'DIRECT_OTHER'] } },
+          { 'sourceDetails.sourceType': { $nin: ['POS', 'SHOPEE_STORE', 'TIKTOK_SHOP', 'EXCEL_CUSTOM'] } },
         ],
       };
     } else if (filters.channel === 'SHOPEE') {
@@ -1524,11 +1545,11 @@ export const getOrderList = async (filters, user) => {
         ],
       };
     } else if (filters.channel === 'EXCEL_IMPORT') {
+      // Chỉ lọc đơn thuộc kênh File Excel Tổng Hợp Nội Bộ, không trộn đơn Shopee/TikTok import
       channelCondition = {
         $or: [
           { channel: 'EXCEL_IMPORT' },
           { 'sourceDetails.sourceType': 'EXCEL_CUSTOM' },
-          { 'sourceDetails.importBatchCode': { $exists: true, $ne: null } },
         ],
       };
     } else {

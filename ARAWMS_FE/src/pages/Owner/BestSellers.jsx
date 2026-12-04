@@ -13,6 +13,9 @@ export default function BestSellers({ from, to, salesChannel, paymentStatus }) {
   const resource = useOwnerResource('operations-report/best-sellers', { from, to, salesChannel, paymentStatus });
   const [group, setGroup] = useState('products'); const [metric, setMetric] = useState('quantity'); const [show, setShow] = useState('sold');
   const [selection, setSelection] = useState({ products: [], skus: [] });
+  // Lý do nghiệp vụ: BE trả sẵn cả 2 mảng products & skus theo kỳ/nguồn bán, nên 4 bộ lọc dưới (Xem theo,
+  // Xếp hạng theo, Danh sách, So sánh tối đa 5 mã) xử lý tức thì tại client mà không phải gọi lại API.
+  // Ngoại lệ: Nếu để trống ô so sánh thì tự lấy Top 10 có phát sinh bán (quantity > 0); mặt hàng thiếu giá lịch sử (grossAmount=null) bị đẩy xuống cuối khi sort.
   const all = resource.data?.[group] || [];
   const sorted = [...all].sort((a,b) => (b[metric] ?? -Infinity) - (a[metric] ?? -Infinity) || a.code.localeCompare(b.code, 'vi'));
   const selected = selection[group].filter(id => all.some(r => r.id === id));

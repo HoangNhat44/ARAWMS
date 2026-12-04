@@ -296,7 +296,7 @@ const CustomerProfilePanel = ({ customer, conversationId, onCustomerUpdated }) =
                 })}
               </div>
               <InputGroup size="sm" className="mb-2">
-                <Form.Control placeholder="Thêm tag khác..." style={{ borderColor: 'var(--wms-border, #C8B9A6)' }} value={formData.tagInput} onChange={setField('tagInput')} />
+                <Form.Control placeholder="Thêm thẻ khác..." style={{ borderColor: 'var(--wms-border, #C8B9A6)' }} value={formData.tagInput} onChange={setField('tagInput')} />
                 <Button className="btn-wms-default" onClick={handleAddTag}><Icon name="plus-lg" /></Button>
               </InputGroup>
               <div className="d-flex flex-wrap gap-1">
@@ -377,7 +377,7 @@ const CustomerProfilePanel = ({ customer, conversationId, onCustomerUpdated }) =
             <div className="pt-3 border-top" style={{ borderColor: 'var(--wms-border, #C8B9A6)' }}>
               <div className="d-flex align-items-center gap-1 fw-bold mb-2" style={{ color: 'var(--wms-text-primary, #141210)' }}>
                 <Icon name="clock-history" style={{ color: 'var(--wms-accent, #8A6A46)' }} />
-                Lịch sử tương tác (UC-75)
+                Lịch sử tương tác
               </div>
 
               {loadingHistory ? (

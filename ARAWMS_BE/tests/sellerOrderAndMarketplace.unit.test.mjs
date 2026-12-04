@@ -389,10 +389,13 @@ test('[N][A] Facebook chat order actions & getOrderList: allow FB orders, block 
   await assert.rejects(() => orderService.simulateCustomerConfirm(shopeeOrder._id, sellerB), /Facebook/);
   await assert.rejects(() => orderService.sendCancelConfirmationInquiry(shopeeOrder._id, 'Lý do', sellerB), /Facebook/);
 
-  // getOrderList filtering & statusCounts
-  const ownOnly = await orderService.getOrderList({}, sellerA);
+  // getOrderList filtering & statusCounts (mặc định xem tất cả; sellerId='ME' lọc đơn của mình)
+  const ownOnly = await orderService.getOrderList({ sellerId: 'ME' }, sellerA);
   assert.equal(ownOnly.items.length, 1);
   assert.equal(ownOnly.statusCounts.CONFIRMED_RESERVED, 1);
+
+  const allDefault = await orderService.getOrderList({}, sellerA);
+  assert.equal(allDefault.items.length, 2);
 
   const viewAll = await orderService.getOrderList({ viewAll: 'true', channel: 'SHOPEE' }, sellerA);
   assert.equal(viewAll.items.length, 1);
@@ -560,5 +563,88 @@ test('[N][A] orderService.getOrderById, syncOrderWithGhn, switchOrderGhnStatus, 
   await new Promise((r) => setTimeout(r, 350));
   const persisted = await SalesOrder.findById(asyncOrder._id).lean();
   assert.equal(persisted.warehouseFulfillment.waybillCode, `GHN-ASYNC-${asyncOrder.orderCode}`);
+});
+
+test('[N][B] orderService.getOrderList channel filters isolate FACEBOOK, POS, SHOPEE, TIKTOK, and EXCEL_IMPORT strictly', async () => {
+  const seller = await createUser('SELLER');
+  const { sku } = await seedSku({ onHandQty: 30, reservedQty: 0 });
+
+  // 1. Facebook Messenger order
+  const fbOrder = await orderService.createDirectOrder(
+    {
+      channel: 'FACEBOOK_MESSENGER',
+      shippingRecipient: { name: 'Khách FB', phone: '0981111111', address: '12 Cầu Giấy, HN' },
+      items: [{ skuId: sku._id, orderedQty: 1, unitSalePrice: 200000 }],
+    },
+    seller
+  );
+
+  // 2. POS order (new POS gets sourceType='POS') + legacy POS order with default sourceType='FANPAGE'
+  const posOrder = await orderService.createPosDirectOrder(
+    { items: [{ skuId: sku._id, orderedQty: 1, unitSalePrice: 200000 }] },
+    seller
+  );
+  assert.equal(posOrder.sourceDetails?.sourceType, 'POS');
+  const legacyPosOrder = await orderService.createPosDirectOrder(
+    { items: [{ skuId: sku._id, orderedQty: 1, unitSalePrice: 200000 }] },
+    seller
+  );
+  await SalesOrder.findByIdAndUpdate(legacyPosOrder._id, { $set: { 'sourceDetails.sourceType': 'FANPAGE' } });
+
+  // 3. Shopee Excel-imported order
+  const shopeeImport = await marketplaceService.processImportOrders(
+    {
+      channel: 'SHOPEE',
+      sourceId: 'shopee_mall_01',
+      sourceName: 'Shopee Mall',
+      orders: [{ externalOrderCode: 'SHP-CH-1', customerName: 'Khách Shopee', phone: '0982222222', address: 'HCM', items: [{ skuId: sku._id, quantity: 1, unitPrice: 200000 }] }],
+    },
+    { sourceType: 'SHOPEE_STORE' },
+    seller
+  );
+
+  // 4. TikTok Excel-imported order
+  const tiktokImport = await marketplaceService.processImportOrders(
+    {
+      channel: 'TIKTOK',
+      sourceId: 'tiktok_shop_01',
+      sourceName: 'TikTok Shop',
+      orders: [{ externalOrderCode: 'TT-CH-1', customerName: 'Khách TikTok', phone: '0983333333', address: 'HN', items: [{ skuId: sku._id, quantity: 1, unitPrice: 200000 }] }],
+    },
+    { sourceType: 'TIKTOK_SHOP' },
+    seller
+  );
+
+  // 5. Custom Excel order (File Excel Tổng Hợp Nội Bộ)
+  const excelImport = await marketplaceService.processImportOrders(
+    {
+      channel: 'EXCEL_IMPORT',
+      sourceId: 'excel_general',
+      sourceName: 'File Excel Tổng Hợp Nội Bộ',
+      orders: [{ externalOrderCode: 'XLS-CH-1', customerName: 'Khách Excel', phone: '0984444444', address: 'ĐN', items: [{ skuId: sku._id, quantity: 1, unitPrice: 200000 }] }],
+    },
+    { sourceType: 'EXCEL_CUSTOM' },
+    seller
+  );
+
+  const idsOf = (res) => res.items.map((o) => String(o._id)).sort();
+
+  const allRes = await orderService.getOrderList({ channel: 'ALL' }, seller);
+  assert.equal(allRes.items.length, 6);
+
+  const fbRes = await orderService.getOrderList({ channel: 'FACEBOOK' }, seller);
+  assert.deepEqual(idsOf(fbRes), [String(fbOrder._id)]);
+
+  const posRes = await orderService.getOrderList({ channel: 'POS' }, seller);
+  assert.deepEqual(idsOf(posRes), [String(posOrder._id), String(legacyPosOrder._id)].sort());
+
+  const shopeeRes = await orderService.getOrderList({ channel: 'SHOPEE' }, seller);
+  assert.deepEqual(idsOf(shopeeRes), [String(shopeeImport.orders[0]._id)]);
+
+  const tiktokRes = await orderService.getOrderList({ channel: 'TIKTOK' }, seller);
+  assert.deepEqual(idsOf(tiktokRes), [String(tiktokImport.orders[0]._id)]);
+
+  const excelRes = await orderService.getOrderList({ channel: 'EXCEL_IMPORT' }, seller);
+  assert.deepEqual(idsOf(excelRes), [String(excelImport.orders[0]._id)]);
 });
 

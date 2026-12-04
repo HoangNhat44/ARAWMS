@@ -45,7 +45,7 @@ export const validateCreateRma = (req, res, next) => {
     return fail(
       res,
       'Có sản phẩm trong phiếu thiếu hoặc sai mã SKU nội bộ.',
-      `Tải lại danh sách đơn hàng (F5) rồi chọn lại sản phẩm. Điều kiện đổi/trả: đơn phải ở trạng thái ${RMA_ELIGIBLE_ORDER_STATUSES.join(', ')}.`
+      'Tải lại danh sách đơn hàng rồi chọn lại sản phẩm. Điều kiện đổi/trả: đơn phải ở trạng thái Đã giao thành công hoặc Hoàn thành tại quầy.'
     );
   }
 

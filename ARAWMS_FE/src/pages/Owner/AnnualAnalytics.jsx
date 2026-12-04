@@ -17,6 +17,8 @@ const channelColors = { FACEBOOK: '#315d48', SHOPEE: '#a66c28', TIKTOK: '#466c9b
  */
 export default function AnnualAnalytics({ from, to, salesChannel, paymentStatus, periodLabel }) {
   const [metric, setMetric] = useState('orderValue'); const [kind, setKind] = useState('line');
+  // Lý do nghiệp vụ: Kỳ dưới 31 ngày chia trục theo ngày để theo dõi biến động ngắn hạn; từ 31 ngày trở lên
+  // gộp theo tháng tránh trục ngang quá dày chữ. Ngoại lệ: Các chỉ số tiền tệ giữ nguyên đơn vị VNĐ, không tự chia bình quân.
   const daily = Date.parse(to) - Date.parse(from) < 31 * 86400000;
   const resource = useOwnerResource('operations-report/trend', { from, to, salesChannel, paymentStatus, bucket: daily ? 'day' : 'month' });
   // Kỳ ngắn chia theo ngày; kỳ dài chia theo tháng. Chỉ số tiền hiển thị bằng đồng.
@@ -103,6 +105,8 @@ export function ChannelMixComparison({ data, dates, labels }) {
     { label: dateRange(dates.from, dates.to), sales: data.sales },
     { label: dateRange(dates.compareFrom, dates.compareTo), sales: data.previous },
   ];
+  // Ngoại lệ chia cho 0 / số âm: Nếu tổng giá trị kỳ <= 0 hoặc có kênh âm thì trả null và hiện thông báo,
+  // tránh vẽ thanh tỷ trọng vượt quá 100% hoặc phát sinh NaN/Infinity trên giao diện.
   const share = (sales, value) => sales.orderValue > 0 && sales.channels.every(row => row.orderValue >= 0)
     ? value / sales.orderValue * 100 : null;
   const included = data.sales.channels.filter(row => !dates.salesChannel || row.channel === dates.salesChannel);

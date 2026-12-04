@@ -20,6 +20,80 @@ import React from 'react';
 export const formatVnd = (n) => `${Number(n || 0).toLocaleString('vi-VN')} đ`;
 
 /**
+ * Nhãn hiển thị thuần tiếng Việt cho toàn bộ trạng thái đơn hàng (không dùng mã tiếng Anh hay mở ngoặc).
+ * @constant {Object<string,string>}
+ */
+export const ORDER_STATUS_LABELS = {
+  DRAFT: 'Bản nháp',
+  PENDING: 'Chờ xác nhận',
+  CONFIRMED_RESERVED: 'Đã xác nhận, đã giữ hàng',
+  PICKING: 'Đang soạn hàng',
+  PACKED: 'Đã đóng hàng, chờ bàn giao',
+  HANDED_OVER_CARRIER: 'Đã bàn giao vận chuyển',
+  CARRIER_PICKED_UP: 'Đã lấy hàng',
+  DELIVERED: 'Đã giao thành công',
+  COMPLETED: 'Hoàn thành tại quầy',
+  EXCHANGE_REQUESTED: 'Đang đổi hàng',
+  RETURN_REQUESTED: 'Khách yêu cầu trả hàng',
+  CANCELLED: 'Đã hủy',
+  RETURNED: 'Đã hoàn về kho',
+  RETURN_COMPLETED: 'Hoàn thành công',
+  PARTIALLY_RETURNED: 'Hoàn một phần',
+  RETURN_FAILED: 'Hoàn không thành công',
+};
+
+/**
+ * Lấy nhãn thuần tiếng Việt cho trạng thái đơn hàng.
+ * @param {string} status - Mã trạng thái đơn hàng từ hệ thống.
+ * @returns {string}
+ */
+export const getOrderStatusVi = (status) => ORDER_STATUS_LABELS[status] || 'Đang xử lý';
+
+/**
+ * Bảng ánh xạ thuần tiếng Việt cho mã trạng thái Giao Hàng Nhanh (khớp ghn.service.js ở Backend).
+ * @constant {Object<string,string>}
+ */
+export const GHN_STATUS_LABELS = {
+  ready_to_pick: 'Chờ lấy hàng',
+  picking: 'Đang lấy hàng',
+  money_collect_picking: 'Đang lấy hàng',
+  picked: 'Đã lấy hàng',
+  storing: 'Đang giao hàng',
+  transporting: 'Đang giao hàng',
+  sorting: 'Đang giao hàng',
+  delivering: 'Đang giao hàng',
+  money_collect_delivering: 'Đang giao hàng',
+  delivery_fail: 'Giao hàng thất bại',
+  exception: 'Đơn hàng gặp sự cố',
+  delivered: 'Đã giao thành công',
+  waiting_to_return: 'Đang hoàn hàng',
+  return: 'Đang hoàn hàng',
+  return_transporting: 'Đang hoàn hàng',
+  return_sorting: 'Đang hoàn hàng',
+  returning: 'Đang hoàn hàng',
+  return_fail: 'Hoàn hàng thất bại',
+  damage: 'Hàng bị hư hỏng',
+  lost: 'Hàng bị thất lạc',
+  returned: 'Đã hoàn về kho',
+  cancel: 'Đã hủy',
+};
+
+/**
+ * Chuyển mã trạng thái Giao Hàng Nhanh sang tiếng Việt thuần túy (tránh hiển thị mã tiếng Anh như ready_to_pick).
+ * @param {string} rawStatus - Mã trạng thái từ GHN.
+ * @param {string} [fallbackName] - Tên tiếng Việt đã lưu sẵn nếu có.
+ * @returns {string}
+ */
+export const getGhnStatusVi = (rawStatus, fallbackName = '') => {
+  const key = String(rawStatus || '').toLowerCase().trim();
+  if (key && GHN_STATUS_LABELS[key]) return GHN_STATUS_LABELS[key];
+  if (fallbackName && !/^[a-z0-9_]+$/i.test(String(fallbackName).trim())) {
+    return String(fallbackName).trim();
+  }
+  return 'Chờ lấy hàng';
+};
+
+/**
  * Ánh xạ trạng thái đơn hàng sang variant màu của Bootstrap (hỗ trợ fallback).
  * @constant {Object<string,string>}
  */

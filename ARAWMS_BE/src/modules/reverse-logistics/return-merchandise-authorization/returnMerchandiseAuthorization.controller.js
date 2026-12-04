@@ -13,7 +13,7 @@ import { successResponse, errorResponse } from '../../../common/utils/apiRespons
 export const createReturnRequest = async (req, res) => {
   try {
     const rma = await returnMerchandiseAuthorizationService.createReturnRequest(req.body, req.user, req);
-    return successResponse(res, rma, 'Tạo phiếu yêu cầu đổi/trả hàng (RMA) thành công', 201);
+    return successResponse(res, rma, 'Tạo phiếu yêu cầu đổi/trả hàng thành công', 201);
   } catch (error) {
     return errorResponse(res, error.message, 400);
   }

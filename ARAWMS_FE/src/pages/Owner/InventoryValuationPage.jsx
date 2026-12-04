@@ -13,7 +13,9 @@ export default function InventoryValuationPage({ assets = false }) {
   // Chế độ tài sản cho phép chuyển giữa nguyên liệu và thành phẩm.
   const [options, setOptions] = useOwnerQuery({ type: assets ? 'skus' : 'materials', page: 1, search: '' }); const { type, ...query } = options;
   const [search, setSearch] = useState(query.search); const setQuery = (next) => setOptions({ ...next, type });
-  // Bảng chi tiết chịu bộ lọc/tìm kiếm; tổng tài sản toàn kho được tải bằng API riêng.
+  // Lý do nghiệp vụ: Bảng chi tiết chịu bộ lọc nhóm/từ khóa, còn 4 thẻ tổng tài sản toàn kho gọi API riêng
+  // (/asset-valuation/summary) để luôn giữ bối cảnh tổng tài sản cố định kể cả khi Owner đang tìm 1 mã cụ thể;
+  // đồng thời tách riêng hàng cách ly (DEFECT_QUARANTINE) khỏi thành phẩm bán được theo [BR: GBR-16].
   const resource = useOwnerResource(assets ? 'asset-valuation' : 'material-valuation', { ...query, type });
   const summary = useOwnerResource('asset-valuation/summary');
   return <><header className="owner-page-heading"><div><h1>{assets ? 'Định giá tài sản kho' : 'Giá trị tồn kho nguyên liệu'}</h1></div></header>

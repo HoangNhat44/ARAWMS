@@ -31,7 +31,7 @@ export default function SellerLayout() {
     {
       to: '/seller/chat',
       label: 'Hội thoại & CSKH',
-      subLabel: 'Chat đa kênh & chốt đơn nhanh',
+      subLabel: 'Nhắn tin đa kênh & chốt đơn nhanh',
       icon: MessageSquare,
       match: (path) => path.startsWith('/seller/chat'),
     },
@@ -45,7 +45,7 @@ export default function SellerLayout() {
     {
       to: '/seller/customers',
       label: 'Quản lý khách hàng',
-      subLabel: 'Hồ sơ CRM, phân loại & lịch sử mua',
+      subLabel: 'Hồ sơ khách hàng, phân loại & lịch sử mua',
       icon: Users,
       match: (path) => path.startsWith('/seller/customers'),
     },
@@ -177,7 +177,7 @@ export default function SellerLayout() {
               {user?.fullName || user?.username || 'Nhân viên bán hàng'}
             </div>
             <div className="wms-sidebar-footer-role">
-              {user?.roleCode || 'SELLER'}
+              Nhân viên bán hàng
             </div>
           </div>
         )}

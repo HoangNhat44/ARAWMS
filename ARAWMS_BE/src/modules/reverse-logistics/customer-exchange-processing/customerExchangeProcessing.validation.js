@@ -8,7 +8,7 @@ export const validateCreateExchangeOrder = (req, res, next) => {
   if (!Array.isArray(newItems) || newItems.length === 0) {
     return res.status(400).json({
       success: false,
-      message: 'Danh sách sản phẩm đổi mới (newItems) không được để trống',
+      message: 'Danh sách sản phẩm đổi mới không được để trống',
     });
   }
 

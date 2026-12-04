@@ -41,8 +41,8 @@ function ApprovalForm({ data, setBusy, onDone }) {
     if (reason.trim().length < 10 || reason.length > 2000 || (summary.hasAging && plan.trim().length < 10) || plan.length > 2000) { setError('Lý do cần 10–2000 ký tự; kế hoạch tồn lâu cần ít nhất 10 ký tự khi bắt buộc.'); return; }
     setConfirming(true);
   };
-  // Quyết định quan trọng có hộp thoại xác nhận cuối; chỉ lúc này mới gọi API duyệt.
-  /** Gửi phiên bản phê duyệt và dấu băm báo cáo để API kiểm tra lại đúng bản Owner vừa xem. */
+  // Lý do nghiệp vụ & ngoại lệ: Gửi kèm expectedVersion (chống ghi đè đồng thời) và reportHash (SHA-256 dữ liệu dòng)
+  // để đảm bảo Owner chỉ duyệt đúng bản báo cáo kiểm kê vừa xem; nếu kho sửa số liệu trong lúc Owner mở trang, BE sẽ chặn (409).
   const approve = async () => {
     setSaving(true); setBusy(true); setError('');
     try { const response = await ownerService.approveStocktake(stocktake.id, { expectedVersion: stocktake.approvalRevision || 0, reportHash: data.reportHash, adjustmentReason: reason, agingStockActionPlan: plan }); onDone(response.message); }

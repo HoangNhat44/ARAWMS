@@ -88,7 +88,8 @@ const SellerCustomersPage = () => {
     tags: ['Khách mới'],
   });
 
-  // Debounce search input
+  // Lý do nghiệp vụ: Debounce 300ms khi gõ ô tìm kiếm để tránh gọi API liên tục theo từng ký tự,
+  // đồng thời luôn đưa về trang 1 tránh rơi vào trang rỗng khi tập kết quả bị thu hẹp.
   useEffect(() => {
     const t = setTimeout(() => {
       setSearchQuery(searchInput.trim());
@@ -97,6 +98,8 @@ const SellerCustomersPage = () => {
     return () => clearTimeout(t);
   }, [searchInput]);
 
+  // Lý do nghiệp vụ: 4 thẻ KPI (summary) do BE tổng hợp trên toàn bộ tập khách chưa xóa, cố tình độc lập
+  // với từ khóa tìm kiếm/bộ lọc bảng để Seller luôn thấy quy mô CRM tổng thể của toàn shop.
   const fetchCustomers = useCallback(async () => {
     try {
       setLoading(true);
@@ -294,7 +297,7 @@ const SellerCustomersPage = () => {
                   </InputGroup.Text>
                   <Form.Control
                     className="py-0 h-100"
-                    placeholder="Tìm tên, SĐT, mã KH (CUST-...), email, địa chỉ..."
+                    placeholder="Tìm tên, số điện thoại, mã khách hàng, email, địa chỉ..."
                     value={searchInput}
                     onChange={(e) => setSearchInput(e.target.value)}
                     style={{ minHeight: 0, paddingRight: searchInput ? 30 : 12 }}
@@ -326,8 +329,8 @@ const SellerCustomersPage = () => {
                 aria-label="Lọc theo nguồn khách hàng"
               >
                 <option value="">Tất cả nguồn</option>
-                <option value="FACEBOOK">Facebook Messenger</option>
-                <option value="DIRECT">Chưa liên kết FB</option>
+                <option value="FACEBOOK">Nhắn tin Facebook</option>
+                <option value="DIRECT">Khách trực tiếp</option>
               </WmsSelect>
             </Col>
             <Col xs={6} md={3}>
@@ -386,7 +389,7 @@ const SellerCustomersPage = () => {
               <tr>
                 <th className="ps-3 py-2.5">Khách hàng</th>
                 <th className="py-2.5">Số điện thoại &amp; Địa chỉ</th>
-                <th className="py-2.5">Phân loại (Tags)</th>
+                <th className="py-2.5">Thẻ phân loại</th>
                 <th className="py-2.5 text-center">Tổng đơn</th>
                 <th className="py-2.5 text-end">Tổng chi tiêu</th>
                 <th className="py-2.5 pe-3 text-end">Thao tác</th>
@@ -745,7 +748,7 @@ const SellerCustomersPage = () => {
         onClose={() => setRmaModalOpen(false)}
         order={selectedOrderForRma}
         onRmaCreated={() => {
-          showSuccess('Phiếu Đổi / Trả hàng (RMA) đã được tạo thành công!', 'Tạo RMA');
+          showSuccess('Phiếu đổi / trả hàng đã được tạo thành công!', 'Tạo phiếu đổi trả');
           setHistoryRefreshKey((k) => k + 1);
         }}
       />

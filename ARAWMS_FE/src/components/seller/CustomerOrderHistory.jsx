@@ -42,7 +42,7 @@ const HISTORY_STATUS_META = {
   HANDED_OVER_CARRIER: { label: 'Đã bàn giao cho bên vận chuyển', icon: 'truck' },
   CARRIER_PICKED_UP: { label: 'Đã lấy hàng', icon: 'truck' },
   DELIVERED: { label: 'Đã giao thành công', icon: 'check-circle' },
-  COMPLETED: { label: 'Hoàn thành (Bán tại quầy)', icon: 'check-circle-fill' },
+  COMPLETED: { label: 'Hoàn thành tại quầy', icon: 'check-circle-fill' },
   EXCHANGE_REQUESTED: { label: 'Đang đổi hàng', icon: 'arrow-repeat' },
   RETURN_REQUESTED: { label: 'Khách yêu cầu trả hàng', icon: 'arrow-counterclockwise' },
   CANCELLED: { label: 'Đã hủy', icon: 'x-circle' },

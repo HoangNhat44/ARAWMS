@@ -24,7 +24,8 @@ export function period(from, to) {
   // Khoảng [đầu ngày from, đầu ngày sau to) theo UTC+7 bao gồm trọn ngày kết thúc.
   return { $gte: new Date(`${from}T00:00:00+07:00`), $lt: new Date(Date.parse(`${to}T00:00:00+07:00`) + 86400000) };
 }
-/** Tính tỷ lệ chênh lệch so với độ lớn của kỳ gốc. Trả null khi kỳ gốc bằng 0. */
+// Ngoại lệ chia cho 0: Khi kỳ đối chiếu có giá trị bằng 0 thì trả về null thay vì Infinity/NaN
+// để FE hiển thị "—" (chưa đủ cơ sở so sánh) thay vì làm hỏng biểu đồ và KPI.
 export const percent = (current, previous) => previous === 0 ? null : (current - previous) / Math.abs(previous) * 100;
 /** Lấy ngày báo cáo hiện tại ở múi giờ Việt Nam theo dạng YYYY-MM-DD. */
 export const ownerToday = (now = new Date()) => new Intl.DateTimeFormat('en-CA', {

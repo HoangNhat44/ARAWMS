@@ -17,7 +17,7 @@ import { Modal, Badge, Row, Col, Card, Alert, Button, ListGroup, Spinner, Stack,
 import { sellerService } from '../../services/sellerService';
 import { getGhnStatusLabel } from '../../utils/ghnStatusLabel';
 import { useToast } from '../../context/ToastContext';
-import { Icon, formatVnd, ORDER_STATUS_VARIANT, ORDER_STATUS_CLASS } from './SellerUi';
+import { Icon, formatVnd, ORDER_STATUS_VARIANT, ORDER_STATUS_CLASS, getGhnStatusVi, getOrderStatusVi } from './SellerUi';
 
 /**
  * Danh sách trạng thái đơn hàng bán lẻ chuẩn Database (khớp SalesOrder.model & enums.js)
@@ -31,7 +31,7 @@ const ORDER_STATUSES = [
   { value: 'HANDED_OVER_CARRIER', label: 'Đã bàn giao cho bên vận chuyển' },
   { value: 'CARRIER_PICKED_UP',   label: 'Đã lấy hàng' },
   { value: 'DELIVERED',           label: 'Đã giao thành công' },
-  { value: 'COMPLETED',           label: 'Hoàn thành (Bán tại quầy)' },
+  { value: 'COMPLETED',           label: 'Hoàn thành tại quầy' },
   { value: 'RETURN_REQUESTED',    label: 'Khách yêu cầu trả hàng' },
   { value: 'EXCHANGE_REQUESTED',  label: 'Đang đổi hàng' },
   { value: 'RETURNED',            label: 'Đã hoàn về kho' },
@@ -364,14 +364,14 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
         setGhnStatusName(updated.warehouseFulfillment?.ghnStatusName || '');
         if (onStatusUpdated) onStatusUpdated(updated);
         showSuccess(
-          `Đã đồng bộ từ GHN! Mã vận đơn: ${updated.warehouseFulfillment?.waybillCode || 'GHN'} — Trạng thái: ${getGhnStatusLabel(updated.warehouseFulfillment?.ghnStatus, updated.warehouseFulfillment?.ghnStatusName) || updated.status}`,
-          'Đồng bộ GHN Realtime'
+          `Đã đồng bộ từ GHN! Mã vận đơn: ${updated.warehouseFulfillment?.waybillCode || 'GHN'} — Trạng thái: ${getGhnStatusVi(updated.warehouseFulfillment?.ghnStatus, updated.warehouseFulfillment?.ghnStatusName)}`,
+          'Đồng bộ Giao Hàng Nhanh'
         );
       }
     } catch (err) {
       const msg = err.message || 'Không thể đồng bộ vận đơn từ GHN';
       setError(msg);
-      showError(msg, 'Lỗi GHN API');
+      showError(msg, 'Lỗi kết nối GHN');
     } finally {
       setSyncingGhn(false);
     }
@@ -500,7 +500,7 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
                     className="badge rounded-pill px-2 py-0.5 d-flex align-items-center gap-1"
                     style={{ backgroundColor: '#ECFDF5', color: '#006C4A', border: '1px solid #A7F3D0', fontSize: '11px', fontWeight: 600 }}
                   >
-                    <Icon name="shop" /> Bán tại quầy POS
+                    <Icon name="shop" /> Bán tại quầy
                   </span>
                 )}
               </Stack>
@@ -530,7 +530,7 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
                   <div className="small">
                     <strong className="d-flex align-items-center gap-1" style={{ color: '#9A5B06' }}>
                       <Icon name={isFacebookOrder ? 'chat-dots' : 'check2-circle'} />
-                      {isFacebookOrder ? 'Đơn chờ xác nhận (Xác nhận 2 chiều / Chốt tay):' : 'Đơn hàng đang Chờ xác nhận:'}
+                      {isFacebookOrder ? 'Đơn hàng đang chờ xác nhận:' : 'Đơn hàng đang chờ xác nhận:'}
                     </strong>
                     <span style={{ color: '#574F46' }}>
                       {isFacebookOrder
@@ -547,7 +547,7 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
                         onClick={handleSendConfirmationReceipt}
                         title="Gửi bảng tóm tắt đơn hàng kèm nút xác nhận vào khung chat Messenger của khách"
                       >
-                        <Icon name="send" /> Gửi phiếu vào Chat
+                        <Icon name="send" /> Gửi phiếu xác nhận
                       </Button>
                     )}
                     <Button
@@ -685,7 +685,7 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
                     </div>
                   )}
                   <div className="d-flex justify-content-between align-items-center pt-2 mt-2 border-top fw-bold">
-                    <span>{order.paymentMethod === 'BANK_TRANSFER' ? 'Tổng thanh toán chuyển khoản:' : 'Tổng thu hộ COD:'}</span>
+                    <span>{order.paymentMethod === 'BANK_TRANSFER' ? 'Tổng thanh toán chuyển khoản:' : 'Tổng tiền thu hộ:'}</span>
                     <span className="fs-5 text-warning-emphasis">{formatVnd(currentTotal)}</span>
                   </div>
                 </Card.Body>
@@ -725,7 +725,7 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
                         <div className="fw-bold text-truncate">{it.productName || it.skuCode}</div>
                         <div className="small text-secondary">
                           <span className="font-monospace">{it.skuCode}</span>
-                          {' · '}Size: <strong className="text-body">{it.size || 'F'}</strong>
+                          {' · '}Kích cỡ: <strong className="text-body">{it.size || 'F'}</strong>
                           {it.color && <>{' · '}Màu: <strong className="text-body">{it.color}</strong></>}
                         </div>
                       </div>
@@ -865,8 +865,8 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
                   </div>
                   <div>
                     <span className="text-secondary me-1">Trạng thái GHN:</span>
-                    <Badge bg="info" text="dark" className="font-monospace">
-                      {getGhnStatusLabel(ghnStatus, ghnStatusName) || 'Chờ lấy hàng'}
+                    <Badge bg="info" text="dark">
+                      {getGhnStatusVi(ghnStatus, ghnStatusName)}
                     </Badge>
                   </div>
                 </div>
@@ -902,8 +902,8 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
                   {statusHistoryList.map((hist, hIdx) => {
                     const fromObj = ORDER_STATUSES.find((s) => s.value === hist.from);
                     const toObj = ORDER_STATUSES.find((s) => s.value === hist.to);
-                    const fromLabel = hist.from === 'NONE' ? 'Khởi tạo đơn' : (fromObj?.label || hist.from);
-                    const toLabel = toObj?.label || hist.to;
+                    const fromLabel = hist.from === 'NONE' ? 'Khởi tạo đơn' : (fromObj?.label || getOrderStatusVi(hist.from));
+                    const toLabel = toObj?.label || getOrderStatusVi(hist.to);
                     const actorName = hist.by?.fullName || (hist.by?.employeeCode ? `NV: ${hist.by.employeeCode}` : 'Hệ thống tự động / GHN');
 
                     return (
@@ -1050,7 +1050,7 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
                     className="d-inline-flex align-items-center gap-1"
                   >
                     {sendingCancelInquiry ? <Spinner animation="border" size="sm" /> : <Icon name={cancelInquirySent ? 'check2' : 'send'} />}
-                    {cancelInquirySent ? 'Đã gửi tin hỏi khách' : 'Gửi tin hỏi xác nhận hủy vào Chat'}
+                    {cancelInquirySent ? 'Đã gửi tin hỏi khách' : 'Gửi tin hỏi xác nhận hủy'}
                   </Button>
                 </div>
               )}

@@ -542,7 +542,9 @@ export const processImportOrders = async (ordersData, sourceInfo, user, req) => 
       continue;
     }
 
-    // 1. Tạo hoặc lấy thông tin khách hàng (xử lý trường hợp số điện thoại bị ẩn sao từ sàn TMĐT)
+    // 1. Lý do nghiệp vụ & ngoại lệ dữ liệu sàn TMĐT (Shopee/TikTok):
+    //    Nhiều đơn sàn bị che số điện thoại dạng "09*****12" (isMaskedPhone); tuyệt đối không gộp theo SĐT bị che
+    //    để tránh trộn nhiều khách khác nhau vào cùng 1 hồ sơ CRM. Chỉ đối chiếu tìm khách cũ khi SĐT đầy đủ (>=9 số, không có '*').
     let customerDoc = null;
     const isMaskedPhone = ord.phone && ord.phone.includes('*');
 
@@ -788,7 +790,7 @@ export const generateExcelTemplate = async (channelType = 'SHOPEE') => {
       { header: 'Mã đơn hàng riêng', key: 'externalCode', width: 26 },
       { header: 'Tên sản phầm', key: 'productName', width: 50 },
       { header: 'SL', key: 'qty', width: 10 },
-      { header: 'KL (KG)', key: 'weight', width: 12 },
+      { header: 'Khối lượng', key: 'weight', width: 12 },
       { header: 'Hoả tốc (0/1)', key: 'express', width: 15 },
       { header: 'Tiền thu hộ', key: 'cod', width: 16 },
       { header: 'Ghi chú thêm', key: 'notes', width: 30 },
@@ -844,14 +846,14 @@ export const generateExcelTemplate = async (channelType = 'SHOPEE') => {
   } else {
     // 9 cột chuẩn ARA Tiêu chuẩn
     sheet.columns = [
-      { header: 'Mã Đơn Sàn (External Order Code)', key: 'externalCode', width: 28 },
+      { header: 'Mã Đơn Sàn', key: 'externalCode', width: 28 },
       { header: 'Tên Khách Hàng', key: 'custName', width: 22 },
       { header: 'Số Điện Thoại', key: 'phone', width: 16 },
       { header: 'Địa Chỉ Giao Hàng', key: 'address', width: 35 },
-      { header: 'Mã SKU / Barcode', key: 'skuCode', width: 20 },
+      { header: 'Mã SKU / Mã vạch', key: 'skuCode', width: 20 },
       { header: 'Số Lượng', key: 'qty', width: 12 },
-      { header: 'Đơn Giá (VND)', key: 'price', width: 16 },
-      { header: 'Mã Vận Đơn Sàn (Tracking)', key: 'tracking', width: 24 },
+      { header: 'Đơn Giá', key: 'price', width: 16 },
+      { header: 'Mã Vận Đơn Sàn', key: 'tracking', width: 24 },
       { header: 'Ghi Chú Đơn', key: 'notes', width: 25 },
     ];
 

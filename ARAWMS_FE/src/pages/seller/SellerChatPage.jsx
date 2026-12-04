@@ -601,7 +601,7 @@ const SellerChatPage = () => {
         isOpen={rmaModalOpen}
         onClose={() => setRmaModalOpen(false)}
         order={selectedOrderForRma}
-        onRmaCreated={() => showSuccess('Phiếu RMA đã được tạo thành công!', 'Tạo RMA')}
+        onRmaCreated={() => showSuccess('Phiếu đổi / trả hàng đã được tạo thành công!', 'Tạo phiếu đổi trả')}
       />
 
       {/* Order Detail Modal */}

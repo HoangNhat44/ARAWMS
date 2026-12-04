@@ -25,7 +25,7 @@ import {
 } from './OrderFormParts';
 
 const PAYMENT_METHODS = [
-  { value: 'COD', label: 'COD', icon: 'cash' },
+  { value: 'COD', label: 'Thu tiền khi giao', icon: 'cash' },
   { value: 'BANK_TRANSFER', label: 'Chuyển khoản', icon: 'bank' },
 ];
 
@@ -186,6 +186,9 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
    * | 6   | Nút "Chờ khách xác nhận" vs "Chốt ngay" | handleCreate({ autoConfirm: false | true })     | sales_orders.status ('PENDING' vs 'CONFIRMED_RESERVED' / 'COMPLETED')| PENDING chưa giữ kho; Chốt ngay +reserved [GBR-10]|
    * ====================================================================================================================================
    */
+  // Lý do nghiệp vụ: Số tổng COD tính ở FE chỉ để xem trước trực quan; khi gửi lên BE,
+  // orderManagement.service.js luôn truy vấn lại đơn giá từ collection skus để chống sửa giá từ trình duyệt.
+  // Ngoại lệ: Chiết khấu vượt tổng tiền + ship được chặn về 0đ (Math.max(0, ...)) để không bao giờ ra COD âm.
   const subtotal = items.reduce((s, it) => s + it.orderedQty * it.unitSalePrice, 0);
   const total = Math.max(0, subtotal + Number(shippingFee || 0) - Number(discountAmount || 0));
 
@@ -299,7 +302,7 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
   if (successOrder) {
     const statusLabel =
       successOrder.status === 'COMPLETED'
-        ? 'Hoàn thành (Bán tại quầy)'
+        ? 'Hoàn thành tại quầy'
         : successOrder.status === 'CONFIRMED_RESERVED'
         ? 'Đã xác nhận, đã giữ hàng'
         : 'Chờ xác nhận';
@@ -364,7 +367,7 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
               checked={channel === 'ONLINE'}
               onChange={() => { setChannel('ONLINE'); setShippingFee(30000); }}
             >
-              <Icon name="truck" className="me-1.5" /> Online (Chat)
+              <Icon name="truck" className="me-1.5" /> Giao hàng tận nơi
             </ToggleButton>
             <ToggleButton
               id="qop-mode-pos"
@@ -480,7 +483,7 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
             </div>
             {channel === 'ONLINE' && (
               <span className="small text-muted" style={{ fontSize: '11px' }}>
-                Đơn vị: <strong style={{ color: 'var(--wms-text-primary, #1C1B1B)' }}>GHN Express</strong>
+                Đơn vị: <strong style={{ color: 'var(--wms-text-primary, #1C1B1B)' }}>Giao Hàng Nhanh</strong>
               </span>
             )}
           </div>
@@ -509,7 +512,7 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
             discountAmount={discountAmount}
             onDiscountChange={setDiscountAmount}
             total={total}
-            totalLabel="Tổng COD"
+            totalLabel={channel === 'POS' ? 'Tổng thanh toán' : 'Tổng tiền thu hộ'}
             itemCount={items.length}
           />
         </Card.Body>

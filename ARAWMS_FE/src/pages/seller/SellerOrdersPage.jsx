@@ -27,7 +27,7 @@ import OrderDetailModal from '../../components/seller/OrderDetailModal';
 import QuickOrderModal from '../../components/seller/QuickOrderModal';
 import MarketplaceOrderImportModal from '../../components/seller/MarketplaceOrderImportModal';
 import { SkeletonOrderRow } from '../../components/common/Skeleton';
-import { Icon, Avatar, formatVnd, ORDER_STATUS_VARIANT, ORDER_STATUS_CLASS, EmptyState } from '../../components/seller/SellerUi';
+import { Icon, Avatar, formatVnd, ORDER_STATUS_VARIANT, ORDER_STATUS_CLASS, EmptyState, getGhnStatusVi, getOrderStatusVi } from '../../components/seller/SellerUi';
 import { WmsSelect } from '../../components/ui/WmsControls';
 import { getGhnStatusLabel } from '../../utils/ghnStatusLabel';
 import './sellerOrders.css';
@@ -35,7 +35,9 @@ import './sellerOrders.css';
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
 /**
- * Nhận diện nhà mạng viễn thông tự động dựa trên đầu số điện thoại Việt Nam
+ * Nhận diện nhà mạng viễn thông tự động dựa trên đầu số điện thoại Việt Nam.
+ * Lý do nghiệp vụ: Chỉ xử lý hiển thị ở FE (không lưu DB) vì đầu số nhà mạng chỉ hỗ trợ Seller gọi xác nhận;
+ * ngoại lệ SĐT bị sàn TMĐT che dấu sao (***) hoặc dưới 9 chữ số thì trả về null thay vì gắn nhầm nhà mạng.
  */
 const detectTelco = (phone = '') => {
   const p = String(phone).replace(/\D/g, '');
@@ -66,7 +68,7 @@ const PANCAKE_STATUSES = [
   { key: 'DELIVERED',           label: 'Đã giao thành công',                countKey: 'DELIVERED' },
   { key: 'EXCHANGE_REQUESTED',  label: 'Đang đổi hàng',                     countKey: 'EXCHANGE_REQUESTED' },
   { key: 'RETURN_REQUESTED',    label: 'Khách yêu cầu trả hàng',            countKey: 'RETURN_REQUESTED' },
-  { key: 'COMPLETED',           label: 'Hoàn thành (Bán tại quầy)',         countKey: 'COMPLETED' },
+  { key: 'COMPLETED',           label: 'Hoàn thành tại quầy',               countKey: 'COMPLETED' },
   { key: 'CANCELLED',           label: 'Đã hủy',                            countKey: 'CANCELLED' },
   { key: 'RETURNED',            label: 'Đã hoàn về kho',                    countKey: 'RETURNED' },
   { key: 'RETURN_COMPLETED',    label: 'Hoàn thành công',                   countKey: 'RETURN_COMPLETED' },
@@ -165,7 +167,7 @@ const SellerOrdersPage = () => {
 
   useEffect(() => {
     setCurrentPage(1);
-    fetchOrders(1);
+    void fetchOrders(1);
   }, [statusFilter, channelFilter, subTab, pageSize, sellerFilter, sortMode]);
 
   // Tự tìm kiếm sau khi ngừng gõ 400ms
@@ -177,7 +179,7 @@ const SellerOrdersPage = () => {
     }
     const timer = window.setTimeout(() => {
       setCurrentPage(1);
-      fetchOrders(1);
+      void fetchOrders(1);
     }, 400);
     return () => window.clearTimeout(timer);
   }, [search]);
@@ -274,17 +276,37 @@ const SellerOrdersPage = () => {
   };
 
   /**
-   * Lọc theo kênh (Đa kênh: Shopee, TikTok, Facebook, POS, Excel)
+   * Lọc theo kênh (tách bạch từng kênh: Shopee, TikTok, Facebook, POS, Excel tổng hợp — đồng bộ 100% với BE)
    */
   const filteredOrders = useMemo(() => {
     return orders.filter((ord) => {
       if (channelFilter === 'POS') {
-        return ord.orderType === 'POS_DIRECT' || ord.channel === 'POS_OFFLINE';
+        return (
+          ord.orderType === 'POS_DIRECT' ||
+          ord.channel === 'POS_OFFLINE' ||
+          ord.sourceDetails?.sourceType === 'POS'
+        );
       }
-      if (channelFilter === 'SHOPEE') return ord.channel === 'SHOPEE' || ord.sourceDetails?.sourceType === 'SHOPEE_STORE';
-      if (channelFilter === 'TIKTOK') return ord.channel === 'TIKTOK' || ord.sourceDetails?.sourceType === 'TIKTOK_SHOP';
-      if (channelFilter === 'FACEBOOK') return ord.channel === 'FACEBOOK' || ord.channel === 'FACEBOOK_MESSENGER' || ord.sourceDetails?.sourceType === 'FANPAGE';
-      if (channelFilter === 'EXCEL_IMPORT') return ord.channel === 'EXCEL_IMPORT' || ord.importStatus !== 'NONE' || ord.sourceDetails?.sourceType === 'EXCEL_CUSTOM';
+      if (channelFilter === 'SHOPEE') {
+        return ord.channel === 'SHOPEE' || ord.sourceDetails?.sourceType === 'SHOPEE_STORE';
+      }
+      if (channelFilter === 'TIKTOK') {
+        return ord.channel === 'TIKTOK' || ord.sourceDetails?.sourceType === 'TIKTOK_SHOP';
+      }
+      if (channelFilter === 'FACEBOOK') {
+        const isNonFb =
+          ord.orderType === 'POS_DIRECT' ||
+          ['POS_OFFLINE', 'SHOPEE', 'TIKTOK', 'EXCEL_IMPORT', 'ZALO', 'HOTLINE', 'DIRECT_OTHER'].includes(ord.channel) ||
+          ['POS', 'SHOPEE_STORE', 'TIKTOK_SHOP', 'EXCEL_CUSTOM'].includes(ord.sourceDetails?.sourceType);
+        return (
+          !isNonFb &&
+          (['FACEBOOK', 'FACEBOOK_MESSENGER'].includes(ord.channel) ||
+            ord.sourceDetails?.sourceType === 'FANPAGE')
+        );
+      }
+      if (channelFilter === 'EXCEL_IMPORT') {
+        return ord.channel === 'EXCEL_IMPORT' || ord.sourceDetails?.sourceType === 'EXCEL_CUSTOM';
+      }
       return true;
     });
   }, [orders, channelFilter]);
@@ -362,7 +384,7 @@ const SellerOrdersPage = () => {
         const id = ord._id || ord.id;
         const code = ord.orderCode || id?.slice(-6) || '';
         const waybill = ord.warehouseFulfillment?.waybillCode || '';
-        const channel = ord.orderType === 'POS_DIRECT' ? 'Bán tại quầy' : 'Online';
+        const channel = ord.orderType === 'POS_DIRECT' ? 'Bán tại quầy' : 'Giao hàng tận nơi';
         const created = formatDateTime(ord.createdAt);
         const updated = formatDateTime(ord.updatedAt);
         const recipient = ord.shippingRecipient || {};
@@ -436,7 +458,7 @@ const SellerOrdersPage = () => {
 
   const renderStatusBadge = (status) => {
     const stObj = PANCAKE_STATUSES.find((s) => s.key === status);
-    const label = stObj ? stObj.label : status;
+    const label = stObj ? stObj.label : getOrderStatusVi(status);
     const badgeClass = ORDER_STATUS_CLASS[status] || 'ara-badge-returned';
     return (
       <span className={`ara-badge-status ${badgeClass}`}>
@@ -473,9 +495,9 @@ const SellerOrdersPage = () => {
             size="sm"
             className="btn-wms-default d-flex align-items-center gap-1 px-2.5 py-1"
             onClick={() => setImportModalOpen(true)}
-            title="Import đơn hàng từ Shopee, TikTok Shop và File Excel"
+            title="Nhập đơn hàng từ Shopee, TikTok và tệp Excel"
           >
-            <Icon name="cloud-arrow-up" /> <span className="d-none d-sm-inline">Import đơn Excel</span><span className="d-sm-none">Import</span>
+            <Icon name="cloud-arrow-up" /> <span className="d-none d-sm-inline">Nhập đơn Excel</span><span className="d-sm-none">Nhập Excel</span>
           </Button>
 
           <Button
@@ -511,7 +533,7 @@ const SellerOrdersPage = () => {
           <InputGroup size="sm" className="ara-search-capsule">
             <InputGroup.Text><Icon name="search" /></InputGroup.Text>
             <Form.Control
-              placeholder="Tìm theo mã đơn, SĐT, tên khách, mã sàn, SKU, nhân viên..."
+              placeholder="Tìm theo mã đơn, số điện thoại, tên khách, mã sàn, mã hàng, nhân viên..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => {
@@ -544,35 +566,35 @@ const SellerOrdersPage = () => {
             className={`ara-segmented-btn ${channelFilter === 'SHOPEE' ? 'active' : ''}`}
             onClick={() => setChannelFilter('SHOPEE')}
           >
-            <span style={{ color: '#EE4D2D', fontWeight: 700 }}>●</span> Shopee Mall
+            <span style={{ color: '#EE4D2D', fontWeight: 700 }}>●</span> Shopee
           </button>
           <button
             type="button"
             className={`ara-segmented-btn ${channelFilter === 'TIKTOK' ? 'active' : ''}`}
             onClick={() => setChannelFilter('TIKTOK')}
           >
-            <span style={{ color: '#000000', fontWeight: 700 }}>●</span> TikTok Shop
+            <span style={{ color: '#000000', fontWeight: 700 }}>●</span> TikTok
           </button>
           <button
             type="button"
             className={`ara-segmented-btn ${channelFilter === 'FACEBOOK' ? 'active' : ''}`}
             onClick={() => setChannelFilter('FACEBOOK')}
           >
-            <span style={{ color: '#1877F2', fontWeight: 700 }}>●</span> FB Fanpages
+            <span style={{ color: '#1877F2', fontWeight: 700 }}>●</span> Trang Facebook
           </button>
           <button
             type="button"
             className={`ara-segmented-btn ${channelFilter === 'POS' ? 'active' : ''}`}
             onClick={() => setChannelFilter('POS')}
           >
-            Tại quầy POS
+            Tại quầy
           </button>
           <button
             type="button"
             className={`ara-segmented-btn ${channelFilter === 'EXCEL_IMPORT' ? 'active' : ''}`}
             onClick={() => setChannelFilter('EXCEL_IMPORT')}
           >
-            Import Excel
+            Nhập Excel
           </button>
         </div>
 
@@ -646,7 +668,7 @@ const SellerOrdersPage = () => {
         {PANCAKE_STATUSES.map((st) => {
           const count = statusCounts[st.countKey] !== undefined ? statusCounts[st.countKey] : 0;
           const isActive = statusFilter === st.key;
-          const isZero = count === 0 && st.key !== 'ALL';
+          const isZero = count === 0 && st.countKey !== 'ALL';
           return (
             <button
               key={st.key}
@@ -898,9 +920,9 @@ const SellerOrdersPage = () => {
                                 fontSize: '0.66rem',
                                 padding: '2px 6px',
                               }}
-                              title={getGhnStatusLabel(ord.warehouseFulfillment.ghnStatus, ord.warehouseFulfillment.ghnStatusName)}
+                              title={getGhnStatusVi(ord.warehouseFulfillment.ghnStatus, ord.warehouseFulfillment.ghnStatusName)}
                             >
-                              GHN: {getGhnStatusLabel(ord.warehouseFulfillment.ghnStatus, ord.warehouseFulfillment.ghnStatusName)}
+                              GHN: {getGhnStatusVi(ord.warehouseFulfillment.ghnStatus, ord.warehouseFulfillment.ghnStatusName)}
                             </span>
                           )}
                         </div>
@@ -1091,7 +1113,7 @@ const SellerOrdersPage = () => {
                         }
                         className="me-1"
                       />
-                      {ord.channel === 'SHOPEE' ? 'Shopee' : ord.channel === 'TIKTOK' ? 'TikTok' : ord.orderType === 'POS_DIRECT' ? 'POS' : 'Messenger'}
+                      {ord.channel === 'SHOPEE' ? 'Shopee' : ord.channel === 'TIKTOK' ? 'TikTok' : ord.orderType === 'POS_DIRECT' ? 'Tại quầy' : 'Facebook'}
                     </span>
                   </div>
                   <div className="d-flex flex-column align-items-end gap-1">
@@ -1305,7 +1327,7 @@ const SellerOrdersPage = () => {
         onClose={() => setRmaModalOpen(false)}
         order={selectedOrderForRma}
         onRmaCreated={() => {
-          showSuccess('Phiếu RMA đã được tạo thành công!', 'Tạo RMA');
+          showSuccess('Phiếu đổi / trả hàng đã được tạo thành công!', 'Tạo phiếu đổi trả');
           setRmaModalOpen(false);
           fetchOrders();
         }}
@@ -1321,7 +1343,7 @@ const SellerOrdersPage = () => {
         }}
       />
 
-      {/* ── Modal Import Đơn Hàng Shopee, TikTok & Excel (Mentor 4.3.3) ─── */}
+      {/* ── Modal Nhập Đơn Hàng Shopee, TikTok & Excel ─── */}
       <MarketplaceOrderImportModal
         isOpen={importModalOpen}
         onClose={() => setImportModalOpen(false)}
@@ -1329,8 +1351,8 @@ const SellerOrdersPage = () => {
           // The modal closes right away, so orders skipped by the server are reported here.
           const rejected = result?.rejectedOrders || [];
           showSuccess(rejected.length
-            ? `Đã import ${result.totalCreated} đơn. ${rejected.length} đơn bị bỏ qua (${rejected.map((item) => item.externalOrderCode).join(', ')}) vì có sản phẩm chưa khớp SKU hoặc đã ngừng bán.`
-            : 'Đã import đơn hàng từ sàn thành công!', 'Import TMĐT');
+            ? `Đã nhập ${result.totalCreated} đơn. ${rejected.length} đơn bị bỏ qua (${rejected.map((item) => item.externalOrderCode).join(', ')}) vì có sản phẩm chưa khớp mã hàng hoặc đã ngừng bán.`
+            : 'Đã nhập đơn hàng từ sàn thành công!', 'Nhập đơn sàn');
           setImportModalOpen(false);
           fetchOrders();
         }}

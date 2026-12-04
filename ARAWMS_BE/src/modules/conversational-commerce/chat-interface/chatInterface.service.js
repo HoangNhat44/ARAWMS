@@ -21,7 +21,11 @@ import { ENV } from '../../../config/env.js';
 import { resolveAttachmentType, persistChatAttachment } from '../../../common/middlewares/chatUpload.js';
 import { emitNewMessage, emitConversationUpdated, emitConversationRead } from '../../../config/socket.js';
 
-/** Chuẩn hóa lỗi trả về từ Facebook Graph Send API sang deliveryStatus/deliveryError. */
+/**
+ * Chuẩn hóa lỗi trả về từ Facebook Graph Send API sang deliveryStatus/deliveryError.
+ * Ngoại lệ Meta: Khi khách không tương tác quá 24 giờ, Graph API trả error.code=10 hoặc error_subcode=2018278;
+ * hệ thống vẫn lưu tin nhắn vào DB kèm cờ FAILED_24H_EXPIRED để Seller biết lý do chứ không làm mất nội dung vừa soạn.
+ */
 const resolveFacebookError = (fbErr) => {
   const errData = fbErr.response?.data?.error || {};
   if (errData.code === 10 || errData.error_subcode === 2018278) {
