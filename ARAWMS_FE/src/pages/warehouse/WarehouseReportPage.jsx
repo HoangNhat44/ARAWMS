@@ -15,6 +15,7 @@ import '../../styles/finishedGoods.css';
 import '../../styles/warehouseReport.css';
 // Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
 import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
+import WarehousePageTitle from '../../components/warehouse/WarehousePageTitle';
 
 const DAY = 24 * 60 * 60 * 1000;
 /** Date -> "YYYY-MM-DD" theo giờ Việt Nam. */
@@ -137,10 +138,9 @@ export default function WarehouseReportPage() {
 
   return <main className="finished-goods-page" style={PAGE_CONTAINER_STYLE}>
     <nav className="product-breadcrumb" aria-label="Đường dẫn"><Link to="/">Trang chủ</Link><span>/</span><strong>Báo cáo thống kê</strong></nav>
-    <div className="product-page-head finished-goods-hero">
+    <div className="wms-page-header">
       <div className="finished-goods-intro">
-        <p className="product-eyebrow">QUẢN LÝ KHO · BÁO CÁO CHO OWNER</p>
-        <h1>Báo cáo thống kê</h1>
+        <WarehousePageTitle icon="report" eyebrow="QUẢN LÝ KHO / BÁO CÁO CHO OWNER" title="Báo cáo thống kê" />
       </div>
       {actions}
     </div>

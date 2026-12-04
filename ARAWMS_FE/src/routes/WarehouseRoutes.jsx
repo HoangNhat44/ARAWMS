@@ -11,6 +11,7 @@ import WarehouseManagerLayout from '../components/warehouse/WarehouseManagerLayo
 import WarehouseStaffLayout from '../components/warehouse/WarehouseStaffLayout';
 import SupplierInboundPage from '../pages/warehouse/SupplierInboundPage';
 import MaterialOutboundPage from '../pages/warehouse/MaterialOutboundPage';
+import RawMaterialStockPage from '../pages/warehouse/RawMaterialStockPage';
 import FinishedGoodsPage from '../pages/warehouse/FinishedGoodsPage';
 import FinishedGoodsProductPage from '../pages/warehouse/FinishedGoodsProductPage';
 import BarcodeTrackingPage from '../pages/warehouse/BarcodeTrackingPage';
@@ -42,6 +43,8 @@ export const warehouseManagerRoutes = (ProtectedRoute) => (
     <Route path="/warehouse/raw-materials/inbound" element={<SupplierInboundPage />} />
     {/* UC-058, UC-059 - Xác nhận phiếu xuất / xem yêu cầu xuất nguyên phụ liệu */}
     <Route path="/warehouse/raw-materials/outbound" element={<MaterialOutboundPage />} />
+    {/* UC-043, UC-015 - Xem tồn kho nguyên phụ liệu (tồn theo mã, cuộn / lô, vị trí, lịch sử nhập – xuất, xuất Excel) */}
+    <Route path="/warehouse/raw-materials/stock" element={<RawMaterialStockPage />} />
     {/* UC-030, UC-033, UC-034, UC-083 - Xem sản phẩm, xem/cập nhật SKU, xem số lượng khả dụng */}
     <Route path="/warehouse/finished-goods" element={<FinishedGoodsPage />} />
     <Route path="/warehouse/finished-goods/:productId" element={<FinishedGoodsProductPage />} />
@@ -81,6 +84,8 @@ export const warehouseStaffRoutes = (ProtectedRoute) => (
     <Route path="/warehouse/putaway" element={<WarehousePutawayPage />} />
     {/* UC-059, UC-060 - Xem yêu cầu xuất kho và lấy hàng theo yêu cầu */}
     <Route path="/warehouse/staff/outbound" element={<MaterialOutboundPage isStaffMode />} />
+    {/* UC-043 - Xem tồn kho nguyên phụ liệu (chỉ xem) */}
+    <Route path="/warehouse/staff/raw-materials" element={<RawMaterialStockPage isStaffMode />} />
     {/* UC-030, UC-033, UC-083 - Xem sản phẩm / SKU / số lượng khả dụng (chỉ xem) */}
     <Route path="/warehouse/staff/finished-goods" element={<FinishedGoodsPage isStaffMode />} />
     <Route path="/warehouse/staff/finished-goods/:productId" element={<FinishedGoodsProductPage isStaffMode />} />

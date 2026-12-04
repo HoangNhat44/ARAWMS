@@ -4,6 +4,7 @@
  */
 import { sendError, sendSuccess } from '../../../common/utils/responseHandler.js';
 import {
+  getOutboundRequestLabels,
   getOutboundOptions,
   listOutbounds,
   getOutbound,
@@ -63,6 +64,8 @@ export const listRequests = handle('Danh sách yêu cầu xuất kho', (req) => 
 export const staffUsers = handle('Danh sách nhân viên kho', (req) => getStaffUsers(req.user));
 // UC-059 - Xem chi tiết yêu cầu xuất kho
 export const requestDetail = handle('Chi tiết yêu cầu xuất kho', (req) => getOutboundRequestDetail(req.params.id, req.user));
+// UC-057, UC-058 - In lại tem các cây vải / lô phụ liệu của phiếu xuất
+export const requestLabels = handle('Tem nguyên phụ liệu của phiếu xuất', (req) => getOutboundRequestLabels(req.params.id));
 // UC-058 - Duyệt yêu cầu và phân công nhân viên
 export const approveAndAssign = handle('Đã duyệt yêu cầu và giao việc', (req) => approveAndAssignRequest(req.params.id, req.body || {}, req.user));
 // UC-059 - Nhân viên xem các công việc lấy hàng được giao

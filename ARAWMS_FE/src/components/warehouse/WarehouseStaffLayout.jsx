@@ -8,6 +8,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Box,
+  Package,
   Grid,
   QrCode,
   Truck,
@@ -61,6 +62,14 @@ export default function WarehouseStaffLayout({ children }) {
       subLabel: 'Lấy hàng theo FIFO & xuất kho',
       icon: ArrowUpRight,
       match: (path) => path.startsWith('/warehouse/staff/outbound'),
+    },
+    // UC-043 - Kho nguyên phụ liệu: tra cứu tồn vải, phụ liệu và vị trí cuộn / lô (chỉ xem)
+    {
+      to: '/warehouse/staff/raw-materials',
+      label: 'Kho nguyên phụ liệu',
+      subLabel: 'Tra cứu tồn vải, phụ liệu',
+      icon: Package,
+      match: (path) => path.startsWith('/warehouse/staff/raw-materials'),
     },
     {
       to: '/warehouse/staff/finished-goods',

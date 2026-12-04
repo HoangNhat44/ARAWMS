@@ -47,8 +47,17 @@ const FG_GROUPS = [
   { key: 'unlabeled', title: 'Chưa dán mã vạch', hint: 'Chiếc trong lô chưa có tem',
     columns: [['SKU', (row) => row.skuCode], ['Số chiếc chưa có tem', (row) => nf(row.quantity)]] },
 ];
-/** The 4 raw-material attention groups. */
+// UC-043, UC-015 - Nhãn tình trạng tồn NPL và trạng thái lô phụ liệu
+const RM_STOCK = { OK: ['Đủ hàng', 'ready'], LOW: ['Dưới ngưỡng', 'warn'], OUT: ['Hết hàng', 'danger'] };
+const LOT = { PENDING_PUTAWAY: 'Chờ lên kệ', IN_STOCK: 'Trong kho', QUARANTINED: 'Cách ly' };
+// Hiển thị giá trị số hoặc "—" khi báo cáo cũ chưa có trường này
+const optional = (value, render = nf) => (value === undefined || value === null ? '—' : render(value));
+
+/** Raw-material attention groups (outOfStock only exists in reports built after UC-043 was added). */
 const RM_GROUPS = [
+  { key: 'outOfStock', title: 'Hết hàng', hint: 'Không còn lượng có thể xuất',
+    columns: [['Mã', (row) => row.materialCode], ['Tên', (row) => row.materialName], ['Tồn', (row) => `${nf(row.onHand)} ${unitLabel(row.unit)}`],
+      ['Đang giữ', (row) => nf(row.reserved)], ['Ngưỡng', (row) => nf(row.threshold)]] },
   { key: 'belowSafety', title: 'Dưới ngưỡng an toàn', hint: 'Có thể xuất thấp hơn ngưỡng',
     columns: [['Mã', (row) => row.materialCode], ['Tên', (row) => row.materialName], ['Có thể xuất', (row) => `${nf(row.available)} ${unitLabel(row.unit)}`], ['Ngưỡng', (row) => nf(row.threshold)]] },
   { key: 'aging', title: 'Tồn lâu', hint: 'Cuộn / lô nằm kho quá hạn',
@@ -258,18 +267,44 @@ export default function WarehouseReportView({ content, comments = content?.comme
           + rm.cutting.byUnit.map((row) => `${nf(row.quantity)} ${unitLabel(row.unit)}`).join(' · ') : 'Không có' },
         { label: 'Chờ lên kệ', value: perUnit(rm.overview.totals, 'pendingPutaway') },
         { label: 'Cách ly / lỗi', value: perUnit(rm.overview.totals, 'quarantine') },
+        // UC-043, UC-015 - Số mã đang dùng theo tình trạng tồn (chỉ có ở báo cáo lập sau khi bổ sung)
+        rm.overview.stockStatus && { label: 'Tình trạng tồn (mã đang dùng)',
+          value: `${nf(rm.overview.stockStatus.OK)} đủ · ${nf(rm.overview.stockStatus.LOW)} dưới ngưỡng · ${nf(rm.overview.stockStatus.OUT)} hết hàng`,
+          tone: rm.overview.stockStatus.LOW + rm.overview.stockStatus.OUT ? 'warn' : 'ok' },
+        // UC-043 - Tổng nhập / xuất NPL trong kỳ theo đơn vị
+        rm.period && { label: 'Nhập / xuất trong kỳ', value: rm.period.length
+          ? rm.period.map((row) => `${MATERIAL_TYPE[row.materialType] || row.materialType}: +${nf(row.inbound)} / −${nf(row.outbound)} ${unitLabel(row.unit)}`).join(' · ')
+          : 'Không có' },
       ]} />
       <Details>
         <h3>Tồn kho chi tiết</h3>
+        {/* UC-043, UC-015 - Tồn theo mã kèm danh mục, nhà cung cấp, ngưỡng, tình trạng tồn và nhập / xuất trong kỳ */}
         <Table rows={rm.items} empty="Chưa có nguyên phụ liệu." columns={[['Mã', (row) => row.materialCode], ['Tên', (row) => row.materialName],
-          ['Loại', (row) => MATERIAL_TYPE[row.materialType] || row.materialType], ['Tồn', (row) => `${nf(row.onHand)} ${unitLabel(row.unit)}`],
+          ['Loại', (row) => MATERIAL_TYPE[row.materialType] || row.materialType], ['Danh mục', (row) => row.categoryName || '—'],
+          ['Nhà cung cấp', (row) => row.supplierName || '—'], ['Tồn', (row) => `${nf(row.onHand)} ${unitLabel(row.unit)}`],
           ['Đang giữ', (row) => nf(row.reserved)], ['Có thể xuất', (row) => nf(row.available)], ['Chờ lên kệ', (row) => nf(row.pendingPutaway)],
+          ['Ngưỡng', (row) => optional(row.threshold)],
+          ['Tình trạng', (row) => (row.stockStatus ? <span className={`fg-status ${RM_STOCK[row.stockStatus]?.[1] || ''}`}>{RM_STOCK[row.stockStatus]?.[0] || row.stockStatus}</span> : '—')],
+          ['Nhập trong kỳ', (row) => optional(row.periodIn)], ['Xuất trong kỳ', (row) => optional(row.periodOut)],
           ['Đơn giá', (row) => vnd(row.unitCost)], ['Giá trị', (row) => vnd(row.value)]]} />
         <h3>Sổ cuộn vải</h3>
         <Table rows={rm.rolls} empty="Không có cuộn vải nào trong kho." columns={[['Mã cuộn', (row) => <code>{row.rollBarcode}</code>],
-          ['Vải', (row) => `${row.materialCode} ${row.materialName}`], ['Khổ (cm)', (row) => nf(row.widthCm)], ['Ban đầu (mét)', (row) => nf(row.initialMeters)],
-          ['Còn lại (mét)', (row) => nf(row.remainingMeters)], ['Đã dùng (mét)', (row) => nf(row.usedMeters)],
-          ['Vải thừa', (row) => (row.isRemnant ? 'Có' : '—')], ['Vị trí', (row) => row.locationCode || '—'], ['Trạng thái', (row) => ROLL[row.status] || 'Chưa cập nhật']]} />
+          ['Vải', (row) => `${row.materialCode} ${row.materialName}`], ['Khổ (cm)', (row) => nf(row.widthCm)], ['Ban đầu (m)', (row) => nf(row.initialMeters)],
+          ['Còn lại (m)', (row) => nf(row.remainingMeters)], ['Đã dùng (m)', (row) => nf(row.usedMeters)],
+          ['Vải thừa', (row) => (row.isRemnant ? 'Có' : '—')], ['Vị trí', (row) => row.locationCode || '—'], ['Trạng thái', (row) => ROLL[row.status] || row.status]]} />
+        {/* UC-043 - Sổ lô phụ liệu còn trong kho (FIFO) */}
+        {rm.lots && <><h3>Sổ lô phụ liệu</h3>
+          <Table rows={rm.lots} empty="Không có lô phụ liệu nào trong kho." columns={[['Mã lô', (row) => <code>{row.lotBarcode}</code>],
+            ['Phụ liệu', (row) => `${row.materialCode} ${row.materialName}`], ['Lô NCC', (row) => row.supplierLotCode || '—'],
+            ['Ban đầu', (row) => nf(row.initialQty)], ['Còn lại', (row) => `${nf(row.remainingQty)} ${unitLabel(row.unit)}`],
+            ['Vị trí', (row) => row.locationCodes.join(', ') || '—'], ['Ngày nhập', (row) => date(row.inboundAt)],
+            ['Số ngày', (row) => row.ageDays ?? '—'], ['Trạng thái', (row) => LOT[row.status] || row.status]]} /></>}
+        {/* UC-043 - Lượng nguyên phụ liệu trên từng ô kệ */}
+        {rm.byLocation && <><h3>Phân bổ theo vị trí</h3>
+          <Table rows={rm.byLocation} empty="Chưa có nguyên phụ liệu nào trên kệ." columns={[['Ô kệ', (row) => row.locationCode],
+            ['Số mã', (row) => nf(row.materialCount)], ['Số cuộn / lô', (row) => nf(row.pieces)],
+            ['Số lượng', (row) => row.quantities.map((item) => `${nf(item.quantity)} ${unitLabel(item.unit)}`).join(' · ')],
+            ['Mã NPL', (row) => row.materialCodes.join(', ')]]} /></>}
         <h3>Hàng cần xử lý</h3>
         <AttentionGroups groups={RM_GROUPS} data={rm.attention} showExplanations={showExplanations} />
       </Details>

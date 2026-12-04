@@ -16,7 +16,7 @@
 
 import React, { useEffect, useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { RefreshCw, TrendingUp, Printer, Layers, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { RefreshCw, Printer, Layers, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { productService } from '../../services/productService';
 import { materialInboundService } from '../../services/materialInboundService';
 import { useAuth } from '../../hooks/useAuth';
@@ -29,6 +29,7 @@ import '../../styles/finishedGoods.css';
 import { useRealtimeRefresh } from '../../hooks/useRealtimeRefresh';
 // Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
 import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
+import WarehousePageTitle from '../../components/warehouse/WarehousePageTitle';
 
 const panel = {
   background: '#fff',
@@ -194,26 +195,9 @@ export default function InboundProgressPage() {
       </nav>
 
       {/* Tiêu đề trang */}
-      <div className="product-page-head finished-goods-hero" style={{ marginBottom: '1.5rem' }}>
+      <div className="wms-page-header">
         <div className="finished-goods-intro">
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.4rem',
-              color: 'var(--ara-gold)',
-              fontSize: '0.8rem',
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              letterSpacing: '0.05em',
-              marginBottom: '0.25rem',
-            }}
-          >
-            <TrendingUp size={15} /> VẬN HÀNH KHO / THEO DÕI NHẬP & CẤT HÀNG
-          </div>
-          <h1 style={{ margin: '0 0 0.5rem 0', fontSize: '1.75rem', fontWeight: 800 }}>
-            Tiến độ nhập kho
-          </h1>
+          <WarehousePageTitle icon="progress" eyebrow="VẬN HÀNH KHO / THEO DÕI NHẬP & CẤT HÀNG" title="Tiến độ nhập kho" />
         </div>
         <div className="finished-goods-main-actions">
           <button

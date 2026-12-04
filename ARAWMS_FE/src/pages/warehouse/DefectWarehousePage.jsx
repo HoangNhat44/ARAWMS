@@ -14,6 +14,7 @@ import '../../styles/finishedGoods.css';
 import '../../styles/defectWarehouse.css';
 // Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
 import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
+import WarehousePageTitle from '../../components/warehouse/WarehousePageTitle';
 
 // Định dạng ngày theo kiểu Việt Nam
 const date = (value) => (value ? new Date(value).toLocaleDateString('vi-VN') : '—');
@@ -111,10 +112,9 @@ export default function DefectWarehousePage() {
       <strong>Kho hàng lỗi</strong>
     </nav>
 
-    <div className="product-page-head finished-goods-hero">
+    <div className="wms-page-header">
       <div className="finished-goods-intro">
-        <p className="product-eyebrow">KHO THÀNH PHẨM</p>
-        <h1>Kho hàng lỗi</h1>
+        <WarehousePageTitle icon="defect" eyebrow="KHO THÀNH PHẨM / HÀNG LỖI" title="Kho hàng lỗi" />
       </div>
     </div>
 

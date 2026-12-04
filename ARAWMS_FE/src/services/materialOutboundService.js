@@ -23,6 +23,8 @@ export const materialOutboundService = {
   // Danh sách nhân viên kho để phân công
   staffUsers: () => api.get(`${root}/staff-users`),
   requestDetail: (id) => api.get(`${root}/requests/${id}`),
+  // UC-057, UC-058 - Dữ liệu in lại tem các cây / lô của phiếu xuất
+  requestLabels: (id) => api.get(`${root}/requests/${id}/labels`),
   // UC-058 - Duyệt yêu cầu xuất, phân bổ lô/cuộn theo FIFO, phân công nhân viên, xử lý thiếu hàng
   approveAndAssign: (id, data) => api.post(`${root}/requests/${id}/approve-and-assign`, data),
   reallocate: (id, data) => api.post(`${root}/requests/${id}/reallocate`, data),

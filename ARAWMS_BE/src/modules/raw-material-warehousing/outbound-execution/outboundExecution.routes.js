@@ -17,6 +17,7 @@ import {
   listRequests,
   staffUsers,
   requestDetail,
+  requestLabels,
   approveAndAssign,
   staffTasks,
   startPickingTask,
@@ -53,6 +54,8 @@ router.get('/requests', listRequests);
 // Danh sách nhân viên kho để phân công
 router.get('/staff-users', manageOutbound, staffUsers);
 router.get('/requests/:id', requestDetail);
+// UC-057, UC-058 - Quản lý kho in lại tem các cây / lô được xuất theo phiếu
+router.get('/requests/:id/labels', manageOutbound, requestLabels);
 // UC-058 - Duyệt yêu cầu, phân bổ lô/cuộn FIFO, phân công nhân viên, phân bổ lại, xử lý thiếu hàng
 router.post('/requests/:id/approve-and-assign', manageOutbound, approveAndAssign);
 router.post('/requests/:id/reallocate', manageOutbound, reallocate);

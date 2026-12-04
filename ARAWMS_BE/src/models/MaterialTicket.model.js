@@ -79,12 +79,18 @@ const outboundSourceSchema = new Schema({
   checkedByUserId: { type: Schema.Types.ObjectId, ref: 'User' },
   checkedAt: Date,
   checkedQuantity: Number,
+  // UC-047 - Cây vải chỉ định: số lượng kỹ thuật viên dự kiến dùng và vải thừa dự kiến của cây (chiều dài cây - dự kiến)
+  expectedUsageQty: { type: Number, min: 0 },
+  expectedRemnantQty: { type: Number, min: 0 },
 }, { _id: false });
 const outboundLineSchema = new Schema({
   rawMaterialId: { type: Schema.Types.ObjectId, ref: 'RawMaterial', required: true },
   materialCode: String, materialName: String, color: String, unit: String,
   specification: String,
   requestedQuantity: { type: Number, default: 0 },
+  // UC-047 - Vải: tổng số lượng dự kiến dùng để cắt và tổng vải thừa dự kiến, cộng từ dự kiến của từng cây chỉ định
+  expectedUsageQty: { type: Number, min: 0 },
+  expectedRemnantQty: { type: Number, min: 0 },
   approvedQuantity: { type: Number, default: 0 },
   issuedQuantity: { type: Number, default: 0 },
   quantity: { type: Number, required: true, min: 0 },

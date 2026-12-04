@@ -8,6 +8,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   PackagePlus,
+  Package,
   ArrowUpRight,
   Shirt,
   Sliders,
@@ -28,7 +29,7 @@ import WmsHeader from '../common/WmsHeader';
 
 /**
  * Khung giao diện Quản lý kho: sidebar chứa menu các chức năng (UC) của quản lý kho và vùng nội dung chính.
- * Menu: Tổng quan (dashboard), Nhập NPL (UC-061, UC-062), Xuất NPL (UC-058, UC-059), Kho thành phẩm (UC-030, UC-033, UC-034),
+ * Menu: Tổng quan (dashboard), Nhập NPL (UC-061, UC-062), Kho NPL (UC-043), Xuất NPL (UC-058, UC-059), Kho thành phẩm (UC-030, UC-033, UC-034),
  * Kho hàng lỗi (UC-066), Tra cứu barcode (UC-067), Lệnh nhập thành phẩm (UC-055), Lệnh xuất thành phẩm (UC-065),
  * Tiến độ nhập kho (UC-063), Cấu hình sản phẩm (UC-029, UC-031, UC-032, UC-035), Cấu hình vị trí kho
  * (UC-022, UC-023, UC-024), Kiểm kê (UC-068, UC-069, UC-070, UC-073, UC-074), Báo cáo (UC-105, UC-106, UC-107).
@@ -59,6 +60,14 @@ export default function WarehouseManagerLayout({ children }) {
       subLabel: 'Duyệt & nhập kho từ NCC',
       icon: PackagePlus,
       match: (path) => path.startsWith('/warehouse/raw-materials/inbound'),
+    },
+    // UC-043 - Kho nguyên phụ liệu: xem tồn theo mã, cuộn vải / lô phụ liệu, vị trí và lịch sử nhập – xuất
+    {
+      to: '/warehouse/raw-materials/stock',
+      label: 'Kho nguyên phụ liệu',
+      subLabel: 'Tồn kho vải, phụ liệu & cảnh báo',
+      icon: Package,
+      match: (path) => path.startsWith('/warehouse/raw-materials/stock'),
     },
     {
       to: '/warehouse/raw-materials/outbound',

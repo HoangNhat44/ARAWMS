@@ -180,6 +180,7 @@ export const STATUS_VI_MAP = {
   WAITING_PICKING: 'Chờ soạn hàng',
   PICKING: 'Đang soạn hàng',
   WAITING_DISCREPANCY: 'Chờ xử lý sai lệch',
+  WAITING_REMNANT_RETURN: 'Chờ chốt / nhập lại vải thừa',
   DISCREPANCY_REPORTED: 'Đã báo sai lệch',
   RETURN_REQUESTED: 'Yêu cầu trả hàng',
   EXCHANGE_REQUESTED: 'Đang đổi hàng',

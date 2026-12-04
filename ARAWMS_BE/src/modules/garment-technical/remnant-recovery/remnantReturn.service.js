@@ -43,6 +43,8 @@ const fail = (ok, message, code = 'INVALID_RETURN', status = 400) => {
 const pending = ['PENDING_RECEIPT_TICKET', 'WAITING_WAREHOUSE_CONFIRMATION', 'DISCREPANCY_REPORTED'];
 const returned = ['WAITING_PUTAWAY_SCAN', 'RESTOCKED'];
 const active = [...pending, ...returned];
+// UC-050, UC-051 - Phiếu xuất đã bàn giao (đang chờ chốt vải thừa hoặc đã hoàn tất) mới được ghi nhận vải thừa
+const ISSUED_STATUSES = ['WAITING_REMNANT_RETURN', 'COMPLETED'];
 const canManage = (user) => user?.roles?.some((role) =>
   ['OWNER', 'ADMIN', 'WAREHOUSE_MANAGER'].includes(role));
 const canRequest = (user) => user?.roles?.some((role) =>
@@ -59,7 +61,7 @@ async function sourceTicket(ticketId, session) {
   const query = MaterialTicket.findById(ticketId);
   if (session) query.session(session);
   const ticket = await query;
-  fail(ticket?.status === 'COMPLETED' && (!ticket.ticketType ||
+  fail(ISSUED_STATUSES.includes(ticket?.status) && (!ticket.ticketType ||
     ['OUTBOUND_FOR_CUTTING', 'OUTBOUND_WAREHOUSE'].includes(ticket.ticketType)),
   'Cây vải chưa có phiếu xuất đã xác nhận', 'ISSUE_NOT_CONFIRMED', 409);
   return ticket;
@@ -107,13 +109,51 @@ async function sourceBalance(ticket, roll, lineIndex, sourceIndex, session) {
     available: scrapped ? 0 : round(Math.max(0, issued - recorded - waiting)), scrapped };
 }
 
+/**
+ * UC-050, UC-051 - Đồng bộ trạng thái phiếu xuất cắt may theo kết quả vải thừa của từng cây đã xuất.
+ * Một cây được coi là đã chốt khi: đã chốt phế liệu dưới ngưỡng (kể cả dùng hết 0 m), hoặc đã có phiếu nhập lại
+ * vải thừa (kho xác nhận) và không còn yêu cầu trả nào đang chờ. Tất cả cây đã chốt thì phiếu chuyển COMPLETED,
+ * còn cây chưa chốt thì giữ WAITING_REMNANT_RETURN. Chỉ áp dụng cho phiếu đang ở WAITING_REMNANT_RETURN
+ * (phiếu đã COMPLETED từ trước giữ nguyên).
+ */
+export async function syncOutboundRemnantStatus(ticketId) {
+  if (!ticketId) return null;
+  const ticket = await MaterialTicket.findById(ticketId).select('ticketCode ticketType status lines.sources').lean();
+  if (!ticket || ticket.status !== 'WAITING_REMNANT_RETURN') return ticket?.status || null;
+
+  const requests = await RemnantRecoveryRequest.find({ outboundTicketId: ticket._id, isDeleted: { $ne: true } })
+    .select('originalRollId outboundLineIndex outboundSourceIndex status').lean();
+
+  // Kiểm tra từng cây đã xuất của phiếu
+  let allSettled = true;
+  (ticket.lines || []).forEach((line, li) => (line.sources || []).forEach((source, si) => {
+    if (source.kind !== 'ROLL') return;
+    const own = requests.filter((r) => id(r.originalRollId) === id(source.objectId) &&
+      (r.outboundLineIndex == null || r.outboundSourceIndex == null ||
+        (r.outboundLineIndex === li && r.outboundSourceIndex === si)));
+    const scrapped = own.some((r) => r.status === 'SCRAPPED_BELOW_THRESHOLD');
+    const hasReceipt = own.some((r) => returned.includes(r.status));
+    const waiting = own.some((r) => pending.includes(r.status));
+    if (!(scrapped || (hasReceipt && !waiting))) allSettled = false;
+  }));
+
+  if (!allSettled) return ticket.status;
+  const updated = await MaterialTicket.updateOne({ _id: ticket._id, status: 'WAITING_REMNANT_RETURN' },
+    { $set: { status: 'COMPLETED' }, $inc: { version: 1 } });
+  if (updated.modifiedCount === 1) {
+    publishRealtime('material-outbound:changed', { ticketId: id(ticket._id), ticketCode: ticket.ticketCode,
+      status: 'COMPLETED', action: 'REMNANT_SETTLED' });
+  }
+  return 'COMPLETED';
+}
+
 /** Tra cứu nguồn cây vải và các phiếu xuất cắt hợp lệ để thu hồi vải thừa (UC-049). */
 export async function lookupRemnantSources(barcode, outboundTicketId) {
   const normalized = String(barcode || '').trim().toUpperCase();
   fail(normalized, 'Quét barcode cây vải hoặc tra cứu từ phiếu xuất', 'BARCODE_REQUIRED');
   const roll = await FabricRoll.findOne({ rollBarcode: normalized, isDeleted: { $ne: true } }).lean();
   fail(roll, 'Không tìm thấy cây vải theo barcode', 'ROLL_NOT_FOUND', 404);
-  const ticketFilter = { status: 'COMPLETED', $or: [{ 'lines.sources.objectId': roll._id },
+  const ticketFilter = { status: { $in: ISSUED_STATUSES }, $or: [{ 'lines.sources.objectId': roll._id },
     { 'items.fabricRollId': roll._id }],
     ...(outboundTicketId ? { _id: outboundTicketId } : {}) };
   const [current, material, supplier, inbound] = await Promise.all([
@@ -207,10 +247,13 @@ export async function submitRemnantReturn(input, user) {
   fail(input.measuredRemnantLengthMeters !== '' && input.measuredRemnantLengthMeters != null,
     'Nhập chiều dài vải thừa thực tế');
   const amount = Number(input.measuredRemnantLengthMeters);
-  // GBR-09: Kiểm tra chiều dài vải thừa đo được (> 0, tối đa 3 chữ số thập phân) và đối chiếu ngưỡng thu hồi (mặc định 2.0m)
-  fail(Number.isFinite(amount) && amount > 0 && round(amount) === amount,
-    'Chiều dài phải là số mét với tối đa ba chữ số thập phân');
+  // GBR-09: Kiểm tra chiều dài vải thừa đo được (>= 0, tối đa 3 chữ số thập phân; 0 = đã dùng hết cây)
+  // và đối chiếu ngưỡng thu hồi cấu hình tại Cài đặt hệ thống > Vải (defaultFabricLeftoverThresholdMeters)
+  fail(Number.isFinite(amount) && amount >= 0 && round(amount) === amount,
+    'Chiều dài phải là số mét không âm với tối đa ba chữ số thập phân');
   const threshold = await thresholdMeters();
+  // UC-050 - Vải thừa từ ngưỡng trở lên BẮT BUỘC đi phiếu nhập lại (không được chốt phế liệu);
+  // dưới ngưỡng (kể cả 0 m) thì chốt phế liệu cho cây đó
   const qualifies = amount >= threshold;
   const pieceLengths = lengths(input);
   // GBR-09: Nếu đạt ngưỡng và trả dạng khúc rời thì tổng chiều dài các khúc phải khớp chiều dài đo được và đủ điều kiện tái sử dụng
@@ -237,7 +280,7 @@ export async function submitRemnantReturn(input, user) {
       const lockedRoll = await FabricRoll.findById(roll._id).session(session);
       fail(lockedRoll?.rollBarcode === barcode, 'Nguồn cây vải đã thay đổi', 'ROLL_CHANGED', 409);
       // Every request for this issue writes the issue document; concurrent reservations then conflict.
-      const locked = await lockedTicket.constructor.updateOne({ _id: lockedTicket._id, status: 'COMPLETED' },
+      const locked = await lockedTicket.constructor.updateOne({ _id: lockedTicket._id, status: { $in: ISSUED_STATUSES } },
         { $inc: { version: 1 } }, { session });
       fail(locked.matchedCount === 1, 'Phiếu xuất đã thay đổi', 'ISSUE_CHANGED', 409);
       const fresh = await sourceBalance(lockedTicket, lockedRoll,
@@ -263,8 +306,10 @@ export async function submitRemnantReturn(input, user) {
       }], { session });
     });
     if (qualifies) announceRemnant(recovery, 'SUBMITTED', user);
-    return { recovery, threshold, isAboveThreshold: qualifies,
-      message: qualifies ? 'Đã gửi yêu cầu nhập lại, chờ kho xác nhận; tồn kho chưa tăng.' :
+    // Cây dưới ngưỡng đã chốt ngay: kiểm tra phiếu xuất có hoàn tất được chưa
+    const outboundStatus = await syncOutboundRemnantStatus(ticket._id);
+    return { recovery, threshold, isAboveThreshold: qualifies, outboundStatus,
+      message: qualifies ? `Từ ngưỡng ${threshold} m: bắt buộc nhập lại kho. Đã gửi yêu cầu nhập lại, chờ kho xác nhận và lập phiếu nhập; tồn kho chưa tăng.` :
         `Dưới ngưỡng ${threshold} m: đã chốt phế liệu, không tạo phiếu nhập.` };
   } catch (error) {
     if (error.code === 11000) {
@@ -279,9 +324,14 @@ export async function submitRemnantReturn(input, user) {
   } finally { await session.endSession(); }
 }
 
-/** Lấy danh sách toàn bộ yêu cầu thu hồi vải thừa kèm thông tin cuộn vải và phiếu (UC-051). */
-export async function listRemnantReturns() {
-  return RemnantRecoveryRequest.find({ isDeleted: { $ne: true } })
+/**
+ * UC-051 - Danh sách yêu cầu thu hồi vải thừa kèm cuộn vải và phiếu. Quản lý kho / chủ xem toàn bộ;
+ * UC-050 - kỹ thuật viên chỉ xem các yêu cầu do chính mình gửi.
+ */
+export async function listRemnantReturns(user) {
+  const filter = { isDeleted: { $ne: true } };
+  if (!canManage(user)) filter.technicianId = user?._id;
+  return RemnantRecoveryRequest.find(filter)
     .populate({ path: 'originalRollId',
       select: 'rollBarcode supplierId supplierNameSnapshot supplierRollCode supplierLotCode measuredWidthCm inboundTicketId',
       populate: [{ path: 'supplierId', select: 'supplierCode supplierName' },
@@ -437,6 +487,8 @@ export async function confirmRemnantReturn(requestId, input, user) {
         ({ barcode: item.rollBarcode, id: id(item._id) })) };
     });
     if (!result?.alreadyProcessed) announceRemnant(result?.request, 'CONFIRMED', user);
+    // UC-051 - Phiếu nhập lại đã lập: phiếu xuất gốc hoàn tất nếu mọi cây đã chốt vải thừa
+    if (result?.request) result.outboundStatus = await syncOutboundRemnantStatus(result.request.outboundTicketId);
     return result;
   } finally { await session.endSession(); }
 }

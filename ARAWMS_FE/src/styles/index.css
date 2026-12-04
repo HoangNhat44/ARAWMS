@@ -959,8 +959,8 @@ a {color:var(--wms-accent-hover);} button,input,textarea,select {font:inherit;} 
 
 .ara-top-header {
   height: 52px;
-  background: rgba(250, 247, 242, 0.95);
-  backdrop-filter: blur(12px);
+  /* Nền đặc, không dùng backdrop-filter: header dính (sticky) với blur buộc trình duyệt làm mờ lại nội dung bên dưới mỗi khung hình khi cuộn, gây giật */
+  background: #faf7f2;
   border-bottom: 1px solid var(--ara-border, #E3D9CD);
   display: flex;
   align-items: center;
@@ -1253,3 +1253,10 @@ a {color:var(--wms-accent-hover);} button,input,textarea,select {font:inherit;} 
   from { opacity: 0; }
   to { opacity: 1; }
 }
+
+
+/* UC-050 - Nút Hủy để gửi lại trong danh sách yêu cầu nhập lại vải thừa của kỹ thuật viên */
+.remnant-resend-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid #f1c5c0; border-radius: 8px; background: #fff5f4; color: #b3261e; font-size: 13px; font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+.remnant-resend-btn:hover:not(:disabled) { background: #fce8e6; border-color: #b3261e; color: #8c1d18; }
+.remnant-resend-btn:focus-visible { outline: 2px solid #b3261e; outline-offset: 2px; }
+.remnant-resend-btn:disabled { opacity: .5; cursor: not-allowed; }

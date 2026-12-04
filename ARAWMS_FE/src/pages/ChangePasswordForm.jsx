@@ -17,7 +17,7 @@ export default function ChangePasswordForm() {
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const { clearSession } = useAuth();
+  const { clearSession, logout } = useAuth();
   const navigate = useNavigate();
   /*
    * UC-04: Mật khẩu mới phải đúng định dạng, khớp xác nhận và khác mật khẩu
@@ -34,8 +34,8 @@ export default function ChangePasswordForm() {
     setBusy(true); setError('');
     try {
       const response = await accountService.changePassword(form);
-      // UC-04: Xóa phiên FE sau khi BE đổi mật khẩu và thu hồi các phiên cũ.
-      clearSession();
+      // UC-04: BE đã thu hồi các phiên khác và giữ phiên hiện tại; đăng xuất để thu hồi nốt phiên này rồi đăng nhập lại.
+      try { await logout(); } catch { clearSession(); }
       navigate('/login', { replace: true, state: { message: response.message } });
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }

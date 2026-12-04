@@ -686,3 +686,50 @@ body {
     padding: 16px;
   }
 }
+
+
+/* UC-057 - Khối Barcode nguồn nhập trong phiếu nhập đã hoàn tất: bảng cây/lô, trạng thái, nút xem chi tiết / in tem */
+.rcpt-barcodes { gap: 16px; }
+.rcpt-barcodes-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.rcpt-barcodes-head h3 { margin: 0; color: #825500; font-size: 16px; font-weight: 700; }
+.rcpt-barcodes-head p { margin: 4px 0 0; color: #837564; font-size: 13px; }
+
+.rcpt-table-wrap { overflow-x: auto; border: 1px solid #ece5dc; border-radius: 12px; }
+.rcpt-table { width: 100%; min-width: 920px; border-collapse: collapse; font-size: 13.5px; }
+.rcpt-table th { padding: 10px 14px; background: #faf7f2; color: #837564; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; text-align: left; white-space: nowrap; border-bottom: 1px solid #ece5dc; }
+.rcpt-table td { padding: 12px 14px; color: #1c1b1b; vertical-align: middle; border-bottom: 1px solid #f1ebe3; }
+.rcpt-table tbody tr:last-child td { border-bottom: 0; }
+.rcpt-table tbody tr:hover td, .rcpt-table tbody tr.is-open td { background: #fffaf3; }
+.rcpt-table td strong { display: block; font-weight: 600; }
+.rcpt-table td small { display: block; margin-top: 3px; color: #837564; font-size: 12px; }
+.rcpt-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rcpt-table .act { text-align: right; width: 1%; white-space: nowrap; }
+
+.rcpt-code { display: inline-block; padding: 2px 8px; border-radius: 6px; background: #f3eee7; color: #4a3a22; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; font-weight: 700; }
+
+.rcpt-status { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.rcpt-status.stored { background: #e4f6ee; color: #006c4a; }
+.rcpt-status.pending { background: #fff0da; color: #9a5b06; }
+.rcpt-status.rejected { background: #fce8e6; color: #a52e2e; }
+
+.rcpt-actions { display: inline-flex; gap: 6px; }
+.rcpt-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid transparent; font-size: 13px; font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+.rcpt-btn:disabled { opacity: .5; cursor: not-allowed; }
+.rcpt-btn-primary { height: 38px; padding: 0 16px; background: #825500; border-color: #825500; color: #fff; }
+.rcpt-btn-primary:hover:not(:disabled) { background: #6b4600; border-color: #6b4600; }
+.rcpt-btn-outline { background: #fff; border-color: #d9c3a3; color: #825500; }
+.rcpt-btn-outline:hover:not(:disabled) { background: #fdf6ec; border-color: #825500; }
+.rcpt-btn-ghost { background: transparent; border-color: #e5ded6; color: #574f46; }
+.rcpt-btn-ghost:hover:not(:disabled), .rcpt-btn-ghost.active { background: #f6f1ea; border-color: #cdbfae; color: #1c1b1b; }
+
+.rcpt-detail { padding: 16px 18px; border: 1px solid #efd4ad; border-radius: 12px; background: #fff7ed; }
+.rcpt-detail-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.rcpt-detail-head h4 { margin: 0; font-size: 14px; font-weight: 700; color: #1c1b1b; }
+.rcpt-detail dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 24px; margin: 0; }
+.rcpt-detail dt { color: #837564; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+.rcpt-detail dd { margin: 2px 0 0; color: #1c1b1b; font-size: 13.5px; overflow-wrap: anywhere; }
+
+@media (max-width: 768px) {
+  .rcpt-barcodes-head { flex-direction: column; }
+  .rcpt-btn-primary { width: 100%; }
+}

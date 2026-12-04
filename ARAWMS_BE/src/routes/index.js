@@ -11,6 +11,8 @@ import packingRoutes from '../modules/order-fulfillment/packing-verification/pac
 import productRoutes from '../modules/warehouse-management/products/product.routes.js';
 import materialInboundRoutes from '../modules/raw-material-warehousing/inbound-execution/inboundExecution.routes.js';
 import materialOutboundRoutes from '../modules/raw-material-warehousing/outbound-execution/outboundExecution.routes.js';
+// UC-043 - Xem tồn kho nguyên phụ liệu
+import materialStockRoutes from '../modules/raw-material-warehousing/stock-lookup/stockLookup.routes.js';
 import layoutRoutes from '../modules/warehouse-management/location-layout/layout.routes.js';
 import putawayRoutes from '../modules/warehouse-management/location-layout/putaway.routes.js';
 import authRoutes from '../modules/system-administration/authentication/auth.routes.js';
@@ -44,6 +46,7 @@ router.use('/packing', packingRoutes);
 router.use('/products', productRoutes);
 router.use('/raw-material-inbound', materialInboundRoutes);
 router.use('/raw-material-outbound', materialOutboundRoutes);
+router.use('/raw-material-stock', materialStockRoutes);
 router.use('/warehouse-layout', layoutRoutes);
 router.use('/warehouse-putaway', putawayRoutes);
 router.use('/stocktake', stocktakeRoutes);

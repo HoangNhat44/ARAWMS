@@ -76,6 +76,9 @@ export const TICKET_STATUS = [
   'WAITING_RECEIPT',
   'PARTIALLY_RECEIVED',
   'DISCREPANCY_REPORTED',
+  // UC-047, UC-050, UC-051 - Phiếu xuất cắt may đã bàn giao nguyên cây, chờ kỹ thuật chốt vải thừa từng cây
+  // (phế liệu dưới ngưỡng hoặc phiếu nhập lại vải thừa từ ngưỡng trở lên) rồi mới hoàn tất
+  'WAITING_REMNANT_RETURN',
   'COMPLETED',
   'CANCELLED',
 ];

@@ -72,7 +72,7 @@ export const lookupReturnSource = run('Nguồn cây vải và các lần xuất'
   lookupRemnantSources(req.query.barcode, req.query.outboundTicketId));
 export const reportUnknownReturnSource = run('Đã báo sai lệch nguồn cây vải', async (req) =>
   reportUnidentifiedReturnSource(req.params.id, req.body.barcode, req.body.reason, req.user));
-export const listReturnRequests = run('Yêu cầu nhập lại vải thừa', async () => listRemnantReturns());
+export const listReturnRequests = run('Yêu cầu nhập lại vải thừa', async (req) => listRemnantReturns(req.user));
 export const confirmReturnRequest = run('Đã xác nhận nhập lại vải thừa', async (req) =>
   confirmRemnantReturn(req.params.id, req.body, req.user));
 export const reportReturnDiscrepancy = run('Đã báo sai lệch vải trả', async (req) =>

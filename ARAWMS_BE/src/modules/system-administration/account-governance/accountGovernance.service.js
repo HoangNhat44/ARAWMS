@@ -36,20 +36,22 @@ export const updateProfile = async (req) => {
 
 // UC-04: Đối chiếu mật khẩu hiện tại trước khi cho đổi mật khẩu.
 export const changePassword = async (req) => {
-  const user = await User.findOne({ _id: req.user._id, status: 'ACTIVE', isDeleted: { $ne: true } }).select('+passwordHash');
+  const user = await User.findOne({ _id: req.user._id, status: 'ACTIVE', isDeleted: { $ne: true } }).select('+passwordHash +sessions');
   if (!user?.passwordHash || !await bcrypt.compare(req.passwordInput.currentPassword, user.passwordHash)) {
     throw httpError(400, 'Mật khẩu hiện tại không đúng.');
   }
+  const session = user.sessions?.find((item) => item.sessionId === req.auth.sessionId && item.expiresAt > new Date());
+  if (!session) throw httpError(401, 'Phiên làm việc đã kết thúc. Vui lòng đăng nhập lại.');
   const passwordHash = await bcrypt.hash(req.passwordInput.newPassword, 12);
   /*
-   * UC-04, GBR-02: Lưu hash mới, kết thúc các phiên và xóa thông tin khôi phục
-   * cũ.
+   * UC-04, GBR-02: Lưu hash mới, giữ lại phiên hiện tại và kết thúc mọi phiên khác, xóa thông tin khôi phục cũ.
+   * OTP / yêu cầu liên kết Google tạo trước khi đổi mật khẩu bị chặn bằng 409 vì passwordFingerprint không còn khớp.
    */
   const result = await User.updateOne({
     _id: user._id, passwordHash: user.passwordHash, status: 'ACTIVE', isDeleted: { $ne: true },
     sessions: { $elemMatch: { sessionId: req.auth.sessionId, expiresAt: { $gt: new Date() } } },
   }, {
-    $set: { passwordHash, sessions: [], failedLoginAttempts: 0, loginLockedUntil: null, passwordResetRequired: false },
+    $set: { passwordHash, sessions: [{ sessionId: session.sessionId, expiresAt: session.expiresAt }], failedLoginAttempts: 0, loginLockedUntil: null, passwordResetRequired: false },
     $unset: { passwordResetTokenHash: '', passwordResetExpiresAt: '', passwordResetRequestedAt: '' },
   });
   if (!result.modifiedCount) throw httpError(409, 'Tài khoản đã thay đổi. Vui lòng đăng nhập lại.');

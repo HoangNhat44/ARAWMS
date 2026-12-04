@@ -39,6 +39,7 @@ import {
   formatNumber as number,
   formatVnd as money,
 } from "../../utils/warehouseFormat";
+import WarehousePageTitle from '../../components/warehouse/WarehousePageTitle';
 
 // Định dạng ngày giờ theo kiểu Việt Nam
 const dateTime = (value) =>
@@ -216,12 +217,12 @@ export default function FinishedGoodsProductPage({ isStaffMode = false }) {
         <strong>{product?.productName || "Chi tiết sản phẩm"}</strong>
       </nav>
 
-      <div className="product-page-head finished-goods-hero">
+      <div className="wms-page-header">
         <div className="finished-goods-intro">
-          <p className="product-eyebrow">CHI TIẾT SẢN PHẨM</p>
-          <h1>{product?.productName || "Chi tiết sản phẩm"}</h1>
+          <WarehousePageTitle icon="finished" eyebrow="KHO THÀNH PHẨM / CHI TIẾT SẢN PHẨM" title={product?.productName || "Chi tiết sản phẩm"}>
           {/* Dưới tên sản phẩm chỉ hiện mã và danh mục sản phẩm, không có câu mô tả */}
           {product && <p>{`${product.productCode} · ${product.category}`}</p>}
+          </WarehousePageTitle>
         </div>
         <div className="finished-goods-main-actions">
           <Link to={backPath} className="btn-ara-secondary">

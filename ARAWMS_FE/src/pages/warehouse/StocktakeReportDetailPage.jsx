@@ -13,6 +13,7 @@ import { useRealtimeRefresh } from '../../hooks/useRealtimeRefresh';
 import { materialUnitLabel } from '../../utils/materialUnits';
 // Khung căn lề chuẩn của trang kho (lấy theo trang Lệnh nhập thành phẩm)
 import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
+import WarehousePageTitle from '../../components/warehouse/WarehousePageTitle';
 
 export const STOCKTAKE_STATUS = { WAITING: 'Chờ thực hiện', FROZEN_COUNTING: 'Đang kiểm', VARIANCE_REVIEW: 'Chờ duyệt',
   APPROVED_PENDING_ADJUSTMENT: 'Đã duyệt · chờ điều chỉnh', APPROVED_COMPLETED: 'Đã kết thúc',
@@ -72,8 +73,8 @@ export default function StocktakeReportDetailPage() {
 
   return <main className="stocktake-page" style={PAGE_CONTAINER_STYLE}>
     <StocktakeCrumbs code={s.sessionCode} />
-    <header className="stocktake-hero"><div><h1>Báo cáo kiểm kê {s.sessionCode}</h1>
-      <p>{s.name || 'Phiên kiểm kê'} · {WAREHOUSE[s.warehouseType] || s.warehouseType} · {scopeOf(s)}</p></div>
+    <header className="wms-page-header"><div><WarehousePageTitle icon="stocktake" eyebrow="VẬN HÀNH KHO / BÁO CÁO KIỂM KÊ" title={`Báo cáo kiểm kê ${s.sessionCode}`}>
+      <p>{s.name || 'Phiên kiểm kê'} · {WAREHOUSE[s.warehouseType] || s.warehouseType} · {scopeOf(s)}</p></WarehousePageTitle></div>
       <div className="stocktake-actions"><span className={`stocktake-status is-${s.status}`}>{STOCKTAKE_STATUS[s.status] || s.status}</span>
         <button type="button" onClick={load}>Làm mới</button></div></header>
     {error && <p className="stocktake-error" role="alert">{error}</p>}{notice && <p className="stocktake-notice">{notice}</p>}

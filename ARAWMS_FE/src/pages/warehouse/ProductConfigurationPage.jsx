@@ -16,6 +16,7 @@ import { PRODUCT_CODE_HINT, isValidProductCode, normalizeProductCode, previewSku
 import '../../styles/productConfiguration.css';
 // Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
 import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
+import WarehousePageTitle from '../../components/warehouse/WarehousePageTitle';
 
 const sizes = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'FREESIZE'];
 const blank = { productName: '', productCode: '', category: '', description: '', basePrice: '' };
@@ -653,9 +654,8 @@ export default function ProductConfigurationPage() {
       <span>Cấu hình sản phẩm</span>
     </nav>
 
-    <header className="ara-page-header">
-      <p className="ara-eyebrow">QUẢN LÝ KHO · NHẬP TỪ XƯỞNG</p>
-      <h1>Cấu hình sản phẩm</h1>
+    <header className="wms-page-header">
+      <WarehousePageTitle icon="product" eyebrow="QUẢN LÝ KHO / NHẬP TỪ XƯỞNG" title="Cấu hình sản phẩm" />
     </header>
 
     <ol className="ara-stepper" aria-label="Tiến trình nhập kho">
