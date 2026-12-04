@@ -13,4 +13,6 @@ export const materialStockService = {
   detail: (id) => api.get(`/raw-material-stock/${id}`),
   // UC-043 - Lịch sử nhập – xuất của một mã (lọc theo ngày, phân trang)
   history: (id, params) => api.get(`/raw-material-stock/${id}/history`, { params }),
+  // UC-043 - Dòng thời gian của một barcode cây vải / lô phụ liệu (chỉ Quản lý kho)
+  barcodeTimeline: (barcode) => api.get(`/raw-material-stock/barcode/${encodeURIComponent(barcode)}`),
 };

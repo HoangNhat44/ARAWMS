@@ -358,12 +358,16 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
             specification: line.specification,
             materialAvailable: line.materialAvailable,
             requestedQuantity: reqQty,
+            expectedUsageQty: line.expectedUsageQty,
+            expectedRemnantQty: line.expectedRemnantQty,
             issuedQuantity: issQty,
             remainingQuantity: remQty,
             approvedQuantity: line.approvedQuantity && line.approvedQuantity > 0 ? line.approvedQuantity : remQty,
             hasDesignatedSources: Boolean(line.hasDesignatedSources),
             designatedSources: line.designatedSources || [],
             fifoSugggestions: line.fifoSugggestions || [],
+            // UC-058 - (A) UC-047 - Dòng vải kỹ thuật viên đã chọn cây cụ thể: quản lý chỉ xem, không đổi cây / số lượng
+            lockedRolls: (line.designatedSources || []).some((s) => s.kind === 'ROLL' && s.expectedUsageQty != null),
           };
         })
       );
@@ -371,6 +375,22 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
       setError(errorMessage(err));
     } finally {
       setBusy(false);
+    }
+  };
+
+  // UC-057, UC-058 - Quản lý kho in lại tem các cây vải / lô của phiếu xuất (đúng barcode đã cấp); barcodes rỗng = in tất cả
+  const printTicketLabels = async (ticketId, barcodes = []) => {
+    const tab = window.open('', '_blank');
+    try {
+      const res = await api.requestLabels(ticketId);
+      const wanted = new Set(barcodes.map((b) => String(b).toUpperCase()));
+      const labels = (res.data?.labels || []).filter((l) => !wanted.size || wanted.has(String(l.barcode).toUpperCase()));
+      if (!labels.length) throw new Error('Không tìm thấy tem của cây / lô này');
+      const { printMaterialLabels } = await import('../../utils/materialLabelPrint');
+      printMaterialLabels(labels, tab);
+    } catch (err) {
+      tab?.close();
+      setError(errorMessage(err));
     }
   };
 
@@ -389,39 +409,6 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
       updated[index].designatedSources = [];
     }
     setApprovalLines(updated);
-  };
-
-  // Áp dụng gợi ý nguồn theo FIFO cho một dòng
-  const handleApplyFifoToLine = (index) => {
-    const updated = [...approvalLines];
-    const line = updated[index];
-    let remaining = Number(line.approvedQuantity);
-    const selected = [];
-
-    for (const source of line.fifoSugggestions || []) {
-      const amount = Math.min(remaining, Number(source.available));
-      if (amount > 0) {
-        selected.push({
-          kind: source.kind,
-          objectId: source.objectId,
-          barcode: source.barcode,
-          locationId: source.locationId,
-          locationCode: source.locationCode,
-          rackName: source.rackName || resolveRackName(source.rackName, source.rackCode, line, source.locationCode),
-          rackCode: source.rackCode || '',
-          materialName: source.materialName || line.materialName || '',
-          inboundTicketId: source.inboundTicketId,
-          quantity: amount,
-        });
-        remaining = Math.round((remaining - amount) * 1000) / 1000;
-      }
-      if (remaining <= 0) break;
-    }
-
-    line.designatedSources = selected;
-    line.hasDesignatedSources = true;
-    setApprovalLines(updated);
-    setMessage(`Đã áp dụng ${selected.length} nguồn theo thứ tự FIFO.`);
   };
 
   // UC-058 - Gửi duyệt yêu cầu và phân công nhân viên
@@ -556,9 +543,12 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
           isEdit: true,
         });
       } else {
-        // Lượt quét mới thật sự: hỏi số lượng thực lấy
-        const defaultQty = Math.min(stillNeeded, scanResult.available);
+        // Lượt quét mới thật sự: hỏi số lượng thực lấy.
+        // UC-060 - (A) UC-047 - Xuất cắt may: cây vải luôn lấy nguyên cây nên mặc định và khóa bằng chiều dài khả dụng của cây
+        const wholeRoll = scanResult.kind === 'ROLL' && pickingTask?.ticketType === 'OUTBOUND_FOR_CUTTING';
+        const defaultQty = wholeRoll ? scanResult.available : Math.min(stillNeeded, scanResult.available);
         setScanPrompt({
+          wholeRoll,
           scanId: scanResult.scanId,
           barcode: scanResult.barcode,
           kind: scanResult.kind,
@@ -1149,6 +1139,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
           <option value="WAITING_PICKING">Chờ lấy hàng</option>
           <option value="PICKING">Đang xuất kho</option>
           <option value="WAITING_DISCREPANCY">Chờ xử lý sai lệch</option>
+          <option value="WAITING_REMNANT_RETURN">Đã xuất · Chờ nhập lại vải thừa</option>
           <option value="COMPLETED">Hoàn thành</option>
         </select>
         <button onClick={() => setFilters({ search: '', status: '', department: '' })}>
@@ -1195,8 +1186,9 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                           {item.status === 'WAITING_PICKING' && 'Đã giao việc · Chờ lấy hàng'}
                           {item.status === 'PICKING' && 'Đang xuất kho'}
                           {item.status === 'WAITING_DISCREPANCY' && 'Chờ xử lý sai lệch'}
+                          {item.status === 'WAITING_REMNANT_RETURN' && 'Đã xuất · Chờ nhập lại vải thừa'}
                           {item.status === 'COMPLETED' && 'Hoàn thành'}
-                          {!['WAITING_SCAN', 'WAITING_PICKING', 'PICKING', 'WAITING_DISCREPANCY', 'COMPLETED'].includes(item.status) && item.status}
+                          {!['WAITING_SCAN', 'WAITING_PICKING', 'PICKING', 'WAITING_DISCREPANCY', 'WAITING_REMNANT_RETURN', 'COMPLETED'].includes(item.status) && item.status}
                         </span>
                       </td>
                       <td>
@@ -1259,6 +1251,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                           {task.status === 'WAITING_PICKING' && 'Chờ lấy hàng'}
                           {task.status === 'PICKING' && 'Đang xuất kho'}
                           {task.status === 'WAITING_DISCREPANCY' && 'Chờ xử lý sai lệch'}
+                          {task.status === 'WAITING_REMNANT_RETURN' && 'Đã xuất · Chờ nhập lại vải thừa'}
                           {task.status === 'COMPLETED' && 'Hoàn thành'}
                         </span>
                       </td>
@@ -1273,7 +1266,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                             Tiếp tục lấy hàng
                           </button>
                         )}
-                        {task.status === 'COMPLETED' && (
+                        {['WAITING_REMNANT_RETURN', 'COMPLETED'].includes(task.status) && (
                           <button onClick={async () => {
                             const res = await api.requestDetail(task._id);
                             setViewingTicket(res.data);
@@ -1575,7 +1568,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                         <th>Đã xuất</th>
                         <th>Còn phải cấp</th>
                         <th>Số lượng duyệt cấp lần này *</th>
-                        <th>Phân bổ nguồn (Tùy chọn)</th>
+                        <th>Cây vải / nguồn chỉ định</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1584,7 +1577,15 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                           <td><strong>{line.materialName}</strong><small>{line.materialCode}</small></td>
                           <td>{line.specification || line.color || '—'}</td>
                           <td>{materialUnitLabel(line.unit)}</td>
-                          <td>{display(line.requestedQuantity)}</td>
+                          <td>
+                            {display(line.requestedQuantity)}
+                            {/* UC-058 - (A) UC-047 - Số lượng xuất dự kiến và vải thừa dự kiến do kỹ thuật viên nhập khi chọn cây */}
+                            {line.expectedUsageQty != null && (
+                              <small style={{ display: 'block', color: '#68727d', lineHeight: 1.5 }}>
+                                Xuất dự kiến: <strong>{display(line.expectedUsageQty)}</strong> · Thừa dự kiến: <strong>{display(line.expectedRemnantQty || 0)}</strong>
+                              </small>
+                            )}
+                          </td>
                           <td>{display(line.issuedQuantity)}</td>
                           <td><strong>{display(line.remainingQuantity)}</strong></td>
                           <td>
@@ -1594,11 +1595,43 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                               max={line.remainingQuantity}
                               step="0.001"
                               value={line.approvedQuantity}
+                              readOnly={line.lockedRolls}
+                              title={line.lockedRolls ? 'Xuất nguyên các cây kỹ thuật viên đã chọn' : undefined}
                               onChange={(e) => handleLineApprovedQtyChange(index, e.target.value)}
-                              style={{ width: 110 }}
+                              style={{ width: 110, ...(line.lockedRolls ? { background: '#f4f1ec', color: '#574f46' } : {}) }}
                             />
                           </td>
                           <td>
+                            {line.lockedRolls ? (
+                              /* UC-058 - (A) UC-047 - Các cây kỹ thuật viên đã chọn kèm xuất dự kiến / thừa dự kiến của từng cây (chỉ xem) */
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                <small style={{ color: '#825500', fontWeight: 700 }}>
+                                  Kỹ thuật viên đã chọn {line.designatedSources.length} cây · xuất nguyên cây
+                                </small>
+                                {line.designatedSources.map((s) => (
+                                  <div
+                                    key={`${s.barcode}-${s.locationId}`}
+                                    style={{ fontSize: 13, lineHeight: 1.45, padding: '5px 8px', background: '#fdfaf5', border: '1px solid #ebd9c8', borderRadius: 6, color: '#2a2521' }}
+                                  >
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                                      <span>
+                                        <strong style={{ fontFamily: 'ui-monospace, Consolas, monospace' }}>{s.barcode}</strong>
+                                        {' · '}{formatSourceLocation(s, line).locationText}
+                                      </span>
+                                      <button type="button" title="In lại tem cây này"
+                                        onClick={() => printTicketLabels(approvingRequest._id, [s.barcode])}
+                                        style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', fontSize: 12, whiteSpace: 'nowrap' }}>
+                                        <Printer size={13} /> In tem
+                                      </button>
+                                    </div>
+                                    <div style={{ color: '#68727d', fontSize: 12 }}>
+                                      Cây {display(s.quantity)} · Xuất dự kiến <strong style={{ color: '#2a2521' }}>{display(s.expectedUsageQty)}</strong>
+                                      {' · '}Thừa dự kiến <strong style={{ color: '#137333' }}>{display(s.expectedRemnantQty || 0)}</strong> {materialUnitLabel(line.unit)}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (<>
                             <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', marginBottom: 4 }}>
                               <input
                                 type="checkbox"
@@ -1609,13 +1642,6 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                             </label>
                             {line.hasDesignatedSources && (
                               <div style={{ marginTop: 4 }}>
-                                <button
-                                  type="button"
-                                  onClick={() => handleApplyFifoToLine(index)}
-                                  style={{ padding: '4px 8px', fontSize: 12, marginRight: 6 }}
-                                >
-                                  Gợi ý FIFO ({line.fifoSugggestions?.length || 0})
-                                </button>
                                 <button
                                   type="button"
                                   onClick={() => setSourceModalLineIndex(index)}
@@ -1651,6 +1677,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                             {!line.hasDesignatedSources && (
                               <small style={{ color: '#68727d' }}>Quét tự do cây/lô đúng mã & quy cách</small>
                             )}
+                            </>)}
                           </td>
                         </tr>
                       ))}
@@ -1685,15 +1712,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
               Chọn cây vải / lô phụ liệu và nhập số lượng cần lấy từ từng nguồn để chỉ định.
             </p>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '12px 0' }}>
-              <button
-                type="button"
-                className="primary"
-                onClick={() => handleApplyFifoToLine(sourceModalLineIndex)}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-              >
-                Tự động áp dụng gợi ý FIFO ({approvalLines[sourceModalLineIndex].fifoSugggestions?.length || 0} nguồn khả dụng)
-              </button>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', margin: '12px 0' }}>
               <button
                 type="button"
                 onClick={() => {
@@ -1819,8 +1838,9 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                   {pickingTask.status === 'WAITING_PICKING' && 'Chờ lấy hàng'}
                   {pickingTask.status === 'PICKING' && 'Đang xuất kho'}
                   {pickingTask.status === 'WAITING_DISCREPANCY' && 'Chờ xử lý sai lệch'}
+                  {pickingTask.status === 'WAITING_REMNANT_RETURN' && 'Đã xuất · Chờ nhập lại vải thừa'}
                   {pickingTask.status === 'COMPLETED' && 'Hoàn thành'}
-                  {!['WAITING_PICKING', 'PICKING', 'WAITING_DISCREPANCY', 'COMPLETED'].includes(pickingTask.status) && pickingTask.status}
+                  {!['WAITING_PICKING', 'PICKING', 'WAITING_DISCREPANCY', 'WAITING_REMNANT_RETURN', 'COMPLETED'].includes(pickingTask.status) && pickingTask.status}
                 </strong></span>
               </div>
               <button onClick={() => { setPickingTask(null); stopCamera(); }}>×</button>
@@ -1878,6 +1898,14 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                                   return (
                                     <div key={`${ds.barcode}-${ds.locationId}`} style={{ fontSize: 13, lineHeight: 1.4 }}>
                                       • <strong>{info.locationText}</strong>: {info.matName} ({info.qtyText})
+                                      {/* UC-059, UC-060 - Cây kỹ thuật viên đã chọn: mã cây, xuất nguyên cây kèm xuất dự kiến / thừa dự kiến */}
+                                      {ds.kind === 'ROLL' && ds.expectedUsageQty != null && (
+                                        <div style={{ marginLeft: 12, color: '#68727d', fontSize: 12 }}>
+                                          <strong style={{ fontFamily: 'ui-monospace, Consolas, monospace', color: '#2a2521' }}>{ds.barcode}</strong>
+                                          {' · '}Xuất nguyên cây · KT dự kiến dùng <strong style={{ color: '#2a2521' }}>{display(ds.expectedUsageQty)}</strong>
+                                          {' · '}Thừa dự kiến <strong style={{ color: '#137333' }}>{display(ds.expectedRemnantQty || 0)}</strong>
+                                        </div>
+                                      )}
                                     </div>
                                   );
                                 })}
@@ -2056,13 +2084,16 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
             </p>
 
             <label style={{ display: 'grid', gap: 6 }}>
-              <span>Nhập số lượng thực lấy từ cây/lô này:</span>
+              <span>{scanPrompt.wholeRoll
+                ? 'Xuất cắt may: lấy nguyên cây vải (phần thừa kỹ thuật sẽ nhập lại sau khi cắt):'
+                : 'Nhập số lượng thực lấy từ cây/lô này:'}</span>
               <input
                 type="number"
                 min="0.001"
                 max={scanPrompt.available}
                 step="0.001"
                 autoFocus
+                readOnly={Boolean(scanPrompt.wholeRoll)}
                 value={scanPrompt.pickedQuantity}
                 onChange={(e) => setScanPrompt({ ...scanPrompt, pickedQuantity: e.target.value })}
                 onKeyDown={(e) => e.key === 'Enter' && submitPickedQuantity()}
@@ -2207,7 +2238,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
               <div>
                 <h2>Chi tiết phiếu xuất kho · {viewingTicket.ticketCode}</h2>
                 <span className={`mo-status ${viewingTicket.status?.toLowerCase()}`}>
-                  {viewingTicket.status === 'COMPLETED' ? 'Đã xuất' : viewingTicket.status}
+                  {viewingTicket.status === 'COMPLETED' ? 'Đã xuất' : viewingTicket.status === 'WAITING_REMNANT_RETURN' ? 'Đã xuất · Chờ nhập lại vải thừa' : viewingTicket.status}
                 </span>
               </div>
               <button onClick={() => setViewingTicket(null)}>×</button>
@@ -2262,7 +2293,17 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                                       color: '#2a2521',
                                     }}
                                   >
-                                    <strong>{info.locationText}</strong>: {info.matName} (<strong>{info.qtyText}</strong>)
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                                      <span><strong>{info.locationText}</strong>: {info.matName} (<strong>{info.qtyText}</strong>)</span>
+                                      {/* UC-057, UC-058 - Quản lý kho in lại tem cây / lô đã xuất */}
+                                      {!isStaff && s.barcode && (
+                                        <button type="button" title={`In lại tem ${s.barcode}`}
+                                          onClick={() => printTicketLabels(viewingTicket._id, [s.barcode])}
+                                          style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', fontSize: 12, whiteSpace: 'nowrap' }}>
+                                          <Printer size={13} /> In tem
+                                        </button>
+                                      )}
+                                    </div>
                                   </div>
                                 );
                               })}
@@ -2278,6 +2319,12 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
 
             <footer className="mo-modal-foot">
               <button onClick={() => setViewingTicket(null)}>Đóng</button>
+              {!isStaff && (
+                <button type="button" onClick={() => printTicketLabels(viewingTicket._id)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <Printer size={16} />
+                  In lại tem tất cả cây / lô
+                </button>
+              )}
               <button className="primary" onClick={() => window.print()} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <Printer size={16} />
                 In phiếu xuất

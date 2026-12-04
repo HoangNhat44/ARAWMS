@@ -1,5 +1,6 @@
 /* UC-062 - Sửa / xác nhận một phiếu nhập theo kế hoạch đã có mà không tạo thêm phiếu kho thứ hai. */
 import { useEffect, useState } from 'react';
+import { Eye, Printer, X } from 'lucide-react';
 import { materialInboundService as api } from '../../services/materialInboundService';
 import { materialUnitLabel } from '../../utils/materialUnits';
 
@@ -182,36 +183,71 @@ export default function LegacyMaterialReceiptForm({ id, options, onClose, onChan
       {!form.receiptLines.length && (receipt.items || []).map((item, index) =>
         <section className="material-card" key={index}><h3>{options.materials.find((material) => valueId(material) === valueId(item.rawMaterialId))?.materialName || 'Nguyên phụ liệu'}</h3>
           <p>Số lượng yêu cầu: {item.expectedQty || 0} · Đã quét: {item.scannedQty || 0}</p></section>)}</>}
-      {receipt?.status === 'COMPLETED' && <section className="material-card"><h3>Barcode nguồn nhập</h3>
-        <p>{labels.length} lô phụ liệu / cây vải. In lại dùng đúng barcode đã cấp.</p>
-        <div className="material-table-wrap"><table className="material-inline-table"><thead><tr>
-          <th>Nguyên phụ liệu</th><th>Nhà cung cấp</th><th>Lô / cây vải</th><th>Barcode</th><th>Nhập</th><th>Còn lại</th><th>Trạng thái</th><th>Thao tác</th>
-        </tr></thead><tbody>{labels.map((label) => <tr key={label.barcode}>
-          <td>{label.materialName}{label.color ? ` · ${label.color}` : ''}<small>{label.materialCode}{label.widthCm ? ` · ${label.widthCm} cm` : ''}</small></td>
-          <td>{label.supplierName || supplier?.supplierName || 'Chưa xác định'}</td><td>{label.lotOrRollCode || '—'}</td>
-          <td><code>{label.barcode}</code><small>Phiếu {label.receiptCode}</small></td>
-          <td>{label.quantity} {materialUnitLabel(label.unit)}</td><td>{label.remainingQuantity} {materialUnitLabel(label.unit)}</td>
-          <td>{label.quality === 'REJECTED' ? 'Cách ly' : label.putawayComplete ? 'Đã xếp kho' : 'Chờ xếp kho'}</td>
-          <td><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <button type="button" onClick={() => setDetailBarcode(detailBarcode === label.barcode ? '' : label.barcode)}>Xem chi tiết</button>
-            <button type="button" onClick={() => printLabels([label])}>In tem</button>
-          </div></td>
-        </tr>)}</tbody></table></div>
+      {/* UC-057 - Barcode nguồn nhập của phiếu đã hoàn tất: xem chi tiết từng cây/lô và in lại tem đúng barcode đã cấp */}
+      {receipt?.status === 'COMPLETED' && <section className="material-card rcpt-barcodes">
+        <div className="rcpt-barcodes-head">
+          <div>
+            <h3>Barcode nguồn nhập</h3>
+            <p>{labels.length} lô phụ liệu / cây vải · In lại dùng đúng barcode đã cấp.</p>
+          </div>
+          <button type="button" className="rcpt-btn rcpt-btn-primary" disabled={!labels.length} onClick={() => printLabels(labels)}>
+            <Printer size={15} /> In tem hàng loạt
+          </button>
+        </div>
+        <div className="rcpt-table-wrap"><table className="rcpt-table"><thead><tr>
+          <th>Nguyên phụ liệu</th><th>Nhà cung cấp</th><th>Lô / cây vải</th><th>Barcode</th>
+          <th className="num">Nhập</th><th className="num">Còn lại</th><th>Trạng thái</th><th className="act">Thao tác</th>
+        </tr></thead><tbody>{labels.map((label) => {
+          const status = label.quality === 'REJECTED' ? ['rejected', 'Cách ly']
+            : label.putawayComplete ? ['stored', 'Đã xếp kho'] : ['pending', 'Chờ xếp kho'];
+          const open = detailBarcode === label.barcode;
+          return <tr key={label.barcode} className={open ? 'is-open' : ''}>
+            <td><strong>{label.materialName}{label.color ? ` · ${label.color}` : ''}</strong>
+              <small>{label.materialCode}{label.widthCm ? ` · ${label.widthCm} cm` : ''}</small></td>
+            <td>{label.supplierName || supplier?.supplierName || 'Chưa xác định'}</td>
+            <td>{label.lotOrRollCode || '—'}</td>
+            <td><code className="rcpt-code">{label.barcode}</code><small>Phiếu {label.receiptCode}</small></td>
+            <td className="num">{label.quantity} {materialUnitLabel(label.unit)}</td>
+            <td className="num">{label.remainingQuantity} {materialUnitLabel(label.unit)}</td>
+            <td><span className={`rcpt-status ${status[0]}`}>{status[1]}</span></td>
+            <td className="act"><div className="rcpt-actions">
+              <button type="button" className={`rcpt-btn rcpt-btn-ghost${open ? ' active' : ''}`}
+                onClick={() => setDetailBarcode(open ? '' : label.barcode)}>
+                <Eye size={14} /> {open ? 'Ẩn' : 'Chi tiết'}
+              </button>
+              <button type="button" className="rcpt-btn rcpt-btn-outline" onClick={() => printLabels([label])}>
+                <Printer size={14} /> In tem
+              </button>
+            </div></td>
+          </tr>;
+        })}</tbody></table></div>
         {detailBarcode && (() => { const label = labels.find((item) => item.barcode === detailBarcode); if (!label) return null;
-          return <div className="material-reference-summary"><h4>Chi tiết nguồn nhập · {label.barcode}</h4>
-            <p>{label.materialCode} · {label.materialName} · Nhà cung cấp: {label.supplierName || supplier?.supplierName || 'Chưa xác định'}</p>
-            <p>Phiếu nhập: {label.receiptCode} · Lô / cây: {label.lotOrRollCode || '—'} · Ngày nhận: {label.receivedAt?.slice(0, 10) || '—'}</p>
-            <p>Đơn giá: {Number(label.unitCost || 0).toLocaleString('vi-VN')} / {label.unit} · Nhập: {label.quantity} {label.unit} · Còn: {label.remainingQuantity} {label.unit}</p>
-            <p>Vị trí dự kiến: {label.plannedLocationCodes?.join(', ') || '—'} · Vị trí thực tế: {label.actualLocationCodes?.join(', ') || 'Chưa xếp kho'}</p>
+          const fields = [
+            ['Nguyên phụ liệu', `${label.materialCode} · ${label.materialName}`],
+            ['Nhà cung cấp', label.supplierName || supplier?.supplierName || 'Chưa xác định'],
+            ['Phiếu nhập', label.receiptCode],
+            ['Lô / cây', label.lotOrRollCode || '—'],
+            ['Ngày nhận', label.receivedAt?.slice(0, 10) || '—'],
+            ['Đơn giá', `${Number(label.unitCost || 0).toLocaleString('vi-VN')} / ${materialUnitLabel(label.unit)}`],
+            ['Nhập / Còn', `${label.quantity} / ${label.remainingQuantity} ${materialUnitLabel(label.unit)}`],
+            ['Vị trí dự kiến', label.plannedLocationCodes?.join(', ') || '—'],
+            ['Vị trí thực tế', label.actualLocationCodes?.join(', ') || 'Chưa xếp kho'],
+          ];
+          return <div className="rcpt-detail">
+            <div className="rcpt-detail-head">
+              <h4>Chi tiết nguồn nhập · <code className="rcpt-code">{label.barcode}</code></h4>
+              <button type="button" className="rcpt-btn rcpt-btn-ghost" onClick={() => setDetailBarcode('')}><X size={14} /> Đóng</button>
+            </div>
+            <dl>{fields.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
           </div>;
         })()}
-        <button type="button" className="btn-ara-primary" disabled={!labels.length} onClick={() => printLabels(labels)}>In tem hàng loạt</button>
       </section>}
-    </div><div className="material-reference-actions">
-      {canEdit && <button type="button" disabled={busy || !dirty} onClick={save}>Lưu phiếu nhập</button>}
-      {canEdit && receipt.status === 'READY_TO_CONFIRM' && <button type="button" className="primary"
+    </div>
+    {/* UC-062 - Thanh thao tác chỉ hiện khi phiếu còn sửa được; đóng phiếu bằng nút × ở đầu hộp thoại */}
+    {canEdit && <div className="material-reference-actions">
+      <button type="button" disabled={busy || !dirty} onClick={save}>Lưu phiếu nhập</button>
+      {receipt.status === 'READY_TO_CONFIRM' && <button type="button" className="primary"
         disabled={busy || dirty} onClick={confirm}>Xác nhận nhập kho</button>}
-      <button type="button" disabled={busy} onClick={onClose}>Đóng</button>
-    </div></div>
+    </div>}</div>
   </div>;
 }

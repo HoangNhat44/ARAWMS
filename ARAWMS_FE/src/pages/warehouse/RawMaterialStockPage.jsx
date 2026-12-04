@@ -17,6 +17,8 @@ import '../../styles/rawMaterialStock.css';
 // Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
 import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
 import WarehousePageTitle from '../../components/warehouse/WarehousePageTitle';
+import MaterialBarcodeTimeline from '../../components/warehouse/MaterialBarcodeTimeline';
+import { useAuth } from '../../hooks/useAuth';
 
 // Định dạng số, ngày theo kiểu Việt Nam
 const nf = (value) => (Number(value) || 0).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
@@ -268,6 +270,9 @@ export default function RawMaterialStockPage({ isStaffMode = false }) {
     { flag: 'pendingPutaway', tone: 'warn', label: 'Chờ lên kệ', value: nf(summary.pendingPutaway), hint: 'mã có hàng chưa xếp vị trí' },
   ] : [];
   const home = isStaffMode ? '/warehouse/staff/dashboard' : '/warehouse/dashboard';
+  // UC-043 - Truy vết barcode chỉ dành cho Quản lý kho
+  const { user } = useAuth();
+  const canTrace = !isStaffMode && user?.roleCode === 'WAREHOUSE_MANAGER';
 
   return <main className="finished-goods-page" style={PAGE_CONTAINER_STYLE}>
     <nav className="product-breadcrumb" aria-label="Đường dẫn"><Link to={home}>Trang chủ</Link><span>/</span><strong>Kho nguyên phụ liệu</strong></nav>
@@ -292,6 +297,8 @@ export default function RawMaterialStockPage({ isStaffMode = false }) {
           : <div key={card.label} className={className}>{content}</div>;
       })}
     </section>}
+
+    {canTrace && <MaterialBarcodeTimeline />}
 
     <section className="fg-stock-card" aria-label="Danh sách tồn kho nguyên phụ liệu">
       {/* UC-043 - Bộ lọc: từ khóa, loại, danh mục, nhà cung cấp, tình trạng tồn, trạng thái sử dụng */}

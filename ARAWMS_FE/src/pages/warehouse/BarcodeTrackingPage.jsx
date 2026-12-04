@@ -15,6 +15,10 @@ import '../../styles/barcodeTracking.css';
 // Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
 import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
 import WarehousePageTitle from '../../components/warehouse/WarehousePageTitle';
+import { MaterialTimelineResult } from '../../components/warehouse/MaterialBarcodeTimeline';
+import { materialStockService } from '../../services/materialStockService';
+import { useAuth } from '../../hooks/useAuth';
+import '../../styles/rawMaterialStock.css';
 
 // Định dạng ngày giờ theo kiểu Việt Nam
 const dateTime = (value) => (value ? new Date(value).toLocaleString('vi-VN') : 'Không rõ thời gian');
@@ -28,14 +32,30 @@ export default function BarcodeTrackingPage({ isStaffMode = false }) {
   const [error, setError] = useState('');
   const productBase = isStaffMode ? '/warehouse/staff/finished-goods' : '/warehouse/finished-goods';
   const activeBarcode = searchParams.get('barcode') || '';
+  // UC-043 - Quản lý kho tra được cả barcode cây vải / lô nguyên phụ liệu trên cùng màn hình
+  const { user } = useAuth();
+  const canTraceMaterial = !isStaffMode && user?.roleCode === 'WAREHOUSE_MANAGER';
+  const [materialResult, setMaterialResult] = useState(null);
 
   // Gọi API lấy lịch sử của barcode
   const lookup = useCallback(async (barcode) => {
     const value = String(barcode || '').trim();
     if (!value) return;
-    setLoading(true); setError('');
+    setLoading(true); setError(''); setMaterialResult(null);
     try { setResult((await productService.barcodeTimeline(value)).data); }
-    catch (requestError) { setResult(null); setError(requestError.message); }
+    catch (requestError) {
+      setResult(null);
+      // UC-067, UC-043 - Không phải barcode thành phẩm: tra tiếp trong kho nguyên phụ liệu.
+      // Quyền truy vết NPL do backend kiểm tra (chỉ Quản lý kho); bị từ chối thì báo rõ thay vì lỗi thành phẩm.
+      if (requestError.status === 404) {
+        try { setMaterialResult((await materialStockService.barcodeTimeline(value)).data); }
+        catch (materialError) {
+          if (materialError.status === 404) setError(`Không tìm thấy barcode ${value.toUpperCase()} trong thành phẩm lẫn nguyên phụ liệu.`);
+          else if (materialError.status === 403) setError(`Barcode ${value.toUpperCase()} không phải thành phẩm. Truy vết barcode nguyên phụ liệu chỉ dành cho Quản lý kho.`);
+          else setError(materialError.message);
+        }
+      } else setError(requestError.message);
+    }
     finally { setLoading(false); }
   }, []);
 
@@ -58,18 +78,25 @@ export default function BarcodeTrackingPage({ isStaffMode = false }) {
 
     <div className="wms-page-header">
       <div className="finished-goods-intro">
-        <WarehousePageTitle icon="barcode" eyebrow="KHO THÀNH PHẨM / TRA CỨU BARCODE" title="Tra cứu barcode" />
+        <WarehousePageTitle icon="barcode" eyebrow={canTraceMaterial ? 'KHO THÀNH PHẨM & NGUYÊN PHỤ LIỆU / TRA CỨU BARCODE' : 'KHO THÀNH PHẨM / TRA CỨU BARCODE'} title="Tra cứu barcode" />
       </div>
     </div>
 
     <section className="fg-stock-card bt-search-card" aria-label="Tìm barcode">
       <BarcodeScanner onScan={search} onError={setError} formats={['CODE_128']} busy={loading} refocusKey={result}
-        placeholder="Nhập barcode, hoặc dùng máy quét cầm tay (VD: ARA0188ADBC69C74782AA86)"
+        placeholder={canTraceMaterial ? 'Barcode thành phẩm hoặc cây vải / lô NPL (VD: ARA0188ADBC69C74782AA86, RM-ROLL-NISUA-A01)' : 'Nhập barcode, hoặc dùng máy quét cầm tay (VD: ARA0188ADBC69C74782AA86)'}
         cameraHint='Camera chưa mở. Bấm "Mở camera" rồi hướng vào tem barcode sản phẩm.' />
     </section>
 
     {error && <p className="finished-goods-message error" role="alert">{error}</p>}
     {loading && !result && <p className="fg-empty">Đang tra cứu barcode...</p>}
+
+    {/* UC-043 - Kết quả truy vết barcode nguyên phụ liệu (chỉ Quản lý kho) */}
+    {materialResult && <section className="fg-stock-card rms-trace" aria-label="Hành trình cây vải / lô nguyên phụ liệu">
+      <div className="rms-trace-head"><div><h2>Hành trình nguyên phụ liệu trong kho</h2>
+        <p>Barcode thuộc kho nguyên phụ liệu: nhập, xếp kệ, xuất cho xưởng, vải thừa và nhập lại.</p></div></div>
+      <MaterialTimelineResult data={materialResult} onLookup={search} />
+    </section>}
 
     {result && <>
       <section className="fg-stock-card bt-summary" aria-label="Thông tin barcode">

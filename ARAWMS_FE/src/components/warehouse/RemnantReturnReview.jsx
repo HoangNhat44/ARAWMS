@@ -132,10 +132,10 @@ export default function RemnantReturnReview({ locations = [] }) {
     load();
   }, []);
 
-  // Mở chi tiết một yêu cầu và điền sẵn số liệu đo
+  // UC-051 - Mở chi tiết một yêu cầu: tự điền barcode cây gốc được yêu cầu nhập lại và số mét kỹ thuật viên đo
   const open = (request) => {
     setSelected(request);
-    setBarcode('');
+    setBarcode(String(request.originalRollId?.rollBarcode || request.sourceBarcode || '').toUpperCase());
     setLength(String(request.measuredRemnantLengthMeters || ''));
     setLocationId('');
     setReason('');
@@ -505,7 +505,7 @@ export default function RemnantReturnReview({ locations = [] }) {
                   </h4>
                   <div className="remnant-form-grid">
                     <div className="remnant-form-field">
-                      <label>Quét barcode cây gốc *</label>
+                      <label>Barcode cây gốc * <small style={{ fontWeight: 400, color: '#8A6A46' }}>(tự điền theo yêu cầu, quét lại để đối chiếu)</small></label>
                       <input
                         type="text"
                         className="remnant-form-input"

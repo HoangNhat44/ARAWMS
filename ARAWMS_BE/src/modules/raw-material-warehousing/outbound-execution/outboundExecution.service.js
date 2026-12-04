@@ -14,6 +14,8 @@ import WarehouseStockBarcode from '../../../models/WarehouseStockBarcode.model.j
 import InventoryTransaction from '../../../models/InventoryTransaction.model.js';
 import User from '../../../models/User.model.js';
 import WarehouseLayout from '../../../models/WarehouseLayout.model.js';
+import Supplier from '../../../models/Supplier.model.js';
+import { code128DataUrl } from '../../../common/services/codeImageRenderer.js';
 import { publishRealtime } from '../../../common/services/realtime.js';
 import { notifyWorkflow, ROLE_PAGES } from '../../../common/services/workflowNotify.js';
 import { canAccessLocation, hasWholeWarehouseAccess } from '../../../common/services/warehouseAccess.js';
@@ -70,7 +72,8 @@ const notifyOutboundStep = (ticket, step, user, extra = '') => {
       message: `Quản lý kho đã phân bổ lại nguồn lấy hàng cho phiếu ${code}. Vui lòng kiểm tra lại vị trí.` }],
     COMPLETED: [
       { users: technician, title: `Đã bàn giao NPL: ${code}`, priority: 'HIGH',
-        message: `Kho đã xuất và bàn giao nguyên phụ liệu phiếu ${code}${ticket.recipient ? ` cho ${ticket.recipient}` : ''}.` },
+        message: `Kho đã xuất và bàn giao nguyên phụ liệu phiếu ${code}${ticket.recipient ? ` cho ${ticket.recipient}` : ''}.${
+          ticket.status === 'WAITING_REMNANT_RETURN' ? ' Sau khi cắt, hãy ghi nhận vải thừa từng cây để hoàn tất phiếu.' : ''}` },
       { roles: manager, title: `Hoàn tất xuất kho: ${code}`,
         message: `${user?.fullName || 'Nhân viên kho'} đã xác nhận bàn giao và xuất kho phiếu ${code}.` },
     ],
@@ -920,6 +923,10 @@ export async function approveAndAssignRequest(ticketId, input, user) {
     targetLine.hasDesignatedSources = Boolean(inputLine.hasDesignatedSources);
 
     if (inputLine.hasDesignatedSources && Array.isArray(inputLine.designatedSources) && inputLine.designatedSources.length > 0) {
+      // UC-058 - (A) UC-047 - Giữ lại số lượng xuất dự kiến / vải thừa dự kiến kỹ thuật viên đã nhập cho từng cây vải
+      const previousEstimate = new Map((targetLine.designatedSources || [])
+        .filter((ds) => ds.expectedUsageQty != null)
+        .map((ds) => [String(ds.barcode || '').toUpperCase(), { expectedUsageQty: ds.expectedUsageQty, expectedRemnantQty: ds.expectedRemnantQty }]));
       const designated = [];
       let designatedTotal = 0;
       for (const src of inputLine.designatedSources) {
@@ -944,6 +951,7 @@ export async function approveAndAssignRequest(ticketId, input, user) {
           materialName: src.materialName || targetLine.materialName || '',
           inboundTicketId: inboundId,
           quantity: qty,
+          ...(previousEstimate.get(barcode) || {}),
         });
       }
       requireRule(designatedTotal <= approvedQty + 0.0001, `Tổng nguồn chỉ định (${designatedTotal}) vượt số lượng duyệt (${approvedQty})`, 'DESIGNATED_EXCEEDS_APPROVED');
@@ -981,7 +989,7 @@ export async function listStaffOutboundTasks(user) {
   const filter = {
     isDeleted: { $ne: true },
     ticketType: { $in: ['OUTBOUND_FOR_CUTTING', 'OUTBOUND_WAREHOUSE'] },
-    status: { $in: ['WAITING_PICKING', 'PICKING', 'WAITING_DISCREPANCY', 'COMPLETED'] },
+    status: { $in: ['WAITING_PICKING', 'PICKING', 'WAITING_DISCREPANCY', 'WAITING_REMNANT_RETURN', 'COMPLETED'] },
   };
 
   const isManager = user.roles?.some((r) => ['OWNER', 'ADMIN', 'WAREHOUSE_MANAGER'].includes(r));
@@ -1238,6 +1246,15 @@ export async function recordPickedQuantity(ticketId, input, user) {
 
   const designatedMatch = (line.designatedSources || []).find((d) => d.barcode.toUpperCase() === barcode);
   const physical = roll || lot || designatedMatch || { _id: new mongoose.Types.ObjectId() };
+
+  // UC-060 - (A) UC-047 - Phiếu xuất cắt may: cây vải luôn xuất nguyên cây (toàn bộ chiều dài còn khả dụng),
+  // kể cả khi kỹ thuật chỉ dự kiến dùng một phần; phần thừa sẽ được ghi nhận và nhập lại sau khi cắt
+  if (roll && ticket.ticketType === 'OUTBOUND_FOR_CUTTING') {
+    const wholeRoll = round(Math.max(0, (roll.currentLengthMeters || 0) - (roll.pendingReturnQty || 0)));
+    requireRule(equal(pickedQty, wholeRoll),
+      `Cây vải ${roll.rollBarcode} phải xuất nguyên cây: ${wholeRoll} ${materialUnitLabel(line.unit)} (đang nhập ${pickedQty}). Phần thừa sẽ nhập lại sau khi cắt.`,
+      'WHOLE_ROLL_REQUIRED');
+  }
 
   const rawLocId = input.locationId || designatedMatch?.locationId || (roll ? roll.locationId : lot?.allocations?.[0]?.locationId);
   let locationId = (rawLocId && mongoose.isValidObjectId(rawLocId)) ? rawLocId : null;
@@ -1563,7 +1580,7 @@ export async function confirmHandoverAndOutbound(ticketId, input, user) {
       const ticket = await MaterialTicket.findById(ticketId).session(session);
       requireRule(ticket, 'Không tìm thấy yêu cầu xuất kho', 'TICKET_NOT_FOUND', 404);
 
-      if (ticket.status === 'COMPLETED') {
+      if (['COMPLETED', 'WAITING_REMNANT_RETURN'].includes(ticket.status)) {
         result = ticket;
         return;
       }
@@ -1616,12 +1633,20 @@ export async function confirmHandoverAndOutbound(ticketId, input, user) {
           if (source.kind === 'ROLL') {
             const roll = await FabricRoll.findOne({
               _id: source.objectId,
-              status: 'IN_STOCK',
+              status: { $in: ['IN_STOCK', 'REMNANT_RETURNED'] },
               locationId: location._id,
               currentLengthMeters: { $gte: source.quantity },
             }).session(session);
 
             requireRule(roll, `Cây vải ${source.barcode} không còn đủ tồn khả dụng`, 'ROLL_UNAVAILABLE', 409);
+
+            // UC-061 - (A) UC-047 - Xuất cắt may: bàn giao nguyên cây, không cắt lẻ cây vải tại kho
+            if (ticket.ticketType === 'OUTBOUND_FOR_CUTTING') {
+              const wholeRoll = round(Math.max(0, roll.currentLengthMeters - (roll.pendingReturnQty || 0)));
+              requireRule(equal(source.quantity, wholeRoll),
+                `Cây vải ${source.barcode} phải xuất nguyên cây (${wholeRoll} m), đang ghi nhận ${source.quantity} m`,
+                'WHOLE_ROLL_REQUIRED', 409);
+            }
 
             const before = roll.currentLengthMeters;
             const remainingMeters = round(before - source.quantity);
@@ -1749,7 +1774,11 @@ export async function confirmHandoverAndOutbound(ticketId, input, user) {
           'Tồn kho nguyên phụ liệu đã thay đổi, không đủ để xuất', 'MATERIAL_STOCK_CHANGED', 409);
       }
 
-      ticket.status = 'COMPLETED';
+      // UC-061 - (A) UC-050, UC-051 - Phiếu xuất cắt may có cây vải: chưa hoàn tất ngay mà chờ kỹ thuật chốt vải thừa
+      // từng cây (phế liệu dưới ngưỡng / phiếu nhập lại từ ngưỡng trở lên); phiếu chỉ có phụ liệu thì hoàn tất luôn
+      const hasIssuedRolls = ticket.ticketType === 'OUTBOUND_FOR_CUTTING' &&
+        ticket.lines.some((l) => (l.sources || []).some((s) => s.kind === 'ROLL'));
+      ticket.status = hasIssuedRolls ? 'WAITING_REMNANT_RETURN' : 'COMPLETED';
       ticket.confirmedAt = new Date();
       ticket.confirmedByUserId = user._id;
       if (input.recipient) ticket.recipient = String(input.recipient).trim();
@@ -1773,4 +1802,67 @@ export async function confirmHandoverAndOutbound(ticketId, input, user) {
   notifyOutboundStep(result, 'COMPLETED', user);
   await notifyLowMaterialStock(result, user);
   return getOutboundRequestDetail(result._id, user);
+}
+
+/**
+ * UC-057, UC-058 - Dữ liệu in lại tem cho các cây vải / lô phụ liệu của một phiếu xuất (cây được chỉ định,
+ * đã lấy hoặc đã xuất). Dùng đúng barcode đã cấp, không sinh barcode mới.
+ */
+export async function getOutboundRequestLabels(ticketId) {
+  requireRule(mongoose.isValidObjectId(ticketId), 'Mã yêu cầu không hợp lệ', 'INVALID_TICKET');
+  const ticket = await MaterialTicket.findById(ticketId).select('ticketCode lines').lean();
+  requireRule(ticket, 'Không tìm thấy yêu cầu xuất kho', 'TICKET_NOT_FOUND', 404);
+  const barcodes = [...new Set((ticket.lines || []).flatMap((line) => [
+    ...(line.designatedSources || []), ...(line.pickedSources || []), ...(line.sources || []),
+  ]).map((source) => String(source.barcode || '').trim().toUpperCase()).filter(Boolean))];
+  if (!barcodes.length) return { labels: [], total: 0 };
+
+  const [rolls, lots] = await Promise.all([
+    FabricRoll.find({ rollBarcode: { $in: barcodes } })
+      .select('rollBarcode rawMaterialId supplierId supplierNameSnapshot supplierRollCode supplierLotCode initialLengthMeters currentLengthMeters measuredWidthCm unitCostPerMeter fifoInboundTimestamp status locationId').lean(),
+    MaterialStockLot.find({ lotBarcode: { $in: barcodes } })
+      .select('lotBarcode rawMaterialId supplierId supplierNameSnapshot supplierLotCode initialQty currentQty unitCost quality status allocations fifoInboundTimestamp').lean(),
+  ]);
+  const materialIds = [...new Set([...rolls, ...lots].map((item) => id(item.rawMaterialId)))];
+  const supplierIds = [...new Set([...rolls, ...lots].map((item) => id(item.supplierId)).filter((x) => x && x !== 'null'))];
+  const locationIds = [...new Set([...rolls.map((item) => id(item.locationId)),
+    ...lots.flatMap((lot) => (lot.allocations || []).map((item) => id(item.locationId)))].filter((x) => x && x !== 'null'))];
+  const [materials, suppliers, locations] = await Promise.all([
+    RawMaterial.find({ _id: { $in: materialIds } }).select('materialName materialCode color widthCm unit').lean(),
+    supplierIds.length ? Supplier.find({ _id: { $in: supplierIds } }).select('supplierName').lean() : [],
+    WarehouseLocation.find({ _id: { $in: locationIds } }).select('locationCode').lean(),
+  ]);
+  const byMaterial = new Map(materials.map((item) => [id(item._id), item]));
+  const bySupplier = new Map(suppliers.map((item) => [id(item._id), item.supplierName]));
+  const byLocation = new Map(locations.map((item) => [id(item._id), item.locationCode]));
+
+  const labels = [
+    ...rolls.map((roll) => {
+      const material = byMaterial.get(id(roll.rawMaterialId)) || {};
+      return {
+        barcode: roll.rollBarcode, kind: 'ROLL', imageUrl: code128DataUrl(roll.rollBarcode),
+        materialCode: material.materialCode, materialName: material.materialName, color: material.color,
+        widthCm: roll.measuredWidthCm || material.widthCm, unit: 'METER',
+        supplierName: roll.supplierNameSnapshot || bySupplier.get(id(roll.supplierId)) || 'Chưa xác định',
+        lotOrRollCode: roll.supplierRollCode || roll.supplierLotCode || roll.rollBarcode,
+        receivedAt: roll.fifoInboundTimestamp, quantity: roll.initialLengthMeters, remainingQuantity: roll.currentLengthMeters,
+        locationCodes: [byLocation.get(id(roll.locationId))].filter(Boolean), stockStatus: roll.status,
+        quality: ['DEFECTIVE', 'RETURNED_TO_SUPPLIER'].includes(roll.status) ? 'REJECTED' : 'ACCEPTED',
+      };
+    }),
+    ...lots.map((lot) => {
+      const material = byMaterial.get(id(lot.rawMaterialId)) || {};
+      return {
+        barcode: lot.lotBarcode, kind: 'LOT', imageUrl: code128DataUrl(lot.lotBarcode),
+        materialCode: material.materialCode, materialName: material.materialName, color: material.color,
+        widthCm: material.widthCm, unit: material.unit,
+        supplierName: lot.supplierNameSnapshot || bySupplier.get(id(lot.supplierId)) || 'Chưa xác định',
+        lotOrRollCode: lot.supplierLotCode || lot.lotBarcode,
+        receivedAt: lot.fifoInboundTimestamp, quantity: lot.initialQty, remainingQuantity: lot.currentQty,
+        locationCodes: (lot.allocations || []).map((item) => byLocation.get(id(item.locationId))).filter(Boolean),
+        stockStatus: lot.status, quality: lot.quality,
+      };
+    }),
+  ];
+  return { ticketCode: ticket.ticketCode, labels, total: labels.length };
 }

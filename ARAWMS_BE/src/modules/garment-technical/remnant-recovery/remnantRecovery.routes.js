@@ -34,7 +34,8 @@ router.get('/outbound-requests/:id', technician, getOutbound);
 router.post('/outbound-requests/:id/source-discrepancies', technician, reportUnknownReturnSource);
 router.get('/issued-rolls', technician, listIssuedRolls);
 router.get('/return-sources', technician, lookupReturnSource);
-router.get('/return-requests', manager, listReturnRequests);
+// UC-050, UC-051 - Quản lý kho xem toàn bộ; kỹ thuật viên xem yêu cầu của mình (lọc trong service)
+router.get('/return-requests', authorizeRole('GARMENT_TECHNICIAN', 'OWNER', 'WAREHOUSE_MANAGER'), listReturnRequests);
 router.post('/return-requests/:id/confirm', manager, confirmReturnRequest);
 router.post('/return-requests/:id/discrepancy', manager, reportReturnDiscrepancy);
 router.post('/return-requests/:id/close', authorizeRole('GARMENT_TECHNICIAN', 'WAREHOUSE_MANAGER', 'OWNER'), cancelReturnRequest);

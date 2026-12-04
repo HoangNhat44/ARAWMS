@@ -38,7 +38,8 @@ export default function RemnantReturnEntry({ prefill, onChanged, currentUserId }
     garmentTechnicalService.remnant.getThreshold().then((result) =>
       setThreshold(Number(result.data.data?.thresholdMeters ?? result.data.thresholdMeters ?? 2))).catch(() => {});
     garmentTechnicalService.remnant.getOutboundRequests().then((result) =>
-      setIssueOptions((result.data || []).filter((item) => item.status === 'COMPLETED'))).catch(() => {});
+      // UC-050 - Phiếu xuất đã bàn giao: đang chờ chốt vải thừa hoặc đã hoàn tất
+      setIssueOptions((result.data || []).filter((item) => ['WAITING_REMNANT_RETURN', 'COMPLETED'].includes(item.status)))).catch(() => {});
   }, []);
   useEffect(() => { loadRequests(); }, [currentUserId]);
   useEffect(() => {
@@ -184,7 +185,10 @@ export default function RemnantReturnEntry({ prefill, onChanged, currentUserId }
         })}
       </div></div>
       {selected && <form onSubmit={submit} style={{ display: 'grid', gap: 12, maxWidth: 650 }}>
-        <p style={{ margin: 0 }}>Ngưỡng thu hồi hiện tại: <strong>{amount(threshold)} mét</strong>.</p>
+        {/* UC-050 - Quy tắc chốt vải thừa từng cây: từ ngưỡng trở lên bắt buộc nhập lại kho, dưới ngưỡng (kể cả 0 m) chốt phế liệu */}
+        <p style={{ margin: 0 }}>Ngưỡng thu hồi hiện tại: <strong>{amount(threshold)} mét</strong>.
+          {' '}Vải thừa từ {amount(threshold)} m trở lên <strong>bắt buộc lập phiếu nhập lại kho</strong>; dưới ngưỡng (nhập 0 nếu dùng hết cây) thì chốt phế liệu.
+          Phiếu xuất chỉ hoàn tất khi mọi cây đã được chốt.</p>
         <label>Chiều dài vải thừa thực tế (mét)<input style={inputStyle} type="number" min="0" step="0.001"
           value={length} onChange={(event) => setLength(event.target.value)} required /></label>
         {qualifies && <><label>Vải trả là
@@ -212,7 +216,7 @@ export default function RemnantReturnEntry({ prefill, onChanged, currentUserId }
       {!myRequests.length && <p>Chưa có yêu cầu.</p>}
       {myRequests.map((request) => <div key={request._id} style={{ padding: '8px 0',
         borderBottom: '1px solid var(--ara-border)', display: 'flex', flexWrap: 'wrap', gap: 8,
-        justifyContent: 'space-between' }}>
+        justifyContent: 'space-between', alignItems: 'center' }}>
         <span>{request.requestCode} · {request.sourceBarcode || request.originalRollId?.rollBarcode} ·
           {' '}{amount(request.measuredRemnantLengthMeters)} mét · {request.status === 'WAITING_WAREHOUSE_CONFIRMATION'
             ? 'Chờ kho xác nhận' : request.status === 'DISCREPANCY_REPORTED'
@@ -221,7 +225,13 @@ export default function RemnantReturnEntry({ prefill, onChanged, currentUserId }
                   ? 'Chờ xếp kệ' : request.status === 'SCRAPPED_BELOW_THRESHOLD'
                     ? 'Phế liệu' : formatStatusVi(request.status)}</span>
         {['WAITING_WAREHOUSE_CONFIRMATION', 'DISCREPANCY_REPORTED'].includes(request.status) &&
-          <button type="button" disabled={busy} onClick={() => cancel(request)}>Hủy để gửi lại</button>}
+          // UC-050 - Hủy yêu cầu đang chờ kho xác nhận / bị báo sai lệch để kỹ thuật viên đo và gửi lại
+          <button type="button" className="remnant-resend-btn" disabled={busy} onClick={() => cancel(request)}
+            title="Hủy yêu cầu này rồi đo và gửi lại">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
+              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /></svg>
+            Hủy để gửi lại
+          </button>}
       </div>)}
     </div>
   </section>;
