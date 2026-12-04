@@ -281,7 +281,7 @@ export const createReturnRequest = async (rmaData, user, req) => {
   if (!isExchange && netRefundAmount > 0) {
     notifyWorkflow({
       roles: {
-        ACCOUNTANT: `/accountant/cash-flow-vouchers?tab=refund_requests&rmaId=${newRma._id}`,
+        WAREHOUSE_ACCOUNTANT: `/accountant/cash-flow-vouchers?tab=refund_requests&rmaId=${newRma._id}`,
       },
       title: `Yêu cầu tạo phiếu chi hoàn tiền: ${newRma.rmaCode}`,
       message: `Seller vừa tạo đơn trả hàng ${newRma.rmaCode} (Đơn ${originalOrder.orderCode}) — Cần chi hoàn 100%: ${netRefundAmount.toLocaleString('vi-VN')} ₫ · STK: ${normalizedRefundBanking.bankName || ''} ${normalizedRefundBanking.accountNumber || ''} (${normalizedRefundBanking.accountHolder || ''}).`,

@@ -78,16 +78,4 @@ export const resolveDispute = async (req, res, next) => {
   }
 };
 
-/**
- * POST /api/financial/cod-reconciliation/seed-sample
- * Khởi tạo 5 đơn mẫu (4 đơn tiền mặt + 1 đơn chuyển khoản) để test
- */
-export const seedSampleOrders = async (req, res, next) => {
-  try {
-    const result = await codReconciliationService.seedMockOrdersForTesting();
-    return res.status(200).json(result);
-  } catch (error) {
-    next(error);
-  }
-};
 

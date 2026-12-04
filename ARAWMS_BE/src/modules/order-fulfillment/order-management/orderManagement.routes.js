@@ -42,8 +42,8 @@ const router = express.Router();
 router.use(authenticate);
 
 // Danh sách & chi tiết đơn hàng
-router.get('/', authorizeRole('SELLER', 'OWNER', 'WAREHOUSE_MANAGER', 'WAREHOUSE_STAFF', 'ACCOUNTANT'), getOrderList);
-router.get('/:id', authorizeRole('SELLER', 'OWNER', 'WAREHOUSE_MANAGER', 'WAREHOUSE_STAFF', 'ACCOUNTANT'), getOrderById);
+router.get('/', authorizeRole('SELLER', 'OWNER', 'WAREHOUSE_MANAGER', 'WAREHOUSE_STAFF', 'WAREHOUSE_ACCOUNTANT'), getOrderList);
+router.get('/:id', authorizeRole('SELLER', 'OWNER', 'WAREHOUSE_MANAGER', 'WAREHOUSE_STAFF', 'WAREHOUSE_ACCOUNTANT'), getOrderById);
 
 /**
  * @route   POST /api/orders

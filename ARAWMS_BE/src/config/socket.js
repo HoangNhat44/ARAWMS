@@ -46,14 +46,14 @@ export const initSocket = (httpServer) => {
     // 1c. Tham gia phòng chung Accountant Workspace để nhận thông báo Kế toán (sai lệch hợp đồng, COD, công nợ...)
     socket.on('join_accountant_workspace', () => {
       void socket.join('accountant_workspace');
-      void socket.join('role:ACCOUNTANT');
+      void socket.join('role:WAREHOUSE_ACCOUNTANT');
     });
 
     // 1d. Tham gia phòng chung theo Role & User ID (Dùng chung cho toàn bộ 7 Roles hệ thống)
     socket.on('join_workspace', ({ role, userId } = {}) => {
       if (role) {
         void socket.join(`role:${role}`);
-        if (role === 'ACCOUNTANT') void socket.join('accountant_workspace');
+        if (role === 'WAREHOUSE_ACCOUNTANT') void socket.join('accountant_workspace');
         if (role === 'SELLER') void socket.join('seller_workspace');
         if (['WAREHOUSE_MANAGER', 'WAREHOUSE_STAFF'].includes(role)) void socket.join('warehouse_workspace');
       }
@@ -169,7 +169,7 @@ export const emitSystemNotification = (notification) => {
   // 2. Phát cho toàn bộ user thuộc Role
   if (raw.recipientRole && raw.recipientRole !== 'ALL') {
     io.to(`role:${raw.recipientRole}`).emit('new_notification', raw);
-    if (raw.recipientRole === 'ACCOUNTANT') {
+    if (raw.recipientRole === 'WAREHOUSE_ACCOUNTANT') {
       io.to('accountant_workspace').emit('accountant_notification', raw);
     }
   }

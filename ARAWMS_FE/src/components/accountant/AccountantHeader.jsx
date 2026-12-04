@@ -76,7 +76,7 @@ const AccountantHeader = ({
   const displayName = user?.fullName || user?.username || 'Kế toán kho';
   const rawRole = user?.roleCode || user?.roles?.[0] || '';
   const ROLE_DISPLAY_VI = {
-    ACCOUNTANT: 'Kế toán kho',
+    WAREHOUSE_ACCOUNTANT: 'Kế toán kho',
     OWNER: 'Chủ cửa hàng',
     WAREHOUSE_MANAGER: 'Quản lý kho',
     WAREHOUSE_STAFF: 'Nhân viên kho',
@@ -143,7 +143,7 @@ const AccountantHeader = ({
     try {
       setIsLoadingNotifs(true);
       setNotifError(null);
-      const res = await notificationService.getNotifications({ role: 'ACCOUNTANT', limit: 40 });
+      const res = await notificationService.getNotifications({ role: 'WAREHOUSE_ACCOUNTANT', limit: 40 });
       const notifList = Array.isArray(res?.items)
         ? res.items
         : Array.isArray(res?.data)
@@ -182,9 +182,9 @@ const AccountantHeader = ({
     const socket = getSocket();
     if (socket) {
       const joinRoom = () => {
-        socket.emit('join_accountant_workspace', { role: 'ACCOUNTANT', userId: user?.id || user?._id });
+        socket.emit('join_accountant_workspace', { role: 'WAREHOUSE_ACCOUNTANT', userId: user?.id || user?._id });
         // Phòng theo user để nhận cả thông báo gửi đích danh
-        socket.emit('join_workspace', { role: 'ACCOUNTANT', userId: user?.id || user?._id });
+        socket.emit('join_workspace', { role: 'WAREHOUSE_ACCOUNTANT', userId: user?.id || user?._id });
       };
 
       if (socket.connected) {
@@ -196,7 +196,7 @@ const AccountantHeader = ({
       const seen = new Set();
       const handleIncomingNotif = (newNotif) => {
         if (!newNotif) return;
-        if (newNotif.recipientRole && !['ACCOUNTANT', 'ALL'].includes(newNotif.recipientRole)) return;
+        if (newNotif.recipientRole && !['WAREHOUSE_ACCOUNTANT', 'ALL'].includes(newNotif.recipientRole)) return;
         const key = String(newNotif._id);
         if (seen.has(key)) return;
         seen.add(key);
@@ -260,7 +260,7 @@ const AccountantHeader = ({
   // [UC-008] View Notifications As Read - Đánh dấu đã đọc toàn bộ thông báo của Kế toán
   const handleMarkAllRead = async () => {
     try {
-      await notificationService.markAllAsRead('ACCOUNTANT');
+      await notificationService.markAllAsRead('WAREHOUSE_ACCOUNTANT');
       setNotifications((prev) =>
         (Array.isArray(prev) ? prev : []).map((n) => ({ ...n, isRead: true }))
       );

@@ -14,7 +14,7 @@ export const ROLES = [
   'GARMENT_TECHNICIAN',
   'WAREHOUSE_STAFF',
   'SELLER',
-  'ACCOUNTANT',
+  'WAREHOUSE_ACCOUNTANT',
 ];
 
 export const ROLE_LABELS = {
@@ -23,7 +23,7 @@ export const ROLE_LABELS = {
   GARMENT_TECHNICIAN: 'Kỹ thuật xưởng',
   WAREHOUSE_STAFF: 'Nhân viên kho',
   SELLER: 'Nhân viên bán hàng',
-  ACCOUNTANT: 'Kế toán kho',
+  WAREHOUSE_ACCOUNTANT: 'Kế toán kho',
 };
 
 export const WAREHOUSE_TYPES = [

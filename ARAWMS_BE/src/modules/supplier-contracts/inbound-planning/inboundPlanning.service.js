@@ -767,7 +767,7 @@ export const reportDeviationToOwner = async (planId, currentUserId, notes = '') 
       priority: 'URGENT',
       recipientRole: 'OWNER',
       senderUserId: currentUserId || null,
-      senderRole: 'ACCOUNTANT',
+      senderRole: 'WAREHOUSE_ACCOUNTANT',
       targetUrl: `/owner/deviations/${plan._id}`,
       metadata: {
         planId: plan._id,

@@ -544,7 +544,7 @@ export const reviewCashFlowReport = async (req) => {
     );
 
     await Notification.create({
-      recipientRole: 'ACCOUNTANT',
+      recipientRole: 'WAREHOUSE_ACCOUNTANT',
       type: 'CASH_FLOW_REPORT_REVIEWED',
       title: `Chủ cửa hàng đã duyệt báo cáo ${report.code}`,
       message: comment

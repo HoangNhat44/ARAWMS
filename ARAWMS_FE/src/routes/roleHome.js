@@ -5,7 +5,7 @@ export const ROLE_HOME = new Map([
   ['GARMENT_TECHNICIAN', '/garment/dashboard'],
   ['WAREHOUSE_STAFF', '/warehouse/staff/dashboard'],
   ['SELLER', '/seller/chat'],
-  ['ACCOUNTANT', '/accountant'],
+  ['WAREHOUSE_ACCOUNTANT', '/accountant'],
 ]);
 
 export const getRoleHome = (roleCode) => ROLE_HOME.get(roleCode) ?? '/account';

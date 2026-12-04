@@ -25,7 +25,7 @@ export const labels = {
   REQUESTED: 'Chờ nhận hàng hoàn', UNBOXED_INSPECTED: 'Đã kiểm hàng hoàn', ACCOUNTANT_APPROVED: 'Đã duyệt hoàn tiền', FROZEN_COUNTING: 'Đang kiểm đếm',
   INBOUND_PUTAWAY: 'Nhập kho', OUTBOUND_ISSUE_CUTTING: 'Xuất nguyên liệu để cắt', REMNANT_RETURN_PUTAWAY: 'Nhập vải dư', ORDER_RESERVE: 'Giữ hàng cho đơn', ORDER_CANCEL_RELEASE: 'Bỏ giữ hàng', ORDER_PACK_DEDUCT: 'Xuất hàng bán', RETURN_RESTOCK: 'Nhập lại hàng hoàn', DEFECT_DISPOSAL: 'Xử lý hàng lỗi', STOCKTAKE_ADJUSTMENT: 'Điều chỉnh sau kiểm kê',
   VARIANCE_REVIEW: 'Chờ duyệt kiểm kê', APPROVED_PENDING_ADJUSTMENT: 'Đã duyệt, chờ điều chỉnh', APPROVED_COMPLETED: 'Kiểm kê hoàn tất',
-  WAREHOUSE_MANAGER: 'Quản lý kho', GARMENT_TECHNICIAN: 'Kỹ thuật may', WAREHOUSE_STAFF: 'Nhân viên kho', SELLER: 'Nhân viên bán hàng', ACCOUNTANT: 'Kế toán',
+  WAREHOUSE_MANAGER: 'Quản lý kho', GARMENT_TECHNICIAN: 'Kỹ thuật may', WAREHOUSE_STAFF: 'Nhân viên kho', SELLER: 'Nhân viên bán hàng', WAREHOUSE_ACCOUNTANT: 'Kế toán',
   CANCEL: 'Đã hủy', CANCELED: 'Đã hủy',
   CONFIRMED: 'Đã xác nhận', PAID: 'Đã thanh toán', WAITING: 'Đang chờ', WAITING_PICKING: 'Chờ lấy hàng', READY_TO_CONFIRM: 'Chờ xác nhận',
   CARRIER_PICKED_UP: 'Đã lấy hàng', EXCHANGE_REQUESTED: 'Khách yêu cầu đổi hàng', RETURN_COMPLETED: 'Đã hoàn hàng',

@@ -226,12 +226,6 @@ export const accountantProcurementApi = {
     return res.data;
   },
 
-  // [UC-115] Khởi tạo dữ liệu đơn hàng mẫu phục vụ kiểm thử đối soát COD
-  seedSampleCodOrders: async () => {
-    const res = await apiClient.post('/financial/cod-reconciliation/seed-sample');
-    return res.data;
-  },
-
   // [UC-114] View Debt - Theo dõi công nợ Nhà cung cấp & Đối tác vận chuyển GHN
   getSupplierDebtOverview: async () => {
     const res = await apiClient.get('/financial/debts/suppliers');

@@ -137,7 +137,7 @@ async function main() {
     await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 10000 });
   }
   try {
-    const staff = dry ? null : await mongoose.connection.collection('users').findOne({ isDeleted: { $ne: true }, status: 'ACTIVE', roleCode: 'ACCOUNTANT' });
+    const staff = dry ? null : await mongoose.connection.collection('users').findOne({ isDeleted: { $ne: true }, status: 'ACTIVE', roleCode: 'WAREHOUSE_ACCOUNTANT' });
     const owner = dry ? null : await mongoose.connection.collection('users').findOne({ isDeleted: { $ne: true }, status: 'ACTIVE', roleCode: 'OWNER' });
     if (!dry && (!staff || !owner)) throw new Error('Cần có tài khoản chủ cửa hàng và kế toán đang hoạt động trước khi thêm dữ liệu mẫu.');
     const allRecords = demoRecords(2026, staff?._id, owner?._id);

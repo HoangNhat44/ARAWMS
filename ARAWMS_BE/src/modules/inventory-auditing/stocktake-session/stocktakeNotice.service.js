@@ -40,8 +40,8 @@ export function announceStocktakeStep(session, step, user, extra = {}) {
       message: `Quản lý kho đã duyệt báo cáo kiểm kê ${code} (${where}).` });
   } else if (step === 'ADJUSTED') {
     const accountantUrl = session.warehouseType === 'FINISHED_GOODS'
-      ? ROLE_PAGES.ACCOUNTANT.productValuation : ROLE_PAGES.ACCOUNTANT.materialValuation;
-    notifyWorkflow({ ...base, type: 'INVENTORY_VARIANCE', roles: { ACCOUNTANT: accountantUrl },
+      ? ROLE_PAGES.WAREHOUSE_ACCOUNTANT.productValuation : ROLE_PAGES.WAREHOUSE_ACCOUNTANT.materialValuation;
+    notifyWorkflow({ ...base, type: 'INVENTORY_VARIANCE', roles: { WAREHOUSE_ACCOUNTANT: accountantUrl },
       title: `Điều chỉnh tồn kho sau kiểm kê: ${code}`,
       message: `Quản lý kho đã điều chỉnh tồn ${where} theo kết quả kiểm kê ${code} (${extra.quantityAdjustedLines || 0} dòng điều chỉnh${extra.writtenOffUnits ? `, ${extra.writtenOffUnits} đơn vị xóa sổ` : ''}). Giá trị tồn kho đã thay đổi.` });
     notifyWorkflow({ ...base, type: 'INVENTORY_VARIANCE', users: inspector,

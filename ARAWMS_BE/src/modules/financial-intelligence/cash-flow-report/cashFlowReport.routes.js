@@ -18,8 +18,8 @@ router.get('/', controller.listCashFlowReports);
 router.get('/:id', validateReportIdParam, controller.getCashFlowReportById);
 
 // 3. Kế toán lập/chốt & gửi báo cáo dòng tiền định kỳ
-router.post('/', authorizeRole('ACCOUNTANT'), validateCreateCashFlowReport, controller.createCashFlowReport);
-router.patch('/:id/submit', authorizeRole('ACCOUNTANT'), validateReportIdParam, controller.submitCashFlowReport);
+router.post('/', authorizeRole('WAREHOUSE_ACCOUNTANT'), validateCreateCashFlowReport, controller.createCashFlowReport);
+router.patch('/:id/submit', authorizeRole('WAREHOUSE_ACCOUNTANT'), validateReportIdParam, controller.submitCashFlowReport);
 
 // 4. Owner xác nhận đã xem & ghi chỉ đạo phản hồi
 router.patch('/:id/review', authorizeRole('OWNER'), validateReportIdParam, validateReviewCashFlowReport, controller.reviewCashFlowReport);

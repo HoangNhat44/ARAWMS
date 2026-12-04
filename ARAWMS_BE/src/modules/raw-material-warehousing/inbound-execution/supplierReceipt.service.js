@@ -575,7 +575,7 @@ async function notifyReceiptConfirmed(receipt, user) {
       return;
     }
     notifyWorkflow({ actor: user, type: 'INBOUND_REQUEST', metadata,
-      roles: { ACCOUNTANT: ROLE_PAGES.ACCOUNTANT.materialValuation },
+      roles: { WAREHOUSE_ACCOUNTANT: ROLE_PAGES.WAREHOUSE_ACCOUNTANT.materialValuation },
       title: `Đã nhập kho NPL: ${receipt.ticketCode}`,
       message: `${user?.fullName || 'Kho'} đã xác nhận nhập ${accepted} đơn vị NPL${receipt.supplierNameSnapshot ? ` từ ${receipt.supplierNameSnapshot}` : ''}${rejected ? ` (không đạt ${rejected})` : ''}. Giá trị tồn kho NPL đã thay đổi.` });
   } catch (error) {

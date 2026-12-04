@@ -19,6 +19,8 @@ const systemSettingSchema = new Schema(
     defaultFabricLeftoverThresholdMeters: { type: Number, default: 2.0, min: 0.01, max: 10000 },
     // [BR: GBR-14] Schema chỉ chấp nhận mức phụ phí lỗi khách 10%.
     returnSurchargePercent: { type: Number, default: 10, enum: [10] },
+    // Phí vận chuyển chiều hàng hoàn về kho (đơn đổi & đơn trả), mặc định 19.000đ/đơn.
+    returnInboundShippingFee: { type: Number, default: 19000, min: 0, max: 1e7 },
     returnPolicyNotes: { type: String, default: '', maxlength: 2000 },
     // Hai ngưỡng là đầu vào phân cấp phê duyệt chênh lệch theo GBR-22 của Report 3.
     minorStocktakeVarianceLimitQty: { type: Number, default: 5, min: 0, max: 1e9 },

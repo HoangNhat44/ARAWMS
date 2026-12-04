@@ -124,7 +124,7 @@ export const ROLE_VI_MAP = {
   GARMENT_TECHNICIAN: 'Kỹ thuật viên may',
   WAREHOUSE_MANAGER: 'Quản lý kho',
   WAREHOUSE_STAFF: 'Nhân viên kho',
-  ACCOUNTANT: 'Kế toán',
+  WAREHOUSE_ACCOUNTANT: 'Kế toán',
   ADMIN: 'Quản trị viên',
   OWNER: 'Chủ doanh nghiệp',
   SELLER: 'Nhân viên bán hàng',

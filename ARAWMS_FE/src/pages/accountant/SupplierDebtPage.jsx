@@ -797,47 +797,11 @@ const SupplierDebtPage = () => {
                 </button>
                 <button
                   type="button"
-                  className="wms-btn wms-btn-primary"
-                  style={{
-                    backgroundColor: '#15803D',
-                    borderColor: '#166534',
-                    color: '#FFFFFF',
-                    fontWeight: 600,
-                  }}
-                  onClick={handleOpenSettleCodModal}
-                  title="Xác nhận GHN đã chuyển tiền thanh toán COD về tài khoản và tất toán công nợ"
-                >
-                  <CreditCard size={14} />
-                  <span>
-                    Xác nhận nhận tiền COD
-                    {(carrierDebtData.metrics?.carrierDebtToShop || 0) > 0
-                      ? ` (${formatVnd(carrierDebtData.metrics?.carrierDebtToShop)})`
-                      : ''}
-                  </span>
-                </button>
-                <button
-                  type="button"
                   className="wms-btn wms-btn-default"
                   onClick={() => navigate('/accountant/cod-reconciliation')}
                 >
                   <ArrowLeftRight size={14} /> Đối soát tự động API GHN
                 </button>
-                {(carrierDebtData.metrics?.shopDebtToCarrier || 0) > 0 && (
-                  <button
-                    type="button"
-                    className="wms-btn wms-btn-primary"
-                    style={{
-                      backgroundColor: '#DC2626',
-                      borderColor: '#B91C1C',
-                      color: '#FFFFFF',
-                      fontWeight: 600,
-                    }}
-                    onClick={handleOpenSettleShippingModal}
-                    title="Xác nhận Cửa hàng đã chuyển khoản thanh toán cước phí vận chuyển cho GHN và ghi nhận Phiếu Chi"
-                  >
-                    <CreditCard size={14} /> Xác nhận thanh toán cước GHN
-                  </button>
-                )}
               </div>
             </div>
 
@@ -884,9 +848,9 @@ const SupplierDebtPage = () => {
                       gap: '4px',
                     }}
                     onClick={() => setShowDeliveredOrdersModal(true)}
-                    title="Xem chi tiết danh sách các đơn hàng tiền mặt cấu thành khoản 1.990.000 ₫ này"
+                    title={`Xem chi tiết danh sách các đơn hàng tiền mặt cấu thành khoản ${formatVnd(carrierDebtData.metrics?.totalCodCollected)} này`}
                   >
-                    <Eye size={11} /> Chi tiết {carrierDebtData.deliveredOrders?.length || carrierDebtData.metrics?.deliveredCodOrdersCount || 4} đơn tiền mặt
+                    <Eye size={11} /> Chi tiết {carrierDebtData.deliveredOrders?.length ?? carrierDebtData.metrics?.deliveredCodOrdersCount ?? 0} đơn tiền mặt
                   </button>
                 </div>
                 <div style={{ fontSize: '18px', fontWeight: 800, color: '#0284C7', marginTop: '4px' }}>
@@ -902,7 +866,7 @@ const SupplierDebtPage = () => {
                   }}
                   onClick={() => setShowDeliveredOrdersModal(true)}
                 >
-                  Tổng hợp từ <strong>{carrierDebtData.deliveredOrders?.length || carrierDebtData.metrics?.deliveredCodOrdersCount || 4} đơn</strong> tiền mặt giao thành công (Nhấn xem)
+                  Tổng hợp từ <strong>{carrierDebtData.deliveredOrders?.length ?? carrierDebtData.metrics?.deliveredCodOrdersCount ?? 0} đơn</strong> tiền mặt giao thành công (Nhấn xem)
                 </div>
               </div>
 
@@ -916,6 +880,12 @@ const SupplierDebtPage = () => {
                 </div>
                 <div className="wms-helper-text" style={{ fontSize: '11px' }}>
                   Tính trên tất cả {carrierDebtData.metrics?.totalOrdersCount || 0} đơn giao
+                  {(carrierDebtData.metrics?.returnInboundCount || 0) > 0 && (
+                    <>
+                      {' '}• Gồm {carrierDebtData.metrics.returnInboundCount} chiều hoàn đổi/trả (
+                      {formatVnd(carrierDebtData.metrics.returnShippingFeePerOrder ?? 19000)}/đơn)
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -1241,35 +1211,6 @@ const SupplierDebtPage = () => {
               >
                 <History size={15} />
                 <span>Xem lịch sử thanh toán & đối soát ({carrierDebtData.settlementHistory?.length || 0})</span>
-              </button>
-
-              {(carrierDebtData.metrics?.shopDebtToCarrier || 0) > 0 && (
-                <button
-                  type="button"
-                  className="wms-btn wms-btn-primary"
-                  style={{ backgroundColor: '#DC2626', color: '#FFFFFF', borderColor: '#B91C1C', fontWeight: 700, padding: '7px 14px' }}
-                  onClick={handleOpenSettleShippingModal}
-                  title="Xác nhận Cửa hàng thanh toán cước phí còn nợ cho GHN"
-                >
-                  <CreditCard size={15} />
-                  <span>Xác nhận thanh toán cước ({formatVnd(carrierDebtData.metrics?.shopDebtToCarrier)})</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                className="wms-btn wms-btn-primary"
-                style={{ backgroundColor: '#15803D', color: '#FFFFFF', borderColor: '#166534', fontWeight: 700, padding: '7px 14px' }}
-                onClick={handleOpenSettleCodModal}
-                title="Xác nhận GHN đã chuyển tiền thanh toán COD về tài khoản và tất toán công nợ hiện tại về 0 ₫"
-              >
-                <CreditCard size={15} />
-                <span>
-                  Xác nhận nhận tiền COD
-                  {(carrierDebtData.metrics?.carrierDebtToShop || 0) > 0
-                    ? ` (${formatVnd(carrierDebtData.metrics?.carrierDebtToShop)})`
-                    : ''}
-                </span>
               </button>
             </div>
           </section>
@@ -2271,29 +2212,6 @@ const SupplierDebtPage = () => {
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <button
-                  type="button"
-                  className="wms-btn wms-btn-primary"
-                  style={{
-                    backgroundColor: '#15803D',
-                    borderColor: '#166534',
-                    color: '#FFFFFF',
-                    fontWeight: 600,
-                  }}
-                  onClick={() => {
-                    setShowSettlementHistoryModal(false);
-                    handleOpenSettleCodModal();
-                  }}
-                  title="Xác nhận GHN đã chuyển tiền thanh toán COD về tài khoản và tất toán công nợ"
-                >
-                  <CreditCard size={14} />
-                  <span>
-                    Xác nhận nhận tiền
-                    {(carrierDebtData.metrics?.carrierDebtToShop || 0) > 0
-                      ? ` (${formatVnd(carrierDebtData.metrics?.carrierDebtToShop)})`
-                      : ''}
-                  </span>
-                </button>
                 <button
                   type="button"
                   className="wms-btn wms-btn-default wms-btn-xs"

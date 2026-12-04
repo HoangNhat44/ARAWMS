@@ -18,8 +18,8 @@ const flexibleAuth = async (req, res, next) => {
     _id: '507f1f77bcf86cd799439011',
     username: 'accountant_user',
     fullName: 'Kế toán kho',
-    roleCode: 'ACCOUNTANT',
-    roles: ['ACCOUNTANT', 'OWNER'],
+    roleCode: 'WAREHOUSE_ACCOUNTANT',
+    roles: ['WAREHOUSE_ACCOUNTANT', 'OWNER'],
   };
   next();
 };

@@ -4,6 +4,7 @@
  * Chức năng: OWNER-EXT-02..05; [BR: GBR-08]/[BR: GBR-09]/[BR: GBR-14]/[BR: GBR-15]/[BR: GBR-22] - Lưu cấu hình và ngưỡng từng mặt hàng.
  */
 import SystemSetting from '../../../models/SystemSetting.model.js';
+import ShippingCarrier from '../../../models/ShippingCarrier.model.js';
 import RawMaterial from '../../../models/RawMaterial.model.js';
 import Sku from '../../../models/Sku.model.js';
 import { ENV } from '../../../config/env.js';
@@ -22,7 +23,7 @@ export const publicSettings = (doc) => ({ revision: doc.revision || 0,
   defaultFifoAgingAlertDays: doc.defaultFifoAgingAlertDays,
   minorStocktakeVarianceLimitQty: doc.minorStocktakeVarianceLimitQty,
   minorStocktakeVarianceLimitValue: doc.minorStocktakeVarianceLimitValue,
-  returnSurchargePercent: doc.returnSurchargePercent, returnPolicyNotes: doc.returnPolicyNotes || '', updatedAt: doc.updatedAt,
+  returnSurchargePercent: doc.returnSurchargePercent, returnInboundShippingFee: doc.returnInboundShippingFee ?? 19000, returnPolicyNotes: doc.returnPolicyNotes || '', updatedAt: doc.updatedAt,
   integrations: { facebookPageId: doc.integrations?.facebookPageId || '',
     ghnEnabled: doc.integrations?.ghnEnabled !== false, ghnShopId: doc.integrations?.ghnShopId || ENV.GHN.SHOP_ID,
     ghnTokenConfigured: Boolean(doc.integrations?.ghnToken || ENV.GHN.TOKEN),
@@ -48,6 +49,12 @@ export const updateSettings = async (req) => {
     }
     doc.revision = expectedVersion + 1; doc.updatedBy = req.user._id;
     await doc.save({ session });
+    if (Object.hasOwn(data, 'returnInboundShippingFee')) {
+      await ShippingCarrier.updateMany(
+        { carrierCode: 'GHN' },
+        { $set: { baseShippingFee: data.returnInboundShippingFee } }
+      ).session(session);
+    }
     const after = publicSettings(doc);
     await ownerAudit(req, session, 'System Administration', 'System Settings', `CONFIGURE_${req.params.section.toUpperCase()}`,
       { collection: 'system_settings', id: doc._id, code: doc.settingKey }, before, { ...after, changedFields: Object.keys(data) });

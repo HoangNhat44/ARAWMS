@@ -3,7 +3,7 @@ import * as notificationService from './notification.service.js';
 import { httpError } from '../../common/utils/httpError.js';
 
 // Role và user luôn lấy từ phiên đăng nhập để không đọc được thông báo của role/người khác.
-const viewer = (req) => ({ role: req.user?.roleCode || 'ACCOUNTANT', userId: req.user?._id || null });
+const viewer = (req) => ({ role: req.user?.roleCode || 'WAREHOUSE_ACCOUNTANT', userId: req.user?._id || null });
 
 export const getNotifications = async (req, res, next) => {
   try {

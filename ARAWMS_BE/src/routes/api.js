@@ -83,19 +83,19 @@ router.post('/test/flow-simulate', (req, res, next) => {
 });
 
 // Supplier & Contract Procurement routes (Accountant UC 01-06)
-router.use('/supplier-contracts', authenticate, authorizeRole('ACCOUNTANT', 'OWNER'));
+router.use('/supplier-contracts', authenticate, authorizeRole('WAREHOUSE_ACCOUNTANT', 'OWNER'));
 router.use('/supplier-contracts', contractWorkspaceRoutes);
 router.use('/supplier-contracts', inboundPlanningRoutes);
 router.use('/supplier-contracts', deviationResolutionRoutes);
 
 // Accounts Payable / Payment Voucher routes (Accountant UC 08 / UC 15)
-router.use('/payment-vouchers', authenticate, authorizeRole('ACCOUNTANT', 'OWNER'), accountsPayableRoutes);
+router.use('/payment-vouchers', authenticate, authorizeRole('WAREHOUSE_ACCOUNTANT', 'OWNER'), accountsPayableRoutes);
 
 // COD Reconciliation routes (Accountant UC 16–17)
-router.use('/financial/cod-reconciliation', authenticate, authorizeRole('ACCOUNTANT', 'OWNER'), codReconciliationRoutes);
+router.use('/financial/cod-reconciliation', authenticate, authorizeRole('WAREHOUSE_ACCOUNTANT', 'OWNER'), codReconciliationRoutes);
 
 // Debt Management routes (Supplier Debt AP & Carrier Debt AR)
-router.use('/financial/debts', authenticate, authorizeRole('ACCOUNTANT', 'OWNER'), debtManagementRoutes);
+router.use('/financial/debts', authenticate, authorizeRole('WAREHOUSE_ACCOUNTANT', 'OWNER'), debtManagementRoutes);
 
 // Product Inventory Valuation routes (Accountant UC 10 - View Total Inventory Valuation)
 router.use('/financial/inventory-valuation', productValuationRoutes);
@@ -104,10 +104,10 @@ router.use('/financial/inventory-valuation', productValuationRoutes);
 router.use('/financial/raw-material-valuation', rawMaterialValuationRoutes);
 
 // Accountant Dashboard Summary & Period Comparison API
-router.use('/financial/dashboard', authenticate, authorizeRole('ACCOUNTANT', 'OWNER'), accountantDashboardRoutes);
+router.use('/financial/dashboard', authenticate, authorizeRole('WAREHOUSE_ACCOUNTANT', 'OWNER'), accountantDashboardRoutes);
 
 // Cash Flow Reports (Real-time & Periodic Accountant -> Owner Reports)
-router.use('/financial/cash-flow-reports', authenticate, authorizeRole('ACCOUNTANT', 'OWNER'), cashFlowReportRoutes);
+router.use('/financial/cash-flow-reports', authenticate, authorizeRole('WAREHOUSE_ACCOUNTANT', 'OWNER'), cashFlowReportRoutes);
 
 // ====================================================================
 // MAJOR FEATURE 1: CONVERSATIONAL COMMERCE

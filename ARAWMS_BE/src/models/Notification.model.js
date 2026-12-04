@@ -83,10 +83,10 @@ const notificationSchema = new Schema(
         'WAREHOUSE_STAFF',
         'GARMENT_TECHNICIAN',
         'SELLER',
-        'ACCOUNTANT',
+        'WAREHOUSE_ACCOUNTANT',
         'ALL',
       ],
-      default: 'ACCOUNTANT',
+      default: 'WAREHOUSE_ACCOUNTANT',
       index: true,
     },
 

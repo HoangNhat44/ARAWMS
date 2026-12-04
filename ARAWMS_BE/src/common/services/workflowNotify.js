@@ -10,7 +10,7 @@ import { publishRealtime } from './realtime.js';
 
 /** Trang mặc định của từng role khi bấm vào thông báo. */
 export const ROLE_PAGES = {
-  ACCOUNTANT: {
+  WAREHOUSE_ACCOUNTANT: {
     inboundPlans: '/accountant/inbound-plans',
     deviations: '/accountant/contract-deviations',
     materialValuation: '/accountant/inventory-valuation',

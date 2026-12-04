@@ -487,7 +487,7 @@ export const verifyInboundPlan = async (planId, payload = {}, user) => {
         title: `⚠️ Sai lệch giao nhận: ${plan.planCode}${batchNoteStr}`,
         message: `KCS ${techNameStr} đã báo cáo sai lệch khi nghiệm thu kế hoạch ${plan.planCode}${batchNoteStr} (HĐ: ${contractCodeStr} - ${supplierNameStr}). Lý do: ${deviationSummary.trim()}`,
         type: 'CONTRACT_DEVIATION',
-        recipientRole: 'ACCOUNTANT',
+        recipientRole: 'WAREHOUSE_ACCOUNTANT',
         targetUrl: `/accountant/contract-deviations?planCode=${encodeURIComponent(plan.planCode)}&planId=${plan._id}`,
         metadata: {
           planId: plan._id,
@@ -511,7 +511,7 @@ export const verifyInboundPlan = async (planId, payload = {}, user) => {
   publishRealtime('inbound-plan:changed', { planId: String(plan._id), planCode: plan.planCode, status: plan.status });
   if (isMatchedWithPlan) {
     notifyWorkflow({ actor: user, type: 'QC_INSPECTION',
-      roles: { ACCOUNTANT: `${ROLE_PAGES.ACCOUNTANT.inboundPlans}?planCode=${encodeURIComponent(plan.planCode)}` },
+      roles: { WAREHOUSE_ACCOUNTANT: `${ROLE_PAGES.WAREHOUSE_ACCOUNTANT.inboundPlans}?planCode=${encodeURIComponent(plan.planCode)}` },
       title: `KCS nghiệm thu đạt: ${plan.planCode}${targetBatch ? ` (Đợt ${targetBatch.batchNumber})` : ''}`,
       message: `${user?.fullName || 'Nhân viên kỹ thuật'} đã nghiệm thu kế hoạch ${plan.planCode} khớp với kế hoạch, hàng được chuyển kho nhập.`,
       metadata: { planId: String(plan._id), planCode: plan.planCode } });

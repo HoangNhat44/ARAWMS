@@ -6,7 +6,6 @@ import {
   Clock,
   ShieldAlert,
   X,
-  Sparkles,
   FileText,
   AlertCircle,
 } from 'lucide-react';
@@ -56,7 +55,6 @@ const CodReconciliationPage = () => {
 
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
-  const [seeding, setSeeding] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
   // Filters
@@ -164,28 +162,6 @@ const CodReconciliationPage = () => {
     }
   };
 
-  // Nút 2: Khởi tạo 5 đơn hàng mẫu (4 đơn tiền mặt + 1 chuyển khoản) để kiểm chứng
-  // [UC-115] Khởi tạo 5 đơn hàng mẫu (4 COD + 1 chuyển khoản) phục vụ kiểm thử luồng đối soát GHN
-  const handleSeedSample = async () => {
-    try {
-      setSeeding(true);
-      setFeedback(null);
-      const res = await accountantProcurementApi.seedSampleCodOrders();
-      setFeedback({
-        type: 'success',
-        text: res.message,
-      });
-      await loadData();
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        text: err.response?.data?.message || 'Không thể khởi tạo đơn mẫu.',
-      });
-    } finally {
-      setSeeding(false);
-    }
-  };
-
   // Mở modal nhập lý do và chọn nguyên nhân sai lệch
   const handleOpenResolveModal = (item) => {
     setResolveModalItem(item);
@@ -265,23 +241,12 @@ const CodReconciliationPage = () => {
         <div className="wms-row-actions ara-cod-header-actions">
           <button
             type="button"
-            className="wms-btn wms-btn-default"
-            onClick={handleSeedSample}
-            disabled={seeding || syncing}
-            title="Tạo nhanh 6 đơn mẫu (3 đơn giao thành công, 1 đơn hoàn hàng, 1 đơn chuyển khoản, 1 đơn đang giao) để kiểm chứng tự động hóa"
-          >
-            <Sparkles size={16} />
-            {seeding ? 'Đang tạo mẫu...' : 'Tạo 6 đơn mẫu'}
-          </button>
-
-          <button
-            type="button"
             className="wms-btn wms-btn-primary"
             onClick={handleSyncGhn}
-            disabled={syncing || seeding}
+            disabled={syncing}
           >
             <RefreshCw size={16} className={syncing ? 'wms-spin' : ''} />
-            {syncing ? 'Đang gọi API GHN đối soát...' : 'Thực thi Đối soát Tự động (API GHN)'}
+            {syncing ? 'Đang gọi API GHN đối soát...' : 'Thực thi Đối soát'}
           </button>
         </div>
       </section>

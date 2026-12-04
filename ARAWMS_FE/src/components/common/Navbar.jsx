@@ -34,7 +34,7 @@ const workspaceNav = new Map([
   ['GARMENT_TECHNICIAN', { label: 'Kỹ thuật may', icon: ShieldCheck }],
   ['WAREHOUSE_MANAGER', { label: 'Quản lý kho', icon: SlidersHorizontal }],
   ['WAREHOUSE_STAFF', { label: 'Nhân viên kho', icon: Box }],
-  ['ACCOUNTANT', { label: 'Kế toán', icon: Calculator }],
+  ['WAREHOUSE_ACCOUNTANT', { label: 'Kế toán', icon: Calculator }],
 ]);
 export default function Navbar() {
   const { user, logout } = useAuth();

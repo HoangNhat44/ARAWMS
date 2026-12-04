@@ -44,7 +44,7 @@ const announceFinishedGoodsReceipt = (document, sourceTicket, hasAllocation, act
     title: `Kho đã nhận phiếu ${sourceTicket.ticketCode || code}`,
     message: `Quản lý kho đã nhập kho ${document.totalQuantity} sản phẩm theo phiếu ${sourceTicket.ticketCode || ''} (chứng từ ${code}).` });
   notifyWorkflow({ actor, type: 'INBOUND_REQUEST', metadata,
-    roles: { ACCOUNTANT: ROLE_PAGES.ACCOUNTANT.productValuation },
+    roles: { WAREHOUSE_ACCOUNTANT: ROLE_PAGES.WAREHOUSE_ACCOUNTANT.productValuation },
     title: `Nhập kho thành phẩm: ${code}`,
     message: `Kho thành phẩm vừa nhập ${document.totalQuantity} sản phẩm. Giá trị tồn kho thành phẩm đã thay đổi.` });
 };

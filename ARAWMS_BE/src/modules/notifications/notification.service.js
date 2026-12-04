@@ -14,7 +14,7 @@ export const createNotification = async (payload) => {
     message: payload.message,
     type: payload.type || 'SYSTEM_ANNOUNCEMENT',
     priority: payload.priority || 'NORMAL',
-    recipientRole: payload.recipientRole || 'ACCOUNTANT',
+    recipientRole: payload.recipientRole || 'WAREHOUSE_ACCOUNTANT',
     recipientUserId: payload.recipientUserId || null,
     senderUserId: payload.senderUserId || null,
     senderRole: payload.senderRole || 'SYSTEM',
@@ -70,7 +70,7 @@ export const syncMissingDeviationNotifications = async () => {
           message: `KCS đã báo cáo sai lệch khi nghiệm thu kế hoạch ${plan.planCode} (HĐ: ${contractCodeStr} - ${supplierNameStr}). Lý do: ${summary}`,
           type: 'CONTRACT_DEVIATION',
           priority: 'HIGH',
-          recipientRole: 'ACCOUNTANT',
+          recipientRole: 'WAREHOUSE_ACCOUNTANT',
           recipientUserId: null,
           targetUrl: `/accountant/contract-deviations?planCode=${encodeURIComponent(plan.planCode)}&planId=${plan._id}`,
           metadata: {
@@ -108,7 +108,7 @@ export const syncMissingDeviationNotifications = async () => {
             type: 'CONTRACT_DEVIATION',
             priority: 'URGENT',
             recipientRole: 'OWNER',
-            senderRole: 'ACCOUNTANT',
+            senderRole: 'WAREHOUSE_ACCOUNTANT',
             targetUrl: `/owner/deviations/${plan._id}`,
             metadata: {
               planId: plan._id,
@@ -143,9 +143,9 @@ const recipientConditions = (role, userId) => {
  * Lấy danh sách thông báo theo vai trò và/hoặc userId
  */
 export const listNotifications = async (query = {}, currentUser = null) => {
-  const role = query.role || currentUser?.roleCode || currentUser?.roles?.[0] || 'ACCOUNTANT';
+  const role = query.role || currentUser?.roleCode || currentUser?.roles?.[0] || 'WAREHOUSE_ACCOUNTANT';
   // Đồng bộ sai lệch KCS cũ chỉ cần cho Kế toán / Owner
-  if (['ACCOUNTANT', 'OWNER'].includes(role)) await syncMissingDeviationNotifications();
+  if (['WAREHOUSE_ACCOUNTANT', 'OWNER'].includes(role)) await syncMissingDeviationNotifications();
 
   const userId = query.userId || currentUser?._id;
   const limit = Math.min(100, Math.max(1, Number(query.limit) || 30));
@@ -198,7 +198,7 @@ export const markNotificationAsRead = async (notificationId, userId = null) => {
 /**
  * Đánh dấu toàn bộ thông báo của vai trò là đã đọc
  */
-export const markAllNotificationsAsRead = async (role = 'ACCOUNTANT', userId = null) => {
+export const markAllNotificationsAsRead = async (role = 'WAREHOUSE_ACCOUNTANT', userId = null) => {
   const filter = { $or: recipientConditions(role, userId), isRead: false, isDeleted: false };
 
   await Notification.updateMany(filter, { isRead: true, readAt: new Date() });

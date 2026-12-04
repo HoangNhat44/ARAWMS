@@ -11,7 +11,7 @@ const fields = {
   api: ['ghnEnabled', 'ghnToken', 'ghnShopId', 'facebookPageId', 'facebookVerifyToken', 'facebookPageAccessToken'],
   fabric: ['defaultFabricLeftoverThresholdMeters'],
   inventory: ['defaultFifoAgingAlertDays', 'minorStocktakeVarianceLimitQty', 'minorStocktakeVarianceLimitValue'],
-  returns: ['returnSurchargePercent', 'returnPolicyNotes'],
+  returns: ['returnSurchargePercent', 'returnInboundShippingFee', 'returnPolicyNotes'],
 };
 export const secretFields = ['ghnToken', 'facebookVerifyToken', 'facebookPageAccessToken'];
 /**
@@ -44,7 +44,8 @@ export const validateSettings = (section, body) => {
       data[key] = value;
     } else {
       const limits = { ghnShopId: [1, 2147483647, true], defaultFabricLeftoverThresholdMeters: [0.01, 10000, false],
-        defaultFifoAgingAlertDays: [1, 3650, true], minorStocktakeVarianceLimitQty: [0, 1e9, false], minorStocktakeVarianceLimitValue: [0, 1e12, false] };
+        defaultFifoAgingAlertDays: [1, 3650, true], minorStocktakeVarianceLimitQty: [0, 1e9, false], minorStocktakeVarianceLimitValue: [0, 1e12, false],
+        returnInboundShippingFee: [0, 1e7, true] };
       data[key] = numberField(value, key, ...limits[key]);
     }
   }

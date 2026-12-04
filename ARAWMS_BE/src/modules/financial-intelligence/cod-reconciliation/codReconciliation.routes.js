@@ -19,8 +19,5 @@ router.get('/red-flags', controller.getRedFlagDiscrepancies);
 // 4. Xử lý & chốt điều chỉnh sai lệch COD
 router.post('/disputes/:itemId', validateResolveDisputeRequest, controller.resolveDispute);
 
-// 5. Nút bấm tạo 5 đơn hàng mẫu (4 đơn tiền mặt + 1 đơn chuyển khoản) phục vụ test
-router.post('/seed-sample', controller.seedSampleOrders);
-
 export default router;
 

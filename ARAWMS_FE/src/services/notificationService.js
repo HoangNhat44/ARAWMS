@@ -47,7 +47,7 @@ export const notificationService = {
     return res;
   },
 
-  markAllAsRead: async (role = 'ACCOUNTANT') => {
+  markAllAsRead: async (role = 'WAREHOUSE_ACCOUNTANT') => {
     const res = await api.patch('/notifications/mark-all-read', { role });
     return res;
   },

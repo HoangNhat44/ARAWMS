@@ -9,6 +9,8 @@ import {
   CodReconciliationBatch,
   CodReconciliationItem,
 } from '../../../models/index.js';
+import ReturnRequest from '../../../models/ReturnRequest.model.js';
+import SystemSetting from '../../../models/SystemSetting.model.js';
 
 /**
  * 1. LẤY TỔNG QUAN CÔNG NỢ NHÀ CUNG CẤP (SUPPLIER DEBT OVERVIEW & AGING)
@@ -296,15 +298,27 @@ export const getCarrierDebtOverview = async () => {
     ],
   };
 
-  const [orders, reconciliationBatches] = await Promise.all([
+  const [orders, reconciliationBatches, sysSetting, returnInboundCount] = await Promise.all([
     SalesOrder.find(carrierQuery)
-      .select('orderCode status warehouseFulfillment financialSummary codReconciliationStatus isCodSettled codSettledAt codSettlementVoucherId isShippingFeeSettled shippingFeeSettledAt shippingFeeSettlementVoucherId createdAt')
+      .select('orderCode orderType status warehouseFulfillment financialSummary codReconciliationStatus isCodSettled codSettledAt codSettlementVoucherId isShippingFeeSettled shippingFeeSettledAt shippingFeeSettlementVoucherId createdAt')
       .lean(),
     CodReconciliationBatch.find()
       .sort({ createdAt: -1 })
       .limit(7)
       .lean(),
+    SystemSetting.findOne({ settingKey: 'GLOBAL_CONFIG', isDeleted: { $ne: true } })
+      .select('returnInboundShippingFee')
+      .lean(),
+    ReturnRequest.countDocuments({
+      isDeleted: { $ne: true },
+      status: { $ne: 'REJECTED' },
+      returnType: { $in: ['RETURN_FOR_REFUND', 'EXCHANGE_PRODUCT'] },
+    }),
   ]);
+
+  const carrierFeePerOrder = Number(sysSetting?.returnInboundShippingFee ?? carrier?.baseShippingFee ?? 19000);
+  const returnShippingFeePerOrder = carrierFeePerOrder;
+  const totalReturnShippingFee = returnInboundCount * carrierFeePerOrder;
 
   let totalOrdersCount = orders.length;
   let deliveredOrdersCount = 0;
@@ -315,13 +329,16 @@ export const getCarrierDebtOverview = async () => {
 
   let totalCodCollected = 0;     // GHN đã thu hộ thành công CHƯA TẤT TOÁN (Phải thu)
   let totalPendingCod = 0;        // Đang trên đường giao
-  let totalShippingFee = 0;       // Tổng cước phí vận chuyển của các đơn CHƯA TẤT TOÁN (Phải trả)
+  let totalShippingFee = totalReturnShippingFee; // Bao gồm cước chiều hoàn về kho của đơn đổi & trả
   let redFlagDiscrepancyCount = 0;
   let totalDiscrepancyAmount = 0;
 
   orders.forEach((o) => {
-    const fee = Number(o.financialSummary?.shippingFee ?? carrier?.baseShippingFee ?? 19000);
+    // Áp dụng mức phí ĐVVC do Chủ cửa hàng cấu hình (mặc định 19.000đ/đơn) cho mọi đơn hàng
+    const fee = carrierFeePerOrder;
     const feeUnsettled = !o.isShippingFeeSettled;
+    // Chiều gửi hàng mới của đơn đổi hàng (EXCHANGE_ORDER) khách chịu phí ship -> không trừ vào công nợ ship của shop
+    const isExchangeOutbound = o.orderType === 'EXCHANGE_ORDER';
     
     // Quy tắc tính tiền COD theo bên chịu trách nhiệm sai lệch:
     // - Lệch do ARA Store (resolvedFaultParty === 'ARA_STORE'): Tính theo bên Vận chuyển GHN báo thu (actualCodAmount)
@@ -340,18 +357,18 @@ export const getCarrierDebtOverview = async () => {
           totalCodCollected += cod;
         }
       }
-      if (feeUnsettled) {
+      if (feeUnsettled && !isExchangeOutbound) {
         totalShippingFee += fee;
       }
     } else if (['RETURNED', 'RETURN_COMPLETED', 'CANCELLED'].includes(o.status)) {
       returnedOrdersCount++;
-      if (feeUnsettled) {
+      if (feeUnsettled && !isExchangeOutbound) {
         totalShippingFee += fee;
       }
     } else if (o.status === 'HANDED_OVER_CARRIER' || o.status === 'CARRIER_PICKED_UP') {
       inTransitOrdersCount++;
       totalPendingCod += cod;
-      if (feeUnsettled) {
+      if (feeUnsettled && !isExchangeOutbound) {
         totalShippingFee += fee;
       }
     } else {
@@ -490,7 +507,10 @@ export const getCarrierDebtOverview = async () => {
   }));
 
   return {
-    carrier: carrier || { carrierCode: 'GHN', carrierName: 'Giao Hàng Nhanh' },
+    carrier: {
+      ...(carrier || { carrierCode: 'GHN', carrierName: 'Giao Hàng Nhanh' }),
+      baseShippingFee: carrierFeePerOrder,
+    },
     metrics: {
       totalOrdersCount,
       deliveredOrdersCount,
@@ -500,7 +520,10 @@ export const getCarrierDebtOverview = async () => {
       otherOrdersCount,
       totalCodCollected,        // Phải thu từ đơn giao thành công chưa tất toán
       totalPendingCod,          // COD dự kiến từ đơn đang giao
-      totalShippingFee,         // Cước phí vận chuyển chưa tất toán
+      totalShippingFee,         // Cước phí vận chuyển chưa tất toán (gồm cước chiều hoàn về kho)
+      returnShippingFeePerOrder,
+      returnInboundCount,
+      totalReturnShippingFee,
       netAmount,                // Tổng thực nhận sau bù trừ (Dương: GHN nợ Shop, Âm: Shop nợ GHN)
       carrierDebtToShop,        // Số tiền GHN nợ Shop (Thực nhận COD)
       shopDebtToCarrier,        // Số tiền Shop nợ GHN (Cước phí vận chuyển)

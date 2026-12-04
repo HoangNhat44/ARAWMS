@@ -31,7 +31,7 @@ function SettingsForm({ section, data, onDone }) {
   const initial = section === 'api' ? { ...data.integrations, ghnToken: '', facebookVerifyToken: '', facebookPageAccessToken: '' }
     : section === 'fabric' ? { defaultFabricLeftoverThresholdMeters: data.defaultFabricLeftoverThresholdMeters }
       : section === 'inventory' ? { defaultFifoAgingAlertDays: data.defaultFifoAgingAlertDays, minorStocktakeVarianceLimitQty: data.minorStocktakeVarianceLimitQty, minorStocktakeVarianceLimitValue: data.minorStocktakeVarianceLimitValue }
-        : { returnSurchargePercent: 10, returnPolicyNotes: data.returnPolicyNotes };
+        : { returnSurchargePercent: 10, returnInboundShippingFee: data.returnInboundShippingFee ?? 19000, returnPolicyNotes: data.returnPolicyNotes };
   const [form, setForm] = useState(initial); const [resetKeys, setResetKeys] = useState({}); const [error, setError] = useState(''); const [saving, setSaving] = useState(false);
   /** Tạo ô nhập số với ràng buộc riêng cho từng ngưỡng cấu hình. */
   const numeric = (key, title, min, max, step = '1') => <WmsField key={key}>{title}<WmsInput type="number" required min={min} max={max} step={step} disabled={saving} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></WmsField>;
@@ -39,13 +39,17 @@ function SettingsForm({ section, data, onDone }) {
     event.preventDefault(); setError('');
     const body = { expectedVersion: data.revision };
     // Chỉ gửi trường của nhóm đang sửa, không gửi các cờ trạng thái do BE trả về.
-    const numericFields = ['ghnShopId', 'defaultFabricLeftoverThresholdMeters', 'defaultFifoAgingAlertDays', 'minorStocktakeVarianceLimitQty', 'minorStocktakeVarianceLimitValue'];
+    const numericFields = ['ghnShopId', 'defaultFabricLeftoverThresholdMeters', 'defaultFifoAgingAlertDays', 'minorStocktakeVarianceLimitQty', 'minorStocktakeVarianceLimitValue', 'returnInboundShippingFee'];
     for (const [key, value] of Object.entries(form)) {
       if (key.endsWith('Configured')) continue;
       if (['ghnToken', 'facebookVerifyToken', 'facebookPageAccessToken'].includes(key)) { if (resetKeys[key]) body[key] = null; else if (value) body[key] = value; }
       else body[key] = numericFields.includes(key) ? Number(value) : value;
     }
     if (Object.values(body).some((value) => typeof value === 'number' && !Number.isFinite(value))) { setError('Cần nhập số hợp lệ.'); return; }
+    if (section === 'returns' && (!Number.isInteger(body.returnInboundShippingFee) || body.returnInboundShippingFee < 0 || body.returnInboundShippingFee > 1e7)) {
+      setError('Phí vận chuyển ĐVVC thu của cửa hàng phải là số nguyên từ 0 đến 10.000.000 đồng.');
+      return;
+    }
     if (body.returnPolicyNotes?.length > 2000) { setError('Nội dung chính sách tối đa 2000 ký tự.'); return; }
     setSaving(true);
     try { const response = await ownerService.saveSettings(section, body); onDone(response.message); }
@@ -62,7 +66,11 @@ function SettingsForm({ section, data, onDone }) {
     {section === 'fabric' && <>{numeric('defaultFabricLeftoverThresholdMeters', 'Chiều dài tối thiểu thu hồi (mét)', 0.01, 10000, '0.01')}<p>Vải dư từ ngưỡng này trở lên phải thu hồi với mã cuộn mới; dưới ngưỡng được phân loại phế liệu. Mặc định 2 mét.</p></>}
     {section === 'inventory' && <><div className="owner-form-grid">{numeric('defaultFifoAgingAlertDays', 'Ngày cảnh báo tồn lâu mặc định', 1, 3650)}{numeric('minorStocktakeVarianceLimitQty', 'Giới hạn chênh lệch nhỏ theo số lượng', 0, 1e9, 'any')}{numeric('minorStocktakeVarianceLimitValue', 'Giới hạn chênh lệch nhỏ theo giá trị (đồng)', 0, 1e12, 'any')}</div><p>Chủ cửa hàng duyệt khi vượt một trong hai ngưỡng hoặc có kế hoạch xử lý hàng tồn lâu.</p></>}
     {section === 'returns' && <><p>Lỗi khách chịu phụ phí 10% giá trị hàng và phí vận chuyển nếu có. Lỗi sản xuất/giao sai hoàn 100% giá trị hàng, không khấu trừ phụ phí hoặc phí vận chuyển.</p>
-      <WmsField>Phụ phí lỗi khách (%)<WmsInput readOnly type="number" value={10} /></WmsField><WmsField>Nội dung bổ sung chính sách<WmsTextArea maxLength={2000} disabled={saving} value={form.returnPolicyNotes} onChange={(e) => setForm({ ...form, returnPolicyNotes: e.target.value })} /></WmsField></>}
+      <div className="owner-form-grid">
+        <WmsField>Phụ phí lỗi khách (%)<WmsInput readOnly type="number" value={10} /></WmsField>
+        {numeric('returnInboundShippingFee', 'Phí vận chuyển ĐVVC thu của cửa hàng (đồng/đơn)', 0, 10000000, '1000')}
+      </div>
+      <WmsField>Nội dung bổ sung chính sách<WmsTextArea maxLength={2000} disabled={saving} value={form.returnPolicyNotes} onChange={(e) => setForm({ ...form, returnPolicyNotes: e.target.value })} /></WmsField></>}
     <WmsButton className="btn-ara-primary" disabled={saving}>{saving ? 'Đang lưu…' : 'Lưu nhóm cấu hình'}</WmsButton></form>;
 }
 

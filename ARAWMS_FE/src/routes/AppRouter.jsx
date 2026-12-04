@@ -131,7 +131,7 @@ export default function AppRouter() {
         </Route>
 
         {/* Phân hệ Kế toán (Accountant) */}
-        <Route path="/accountant/*" element={<ProtectedRoute role="ACCOUNTANT"><AccountantRoutes /></ProtectedRoute>} />
+        <Route path="/accountant/*" element={<ProtectedRoute role="WAREHOUSE_ACCOUNTANT"><AccountantRoutes /></ProtectedRoute>} />
 
         {/* Phân hệ Quản lý kho và Nhân viên kho (routes/WarehouseRoutes.jsx) */}
         {warehouseManagerRoutes(ProtectedRoute)}
