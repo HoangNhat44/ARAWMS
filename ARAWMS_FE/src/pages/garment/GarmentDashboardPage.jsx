@@ -56,9 +56,9 @@ const ACTIVITY_BADGE = {
   PARTIALLY_RECEIVED: { label: 'Đang nhập một phần', bg: '#DBEAFE', color: '#1E40AF' },
   COMPLETED: { label: 'Hoàn tất', bg: '#ECFDF5', color: '#047857' },
   CANCELLED: { label: 'Đã hủy', bg: '#F3F4F6', color: '#6B7280' },
-  PASSED: { label: 'Hoàn thành công', bg: '#ECFDF5', color: '#047857' },
-  PARTIAL: { label: 'Hoàn một phần', bg: '#FFF7ED', color: '#C2410C' },
-  FAILED: { label: 'Hoàn không thành công', bg: '#FEF2F2', color: '#B91C1C' },
+  PASSED: { label: 'Đã hoàn – Đạt kiểm định', bg: '#ECFDF5', color: '#047857' },
+  PARTIAL: { label: 'Đã hoàn – Đạt một phần', bg: '#FFF7ED', color: '#C2410C' },
+  FAILED: { label: 'Đã hoàn – Không đạt', bg: '#FEF2F2', color: '#B91C1C' },
   DRAFT: { label: 'Lô nháp', bg: '#F3F4F6', color: '#374151' },
   REQUESTED: { label: 'Đã gửi Quản lý kho', bg: '#FEF3C7', color: '#B45309' },
   RECEIVED: { label: 'Đã nhập kho', bg: '#ECFDF5', color: '#047857' },
@@ -551,33 +551,33 @@ export default function GarmentDashboardPage() {
                     {data.returnKcs.passedOrders > 0 && (
                       <div
                         style={{ width: `${(data.returnKcs.passedOrders / data.returnKcs.totalOrders) * 100}%`, background: '#10B981' }}
-                        title={`Hoàn thành công: ${data.returnKcs.passedOrders} đơn`}
+                        title={`Đã hoàn – Đạt kiểm định: ${data.returnKcs.passedOrders} đơn`}
                       />
                     )}
                     {data.returnKcs.partialOrders > 0 && (
                       <div
                         style={{ width: `${(data.returnKcs.partialOrders / data.returnKcs.totalOrders) * 100}%`, background: '#F59E0B' }}
-                        title={`Hoàn một phần: ${data.returnKcs.partialOrders} đơn`}
+                        title={`Đã hoàn – Đạt một phần: ${data.returnKcs.partialOrders} đơn`}
                       />
                     )}
                     {data.returnKcs.failedOrders > 0 && (
                       <div
                         style={{ width: `${(data.returnKcs.failedOrders / data.returnKcs.totalOrders) * 100}%`, background: '#EF4444' }}
-                        title={`Hoàn không thành công: ${data.returnKcs.failedOrders} đơn`}
+                        title={`Đã hoàn – Không đạt: ${data.returnKcs.failedOrders} đơn`}
                       />
                     )}
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, textAlign: 'center', marginBottom: 14 }}>
                     <div style={{ padding: '8px', borderRadius: 8, background: '#ECFDF5' }}>
-                      <div style={{ fontSize: '0.73rem', color: '#047857', fontWeight: 600 }}>Hoàn thành công</div>
+                      <div style={{ fontSize: '0.73rem', color: '#047857', fontWeight: 600 }}>Đã hoàn – Đạt kiểm định</div>
                       <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#047857' }}>{data.returnKcs.passedOrders}</div>
                     </div>
                     <div style={{ padding: '8px', borderRadius: 8, background: '#FFF7ED' }}>
-                      <div style={{ fontSize: '0.73rem', color: '#C2410C', fontWeight: 600 }}>Hoàn một phần</div>
+                      <div style={{ fontSize: '0.73rem', color: '#C2410C', fontWeight: 600 }}>Đã hoàn – Đạt một phần</div>
                       <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#C2410C' }}>{data.returnKcs.partialOrders}</div>
                     </div>
                     <div style={{ padding: '8px', borderRadius: 8, background: '#FEF2F2' }}>
-                      <div style={{ fontSize: '0.73rem', color: '#B91C1C', fontWeight: 600 }}>Hoàn không thành công</div>
+                      <div style={{ fontSize: '0.73rem', color: '#B91C1C', fontWeight: 600 }}>Đã hoàn – Không đạt</div>
                       <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#B91C1C' }}>{data.returnKcs.failedOrders}</div>
                     </div>
                   </div>

@@ -81,15 +81,15 @@ const ORDER_STATUS_META = {
   EXCHANGE_REQUESTED: { label: 'Đang đổi hàng', bg: '#EFF6FF', color: '#1D4ED8', border: '#BFDBFE' },
   RETURN_REQUESTED: { label: 'Yêu cầu trả hàng', bg: '#FEF3C7', color: '#B45309', border: '#FDE68A' },
   RETURNED: { label: 'Đã hoàn về kho', bg: '#F3E8FF', color: '#6B21A8', border: '#E9D5FF' },
-  RETURN_COMPLETED: { label: 'Hoàn thành công', bg: '#ECFDF5', color: '#047857', border: '#A7F3D0' },
-  PARTIALLY_RETURNED: { label: 'Hoàn một phần', bg: '#FFF7ED', color: '#C2410C', border: '#FED7AA' },
-  RETURN_FAILED: { label: 'Hoàn không thành công', bg: '#FEF2F2', color: '#B91C1C', border: '#FECACA' },
+  RETURN_COMPLETED: { label: 'Đã hoàn – Đạt kiểm định', bg: '#ECFDF5', color: '#047857', border: '#A7F3D0' },
+  PARTIALLY_RETURNED: { label: 'Đã hoàn – Đạt một phần', bg: '#FFF7ED', color: '#C2410C', border: '#FED7AA' },
+  RETURN_FAILED: { label: 'Đã hoàn – Không đạt', bg: '#FEF2F2', color: '#B91C1C', border: '#FECACA' },
 };
 
 const RESULT_BADGE = {
-  PASSED: { label: 'Hoàn thành công', bg: '#ECFDF5', color: '#047857', border: '#A7F3D0' },
-  PARTIAL: { label: 'Hoàn một phần', bg: '#FFF7ED', color: '#C2410C', border: '#FED7AA' },
-  FAILED: { label: 'Hoàn không thành công', bg: '#FEF2F2', color: '#B91C1C', border: '#FECACA' },
+  PASSED: { label: 'Đã hoàn – Đạt kiểm định', bg: '#ECFDF5', color: '#047857', border: '#A7F3D0' },
+  PARTIAL: { label: 'Đã hoàn – Đạt một phần', bg: '#FFF7ED', color: '#C2410C', border: '#FED7AA' },
+  FAILED: { label: 'Đã hoàn – Không đạt', bg: '#FEF2F2', color: '#B91C1C', border: '#FECACA' },
 };
 
 const createRandomId = (prefix) => {
@@ -132,18 +132,18 @@ function previewOutcome(expectedTotalQty, units = []) {
   const passedQty = units.filter((u) => u.disposition !== 'QUARANTINE_DEFECT').length;
   const defectQty = units.filter((u) => u.disposition === 'QUARANTINE_DEFECT').length;
   if (expectedTotalQty > 0 && passedQty >= expectedTotalQty && defectQty === 0) {
-    return { code: 'RETURN_COMPLETED', label: 'Hoàn thành công', passedQty, defectQty, style: RESULT_BADGE.PASSED };
+    return { code: 'RETURN_COMPLETED', label: 'Đã hoàn – Đạt kiểm định', passedQty, defectQty, style: RESULT_BADGE.PASSED };
   }
   if (passedQty > 0) {
     return {
       code: 'PARTIALLY_RETURNED',
-      label: 'Hoàn một phần',
+      label: 'Đã hoàn – Đạt một phần',
       passedQty,
       defectQty,
       style: RESULT_BADGE.PARTIAL,
     };
   }
-  return { code: 'RETURN_FAILED', label: 'Hoàn không thành công', passedQty, defectQty, style: RESULT_BADGE.FAILED };
+  return { code: 'RETURN_FAILED', label: 'Đã hoàn – Không đạt', passedQty, defectQty, style: RESULT_BADGE.FAILED };
 }
 
 /** Displays background Cloudinary upload progress for return-unboxing recordings. */
@@ -1161,9 +1161,9 @@ export default function GarmentReturnInspectionPage() {
       >
         {[
           { label: 'Chờ phân loại & nhập kho', value: stats.pendingReviewCount, color: '#2563EB', bg: '#EFF6FF' },
-          { label: 'Hoàn thành công', value: stats.passedCount, color: '#047857', bg: '#ECFDF5' },
-          { label: 'Hoàn một phần', value: stats.partialCount, color: '#C2410C', bg: '#FFF7ED' },
-          { label: 'Hoàn không thành công', value: stats.failedCount, color: '#B91C1C', bg: '#FEF2F2' },
+          { label: 'Đã hoàn – Đạt kiểm định', value: stats.passedCount, color: '#047857', bg: '#ECFDF5' },
+          { label: 'Đã hoàn – Đạt một phần', value: stats.partialCount, color: '#C2410C', bg: '#FFF7ED' },
+          { label: 'Đã hoàn – Không đạt', value: stats.failedCount, color: '#B91C1C', bg: '#FEF2F2' },
         ].map((kpi) => (
           <div
             key={kpi.label}
@@ -1743,7 +1743,7 @@ export default function GarmentReturnInspectionPage() {
               Giai đoạn 2 — Phân loại sản phẩm &amp; Gửi yêu cầu nhập kho ({pendingReviews.length} đơn chờ)
             </h2>
             <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: '#6B7280' }}>
-              Chọn từng sản phẩm là <strong>Đạt chuẩn (nhập kho bán lại)</strong> hoặc <strong>Hàng lỗi (nhập kho hàng lỗi)</strong>. Trạng thái đơn tự động cập nhật: 100% đạt → <strong>Hoàn thành công</strong>, đạt một phần → <strong>Hoàn một phần</strong>, không có sản phẩm đạt → <strong>Hoàn không thành công</strong>.
+              Chọn từng sản phẩm là <strong>Đạt chuẩn (nhập kho bán lại)</strong> hoặc <strong>Hàng lỗi (nhập kho hàng lỗi)</strong>. Trạng thái đơn tự động cập nhật: 100% đạt → <strong>Đã hoàn – Đạt kiểm định</strong>, đạt một phần → <strong>Đã hoàn – Đạt một phần</strong>, không có sản phẩm đạt → <strong>Đã hoàn – Không đạt</strong>.
             </p>
           </div>
           {pendingReviews.length > 0 && (
@@ -1967,7 +1967,7 @@ export default function GarmentReturnInspectionPage() {
                         marginBottom: 8,
                       }}
                     >
-                      Chưa có mã vạch sản phẩm nào được quét cho đơn này (0/{expectedQty}). Nếu chốt ngay, đơn sẽ chuyển thành <strong>Hoàn không thành công</strong>.
+                      Chưa có mã vạch sản phẩm nào được quét cho đơn này (0/{expectedQty}). Nếu chốt ngay, đơn sẽ chuyển thành <strong>Đã hoàn – Không đạt</strong>.
                     </div>
                   ) : (
                     <div style={{ overflowX: 'auto', marginBottom: 10 }}>
@@ -2136,9 +2136,9 @@ export default function GarmentReturnInspectionPage() {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             {[
               { key: 'ALL', label: 'Tất cả' },
-              { key: 'PASSED', label: 'Hoàn thành công' },
-              { key: 'PARTIAL', label: 'Hoàn một phần' },
-              { key: 'FAILED', label: 'Hoàn không thành công' },
+              { key: 'PASSED', label: 'Đã hoàn – Đạt kiểm định' },
+              { key: 'PARTIAL', label: 'Đã hoàn – Đạt một phần' },
+              { key: 'FAILED', label: 'Đã hoàn – Không đạt' },
             ].map((tab) => (
               <button
                 key={tab.key}

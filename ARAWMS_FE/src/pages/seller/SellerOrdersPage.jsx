@@ -71,9 +71,9 @@ const PANCAKE_STATUSES = [
   { key: 'COMPLETED',           label: 'Hoàn thành tại quầy',               countKey: 'COMPLETED' },
   { key: 'CANCELLED',           label: 'Đã hủy',                            countKey: 'CANCELLED' },
   { key: 'RETURNED',            label: 'Đã hoàn về kho',                    countKey: 'RETURNED' },
-  { key: 'RETURN_COMPLETED',    label: 'Hoàn thành công',                   countKey: 'RETURN_COMPLETED' },
-  { key: 'PARTIALLY_RETURNED',  label: 'Hoàn một phần',                     countKey: 'PARTIALLY_RETURNED' },
-  { key: 'RETURN_FAILED',       label: 'Hoàn không thành công',             countKey: 'RETURN_FAILED' },
+  { key: 'RETURN_COMPLETED',    label: 'Đã hoàn – Đạt kiểm định',           countKey: 'RETURN_COMPLETED' },
+  { key: 'PARTIALLY_RETURNED',  label: 'Đã hoàn – Đạt một phần',            countKey: 'PARTIALLY_RETURNED' },
+  { key: 'RETURN_FAILED',       label: 'Đã hoàn – Không đạt',               countKey: 'RETURN_FAILED' },
 ];
 
 /**

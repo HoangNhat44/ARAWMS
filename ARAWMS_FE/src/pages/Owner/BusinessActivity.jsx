@@ -41,9 +41,9 @@ const orderLabels = {
   RETURN_REQUESTED: 'Đang xử lý hoàn hàng',
   EXCHANGE_REQUESTED: 'Đang xử lý đổi hàng',
   RETURNED: 'Đã hoàn về kho',
-  RETURN_COMPLETED: 'Hoàn thành công',
-  PARTIALLY_RETURNED: 'Hoàn một phần',
-  RETURN_FAILED: 'Hoàn không thành công',
+  RETURN_COMPLETED: 'Đã hoàn – Đạt kiểm định',
+  PARTIALLY_RETURNED: 'Đã hoàn – Đạt một phần',
+  RETURN_FAILED: 'Đã hoàn – Không đạt',
 };
 const stepLabels = {
   WAIT_INSPECTION: 'Chờ kiểm hàng', WAIT_RESTOCK: 'Chờ nhập lại kho',

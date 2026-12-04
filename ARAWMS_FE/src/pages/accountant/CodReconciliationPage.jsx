@@ -516,8 +516,8 @@ const CodReconciliationPage = () => {
                                   COMPLETED: 'Hoàn tất',
                                   RETURN_REQUESTED: 'Yêu cầu trả hàng',
                                   EXCHANGE_REQUESTED: 'Đang đổi hàng',
-                                  PARTIALLY_RETURNED: 'Hoàn một phần',
-                                  RETURN_FAILED: 'Hoàn thất bại',
+                                  PARTIALLY_RETURNED: 'Đã hoàn – Đạt một phần',
+                                  RETURN_FAILED: 'Đã hoàn – Không đạt',
                                 }[o.status] || 'Đang xử lý')}
                               </span>
                               <div className="wms-helper-text" style={{ fontSize: '11px', marginTop: '2px', color: 'var(--wms-secondary)' }}>

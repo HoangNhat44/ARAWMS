@@ -35,9 +35,9 @@ const ORDER_STATUSES = [
   { value: 'RETURN_REQUESTED',    label: 'Khách yêu cầu trả hàng' },
   { value: 'EXCHANGE_REQUESTED',  label: 'Đang đổi hàng' },
   { value: 'RETURNED',            label: 'Đã hoàn về kho' },
-  { value: 'RETURN_COMPLETED',    label: 'Hoàn thành công' },
-  { value: 'PARTIALLY_RETURNED',  label: 'Hoàn một phần' },
-  { value: 'RETURN_FAILED',       label: 'Hoàn không thành công' },
+  { value: 'RETURN_COMPLETED',    label: 'Đã hoàn – Đạt kiểm định' },
+  { value: 'PARTIALLY_RETURNED',  label: 'Đã hoàn – Đạt một phần' },
+  { value: 'RETURN_FAILED',       label: 'Đã hoàn – Không đạt' },
   { value: 'CANCELLED',           label: 'Đã hủy' },
 ];
 

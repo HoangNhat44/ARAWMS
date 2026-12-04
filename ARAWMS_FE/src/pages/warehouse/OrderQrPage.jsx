@@ -23,7 +23,7 @@ const panel = {
 
 const statusNames = { PENDING: 'Chờ chốt', CONFIRMED: 'Đã chốt', CONFIRMED_RESERVED: 'Đã giữ hàng',
   PICKING: 'Đang soạn hàng', PACKED: 'Sẵn sàng vận chuyển', HANDED_OVER_CARRIER: 'Đã bàn giao vận chuyển',
-  DELIVERED: 'Đã giao', CANCELLED: 'Đã hủy', RETURN_REQUESTED: 'Yêu cầu trả hàng', RETURNED: 'Đã hoàn về kho', RETURN_COMPLETED: 'Hoàn thành công' };
+  DELIVERED: 'Đã giao', CANCELLED: 'Đã hủy', RETURN_REQUESTED: 'Yêu cầu trả hàng', RETURNED: 'Đã hoàn về kho', RETURN_COMPLETED: 'Đã hoàn – Đạt kiểm định' };
 const packedStatuses = new Set(['PACKED', 'HANDED_OVER_CARRIER', 'DELIVERED', 'RETURN_REQUESTED', 'RETURNED', 'RETURN_COMPLETED']);
 // Tên trạng thái đơn bằng tiếng Việt
 const statusLabel = (status) => statusNames[status] || status;

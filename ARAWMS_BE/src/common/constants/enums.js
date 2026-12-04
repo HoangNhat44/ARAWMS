@@ -118,9 +118,9 @@ export const ORDER_STATUS_LABELS = {
   RETURN_REQUESTED: 'Khách yêu cầu trả hàng',
   EXCHANGE_REQUESTED: 'Đang đổi hàng',
   RETURNED: 'Đã hoàn về kho',
-  RETURN_COMPLETED: 'Hoàn thành công',
-  PARTIALLY_RETURNED: 'Hoàn một phần',
-  RETURN_FAILED: 'Hoàn không thành công',
+  RETURN_COMPLETED: 'Đã hoàn – Đạt kiểm định',
+  PARTIALLY_RETURNED: 'Đã hoàn – Đạt một phần',
+  RETURN_FAILED: 'Đã hoàn – Không đạt',
 };
 
 /** Lấy nhãn tiếng Việt của trạng thái đơn hàng */
