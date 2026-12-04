@@ -416,9 +416,39 @@ export const validateDraftContract = (req, res, next) => {
   }
 
   // 7c. Kế hoạch Lịch trình Tiếp nhận Nguyên vật liệu (Inbound Delivery Schedule)
-  const batchesToValidate = Array.isArray(req.body.inboundBatches)
+  const rawBatchesToValidate = Array.isArray(req.body.inboundBatches)
     ? req.body.inboundBatches
     : (Array.isArray(req.body.inboundPlan?.batches) ? req.body.inboundPlan.batches : null);
+
+  const isLockedBatchCheck = (b) => Boolean(
+    b && (b.isLocked || ['VERIFIED_MATCHED', 'RECEIVED'].includes(b.status) || b.deliveryComplianceStatus === 'MATCHED')
+  );
+  const getBatchTotalPlannedQty = (b) =>
+    (Array.isArray(b?.expectedItems) ? b.expectedItems : []).reduce(
+      (sum, it) => sum + (Number(it?.plannedQty) || 0),
+      0
+    );
+
+  // Kiểm tra số lượng âm trên toàn bộ mảng gửi lên, sau đó bỏ qua các đợt giao 0 số lượng (chưa khóa)
+  if (rawBatchesToValidate && rawBatchesToValidate.length > 0) {
+    rawBatchesToValidate.forEach((b, bIdx) => {
+      const bNo = b.batchNumber || bIdx + 1;
+      (Array.isArray(b?.expectedItems) ? b.expectedItems : []).forEach((it, itIdx) => {
+        const q = Number(it?.plannedQty);
+        if (!Number.isFinite(q) || q < 0) {
+          errors.push(`Đợt ${bNo} - Dòng ${itIdx + 1}: Số lượng giao dự kiến không được âm.`);
+        }
+      });
+    });
+  }
+
+  const batchesToValidate = rawBatchesToValidate
+    ? rawBatchesToValidate.filter((b) => isLockedBatchCheck(b) || getBatchTotalPlannedQty(b) > 0)
+    : null;
+
+  if (rawBatchesToValidate && rawBatchesToValidate.length > 0 && batchesToValidate.length === 0) {
+    errors.push('Phải có ít nhất 1 đợt giao hàng có số lượng nguyên phụ liệu lớn hơn 0.');
+  }
 
   if (batchesToValidate && batchesToValidate.length > 0) {
     if (batchesToValidate.length > 12) {
@@ -429,14 +459,12 @@ export const validateDraftContract = (req, res, next) => {
     let prevDeliveryKey = '';
 
     batchesToValidate.forEach((b, bIdx) => {
-      const bNo = b.batchNumber || bIdx + 1;
+      const bNo = bIdx + 1;
       if (!b.scheduledDeliveryDate || !isValidDate(b.scheduledDeliveryDate)) {
         errors.push(`Đợt ${bNo}: Vui lòng chọn ngày giao hàng dự kiến hợp lệ.`);
       } else {
         const dKey = toDateKey(b.scheduledDeliveryDate);
-        const isLockedBatch = Boolean(
-          b.isLocked || ['VERIFIED_MATCHED', 'RECEIVED'].includes(b.status) || b.deliveryComplianceStatus === 'MATCHED'
-        );
+        const isLockedBatch = isLockedBatchCheck(b);
         if (!isLockedBatch && dKey < todayKey) {
           errors.push(
             `Đợt ${bNo}: Ngày giao hàng dự kiến (${dKey}) không được là ngày trong quá khứ.`

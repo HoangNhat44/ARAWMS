@@ -471,8 +471,32 @@ export default function MaterialInboundVerificationPage() {
   // Handle item change in Verify Modal
   const handleItemVerifyChange = (index, field, value) => {
     const updated = [...verificationItems];
-    const parsedVal = field === 'defectReason' ? value : (value === '' ? '' : Math.max(0, Number(value) || 0));
-    updated[index][field] = parsedVal;
+    const currentItem = { ...updated[index] };
+
+    if (field === 'defectReason') {
+      currentItem.defectReason = value;
+    } else if (field === 'actualVerifiedPassedQty' || field === 'actualDefectiveOrShortQty') {
+      const planned = Number(currentItem.plannedQty) || 0;
+      const otherField =
+        field === 'actualVerifiedPassedQty'
+          ? 'actualDefectiveOrShortQty'
+          : 'actualVerifiedPassedQty';
+
+      if (value === '') {
+        currentItem[field] = '';
+        currentItem[otherField] = planned;
+      } else {
+        const rawNum = Math.max(0, Number(value) || 0);
+        const clamped = Math.min(planned, rawNum);
+        const remaining = Math.max(0, Math.round((planned - clamped) * 1000) / 1000);
+        currentItem[field] = clamped;
+        currentItem[otherField] = remaining;
+      }
+    } else {
+      currentItem[field] = value === '' ? '' : Math.max(0, Number(value) || 0);
+    }
+
+    updated[index] = currentItem;
 
     // Auto-detect mismatch if defect > 0 or passed != planned
     let hasDeviation = false;
@@ -492,13 +516,16 @@ export default function MaterialInboundVerificationPage() {
     if (hasDeviation) {
       setIsMatched(false);
       setCreateInboundRequest(false);
-      // Tự động điền tóm tắt sai lệch nếu có sai lệch và deviationSummary đang trống
-      if (!deviationSummary.trim() && defectLines.length > 0) {
+      // Tự động điền hoặc cập nhật tóm tắt sai lệch nếu đang trống hoặc đang dùng mẫu tự sinh
+      if ((!deviationSummary.trim() || deviationSummary.startsWith('Biên bản sai lệch kiểm định:')) && defectLines.length > 0) {
         setDeviationSummary(`Biên bản sai lệch kiểm định: ${defectLines.join('; ')}`);
       }
     } else {
       setIsMatched(true);
       setCreateInboundRequest(true);
+      if (deviationSummary.startsWith('Biên bản sai lệch kiểm định:')) {
+        setDeviationSummary('');
+      }
     }
 
     setVerificationItems(updated);
@@ -2619,6 +2646,7 @@ export default function MaterialInboundVerificationPage() {
                               <input
                                 type="number"
                                 min="0"
+                                max={planned}
                                 value={item.actualVerifiedPassedQty}
                                 onChange={(e) => handleItemVerifyChange(idx, 'actualVerifiedPassedQty', e.target.value)}
                                 style={{
@@ -2637,6 +2665,7 @@ export default function MaterialInboundVerificationPage() {
                               <input
                                 type="number"
                                 min="0"
+                                max={planned}
                                 value={item.actualDefectiveOrShortQty}
                                 onChange={(e) => handleItemVerifyChange(idx, 'actualDefectiveOrShortQty', e.target.value)}
                                 style={{

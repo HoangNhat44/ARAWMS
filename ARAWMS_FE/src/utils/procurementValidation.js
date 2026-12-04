@@ -389,32 +389,17 @@ export const validateContractForm = (
     let prevDeliveryDate = null;
     const itemQtyByLineIdx = {};
     const itemQtySumMap = {};
+    let nonEmptyBatchCount = 0;
 
     contractForm.inboundBatches.forEach((b, bIdx) => {
       const bErr = {};
       const batchNo = b.batchNumber || bIdx + 1;
-
-      if (!b.scheduledDeliveryDate) {
-        bErr.scheduledDeliveryDate = `Vui lòng chọn Ngày giao hàng đợt ${batchNo}.`;
-      } else {
-        const dKey = String(b.scheduledDeliveryDate).slice(0, 10);
-        const currTime = new Date(b.scheduledDeliveryDate).getTime();
-        const isLockedBatch = Boolean(
-          b.isLocked || ['VERIFIED_MATCHED', 'RECEIVED'].includes(b.status) || b.deliveryComplianceStatus === 'MATCHED'
-        );
-        if (!isLockedBatch && dKey < todayKey) {
-          bErr.scheduledDeliveryDate = `Ngày giao đợt ${batchNo} không được là ngày trong quá khứ.`;
-        } else if (contractForm.effectiveFrom && currTime < new Date(contractForm.effectiveFrom).getTime()) {
-          bErr.scheduledDeliveryDate = `Ngày giao đợt ${batchNo} không được trước ngày bắt đầu hợp đồng.`;
-        } else if (contractForm.effectiveTo && currTime > new Date(contractForm.effectiveTo).getTime()) {
-          bErr.scheduledDeliveryDate = `Ngày giao đợt ${batchNo} không được sau ngày hết hạn hợp đồng.`;
-        } else if (prevDeliveryDate && currTime < prevDeliveryDate) {
-          bErr.scheduledDeliveryDate = `Ngày giao đợt ${batchNo} không được trước ngày giao đợt ${batchNo - 1}.`;
-        }
-        prevDeliveryDate = currTime;
-      }
+      const isLockedBatch = Boolean(
+        b.isLocked || ['VERIFIED_MATCHED', 'RECEIVED'].includes(b.status) || b.deliveryComplianceStatus === 'MATCHED'
+      );
 
       const lineItemErrors = {};
+      let batchTotalQty = 0;
       if (Array.isArray(b.expectedItems)) {
         b.expectedItems.forEach((it, itIdx) => {
           const rawId = String(it.rawMaterialId);
@@ -422,10 +407,33 @@ export const validateContractForm = (
           if (Number.isNaN(q) || q < 0) {
             lineItemErrors[itIdx] = 'Số lượng không được âm.';
           } else {
+            batchTotalQty += q;
             itemQtyByLineIdx[itIdx] = (itemQtyByLineIdx[itIdx] || 0) + q;
             itemQtySumMap[rawId] = (itemQtySumMap[rawId] || 0) + q;
           }
         });
+      }
+
+      // Đợt chưa khóa có tổng số lượng = 0 sẽ bị bỏ qua khi lưu → không bắt lỗi ngày giao
+      const isEffectiveBatch = isLockedBatch || batchTotalQty > 0;
+      if (isEffectiveBatch) {
+        nonEmptyBatchCount += 1;
+        if (!b.scheduledDeliveryDate) {
+          bErr.scheduledDeliveryDate = `Vui lòng chọn Ngày giao hàng đợt ${batchNo}.`;
+        } else {
+          const dKey = String(b.scheduledDeliveryDate).slice(0, 10);
+          const currTime = new Date(b.scheduledDeliveryDate).getTime();
+          if (!isLockedBatch && dKey < todayKey) {
+            bErr.scheduledDeliveryDate = `Ngày giao đợt ${batchNo} không được là ngày trong quá khứ.`;
+          } else if (contractForm.effectiveFrom && currTime < new Date(contractForm.effectiveFrom).getTime()) {
+            bErr.scheduledDeliveryDate = `Ngày giao đợt ${batchNo} không được trước ngày bắt đầu hợp đồng.`;
+          } else if (contractForm.effectiveTo && currTime > new Date(contractForm.effectiveTo).getTime()) {
+            bErr.scheduledDeliveryDate = `Ngày giao đợt ${batchNo} không được sau ngày hết hạn hợp đồng.`;
+          } else if (prevDeliveryDate && currTime < prevDeliveryDate) {
+            bErr.scheduledDeliveryDate = `Ngày giao đợt ${batchNo} không được trước ngày giao đợt trước.`;
+          }
+          prevDeliveryDate = currTime;
+        }
       }
 
       if (Object.keys(lineItemErrors).length > 0) {
@@ -436,6 +444,10 @@ export const validateContractForm = (
         inboundBatchErrors[bIdx] = bErr;
       }
     });
+
+    if (nonEmptyBatchCount === 0) {
+      errors.inboundBatches = 'Phải có ít nhất 1 đợt giao hàng có số lượng nguyên phụ liệu lớn hơn 0.';
+    }
 
     if (Object.keys(inboundBatchErrors).length > 0) {
       errors.inboundBatchErrors = inboundBatchErrors;
@@ -521,38 +533,26 @@ export const validateInboundPlanForm = (planForm) => {
     }
   }
 
-  // 3. Nếu là chia nhiều đợt nhập (batches mode)
+  // 3. Nếu là chia nhiều đợt nhập (batches mode) — bỏ qua các đợt có tổng số lượng = 0 khi lưu
   if (Array.isArray(planForm.batches) && planForm.batches.length > 0) {
     const batchErrors = {};
     const todayKey = new Date().toLocaleDateString('en-CA');
     let prevDeliveryDate = null;
+    let nonEmptyBatchCount = 0;
 
     planForm.batches.forEach((b, bIdx) => {
       const bErr = {};
       const batchNo = b.batchNumber || bIdx + 1;
+      const isLockedBatch = Boolean(
+        b.isLocked || ['VERIFIED_MATCHED', 'RECEIVED'].includes(b.status) || b.deliveryComplianceStatus === 'MATCHED'
+      );
 
-      if (!b.scheduledDeliveryDate) {
-        bErr.scheduledDeliveryDate = `Vui lòng chọn Ngày giao hàng đợt ${batchNo}.`;
-      } else {
-        const dKey = String(b.scheduledDeliveryDate).slice(0, 10);
-        const currTime = new Date(b.scheduledDeliveryDate).getTime();
-        const isLockedBatch = Boolean(
-          b.isLocked || ['VERIFIED_MATCHED', 'RECEIVED'].includes(b.status) || b.deliveryComplianceStatus === 'MATCHED'
-        );
-        if (!isLockedBatch && dKey < todayKey) {
-          bErr.scheduledDeliveryDate = `Ngày giao đợt ${batchNo} không được là ngày trong quá khứ.`;
-        } else if (prevDeliveryDate && currTime < prevDeliveryDate) {
-          bErr.scheduledDeliveryDate = `Ngày giao đợt ${batchNo} không được trước đợt ${batchNo - 1}.`;
-        }
-        prevDeliveryDate = currTime;
-      }
-
+      let batchTotalQty = 0;
       if (!Array.isArray(b.expectedItems) || b.expectedItems.length === 0) {
         bErr.expectedItems = `Đợt ${batchNo} phải có ít nhất 1 mặt hàng.`;
       } else {
         const bItemErrors = {};
         const isMultiBatch = planForm.batches.length > 1;
-        let batchTotalQty = 0;
 
         b.expectedItems.forEach((item, itemIdx) => {
           const q = Number(item.plannedQty);
@@ -565,11 +565,25 @@ export const validateInboundPlanForm = (planForm) => {
           }
         });
 
-        if (isMultiBatch && batchTotalQty <= 0) {
-          bErr.expectedItems = `Đợt ${batchNo} phải có ít nhất 1 mặt hàng có số lượng giao > 0.`;
-        }
         if (Object.keys(bItemErrors).length > 0) {
           bErr.itemErrors = bItemErrors;
+        }
+      }
+
+      const isEffectiveBatch = isLockedBatch || batchTotalQty > 0;
+      if (isEffectiveBatch) {
+        nonEmptyBatchCount += 1;
+        if (!b.scheduledDeliveryDate) {
+          bErr.scheduledDeliveryDate = `Vui lòng chọn Ngày giao hàng đợt ${batchNo}.`;
+        } else {
+          const dKey = String(b.scheduledDeliveryDate).slice(0, 10);
+          const currTime = new Date(b.scheduledDeliveryDate).getTime();
+          if (!isLockedBatch && dKey < todayKey) {
+            bErr.scheduledDeliveryDate = `Ngày giao đợt ${batchNo} không được là ngày trong quá khứ.`;
+          } else if (prevDeliveryDate && currTime < prevDeliveryDate) {
+            bErr.scheduledDeliveryDate = `Ngày giao đợt ${batchNo} không được trước đợt trước.`;
+          }
+          prevDeliveryDate = currTime;
         }
       }
 
@@ -577,6 +591,10 @@ export const validateInboundPlanForm = (planForm) => {
         batchErrors[bIdx] = bErr;
       }
     });
+
+    if (nonEmptyBatchCount === 0) {
+      errors.expectedItems = 'Kế hoạch phải có ít nhất 1 đợt giao hàng có tổng số lượng lớn hơn 0.';
+    }
 
     if (Object.keys(batchErrors).length > 0) {
       errors.batchErrors = batchErrors;

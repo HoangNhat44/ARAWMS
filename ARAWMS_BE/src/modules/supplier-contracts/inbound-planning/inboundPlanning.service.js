@@ -183,15 +183,35 @@ export const scheduleInboundPlan = async (payload, currentUserId) => {
     throw err;
   }
 
-  // Chuẩn hóa danh sách các đợt giao hàng (batches)
+  // Chuẩn hóa danh sách các đợt giao hàng (batches) — bỏ qua các đợt có tổng số lượng = 0
   let normalizedBatches = [];
   if (Array.isArray(payload.batches) && payload.batches.length > 0) {
-    normalizedBatches = payload.batches.map((b, bIdx) => {
-      const batchNo = Number(b.batchNumber || bIdx + 1);
+    const sumQty = (b) =>
+      (Array.isArray(b?.expectedItems) ? b.expectedItems : []).reduce(
+        (sum, it) => sum + (Number(it?.plannedQty) || 0),
+        0
+      );
+    const effectiveBatches = payload.batches.filter((b) => sumQty(b) > 0);
+    const pruned = effectiveBatches.length !== payload.batches.length;
+    const totalEffectiveQty = effectiveBatches.reduce((sum, b) => sum + sumQty(b), 0);
+
+    normalizedBatches = effectiveBatches.map((b, bIdx) => {
+      const batchNo = bIdx + 1;
+      const totalCount = effectiveBatches.length;
+      const thisQty = sumQty(b);
+      const computedPct =
+        totalEffectiveQty > 0
+          ? Number(((thisQty / totalEffectiveQty) * 100).toFixed(1))
+          : Number((100 / totalCount).toFixed(1));
+      const rawTitle = String(b.batchTitle || '').trim();
+      const batchTitle =
+        !rawTitle || (pruned && /^Đợt\s+\d+\/\d+/i.test(rawTitle))
+          ? `Đợt ${batchNo}/${totalCount}: Tiếp nhận nguyên liệu`
+          : rawTitle;
       return {
         batchNumber: batchNo,
-        batchTitle: b.batchTitle || `Đợt ${batchNo}/${payload.batches.length}: Tiếp nhận nguyên liệu`,
-        batchPercentage: Number(b.batchPercentage || (100 / payload.batches.length).toFixed(1)),
+        batchTitle,
+        batchPercentage: pruned ? computedPct : Number(b.batchPercentage || computedPct),
         scheduledDeliveryDate: new Date(b.scheduledDeliveryDate),
         status: 'SCHEDULED',
         notes: b.notes || '',
@@ -403,19 +423,35 @@ export const amendInboundPlanVersion = async (planId, payload, currentUserId) =>
   );
   const nextCode = `${baseCode}-V${nextVer}`;
 
-  // Chuẩn hóa danh sách các đợt giao hàng (batches)
+  // Chuẩn hóa danh sách các đợt giao hàng (batches) — bỏ qua các đợt có tổng số lượng = 0
   let normalizedBatches = [];
   if (Array.isArray(payload.batches) && payload.batches.length > 0) {
-    normalizedBatches = payload.batches.map((b, bIdx) => {
-      const batchNo = Number(b.batchNumber || bIdx + 1);
+    const sumQty = (b) =>
+      (Array.isArray(b?.expectedItems) ? b.expectedItems : []).reduce(
+        (sum, it) => sum + (Number(it?.plannedQty) || 0),
+        0
+      );
+    const effectiveBatches = payload.batches.filter((b) => sumQty(b) > 0);
+    const pruned = effectiveBatches.length !== payload.batches.length;
+    const totalEffectiveQty = effectiveBatches.reduce((sum, b) => sum + sumQty(b), 0);
+
+    normalizedBatches = effectiveBatches.map((b, bIdx) => {
+      const batchNo = bIdx + 1;
+      const totalCount = effectiveBatches.length;
+      const thisQty = sumQty(b);
+      const computedPct =
+        totalEffectiveQty > 0
+          ? Number(((thisQty / totalEffectiveQty) * 100).toFixed(1))
+          : Number((100 / totalCount).toFixed(1));
+      const rawTitle = String(b.batchTitle || '').trim();
+      const batchTitle =
+        !rawTitle || (pruned && /^Đợt\s+\d+\/\d+/i.test(rawTitle))
+          ? `Đợt ${batchNo}/${totalCount}: Tiếp nhận nguyên liệu (v${nextVer})`
+          : rawTitle;
       return {
         batchNumber: batchNo,
-        batchTitle:
-          b.batchTitle ||
-          `Đợt ${batchNo}/${payload.batches.length}: Tiếp nhận nguyên liệu (v${nextVer})`,
-        batchPercentage: Number(
-          b.batchPercentage || (100 / payload.batches.length).toFixed(1)
-        ),
+        batchTitle,
+        batchPercentage: pruned ? computedPct : Number(b.batchPercentage || computedPct),
         scheduledDeliveryDate: new Date(b.scheduledDeliveryDate),
         status: 'SCHEDULED',
         notes: b.notes || '',

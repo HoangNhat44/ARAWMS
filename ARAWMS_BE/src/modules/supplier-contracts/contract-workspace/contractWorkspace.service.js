@@ -742,12 +742,33 @@ export const draftContractFramework = async (payload, currentUserId) => {
     ];
   }
 
-  const normalizedBatches = inboundBatchesToSave.map((b, bIdx) => {
-    const batchNo = Number(b.batchNumber || bIdx + 1);
+  // Bỏ qua các đợt giao hàng có tổng số lượng = 0 (coi như không tồn tại) và đánh số lại liên tục
+  const sumBatchPlannedQty = (b) =>
+    (Array.isArray(b?.expectedItems) ? b.expectedItems : []).reduce(
+      (sum, it) => sum + (Number(it?.plannedQty) || 0),
+      0
+    );
+  const effectiveInboundBatches = inboundBatchesToSave.filter((b) => sumBatchPlannedQty(b) > 0);
+  const batchesWerePruned = effectiveInboundBatches.length !== inboundBatchesToSave.length;
+  const totalEffectiveQty = effectiveInboundBatches.reduce((sum, b) => sum + sumBatchPlannedQty(b), 0);
+
+  const normalizedBatches = effectiveInboundBatches.map((b, bIdx) => {
+    const batchNo = bIdx + 1;
+    const totalCount = effectiveInboundBatches.length;
+    const thisBatchQty = sumBatchPlannedQty(b);
+    const computedPct =
+      totalEffectiveQty > 0
+        ? Number(((thisBatchQty / totalEffectiveQty) * 100).toFixed(1))
+        : Number((100 / totalCount).toFixed(1));
+    const rawTitle = String(b.batchTitle || '').trim();
+    const batchTitle =
+      !rawTitle || (batchesWerePruned && /^Đợt\s+\d+\/\d+/i.test(rawTitle))
+        ? `Đợt ${batchNo}/${totalCount}: Tiếp nhận nguyên liệu`
+        : rawTitle;
     return {
       batchNumber: batchNo,
-      batchTitle: b.batchTitle || `Đợt ${batchNo}/${inboundBatchesToSave.length}: Tiếp nhận nguyên liệu`,
-      batchPercentage: Number(b.batchPercentage || (100 / inboundBatchesToSave.length).toFixed(1)),
+      batchTitle,
+      batchPercentage: batchesWerePruned ? computedPct : Number(b.batchPercentage || computedPct),
       scheduledDeliveryDate: b.scheduledDeliveryDate ? new Date(b.scheduledDeliveryDate) : new Date(contract.effectiveFrom),
       status: 'SCHEDULED',
       notes: b.notes || '',
@@ -1106,17 +1127,40 @@ export const amendContractVersion = async (contractId, payload, currentUserId) =
       }
     }
 
-    const normBatches = batchesForNewVersion.map((b, idx) => {
-      const bNum = Number(b.batchNumber || idx + 1);
-      const origBatch = origBatchByNumber.get(bNum);
+    // Bỏ qua các đợt chưa khóa có tổng số lượng giao = 0 (coi như không tồn tại)
+    const sumAmendBatchQty = (b) =>
+      (Array.isArray(b?.expectedItems) ? b.expectedItems : []).reduce(
+        (sum, it) => sum + (Number(it?.plannedQty) || 0),
+        0
+      );
+    const effectiveBatchesForNewVersion = batchesForNewVersion.filter((b, idx) => {
+      const origB = origBatchByNumber.get(Number(b.batchNumber || idx + 1));
+      return isBatchLocked(b) || isBatchLocked(origB) || sumAmendBatchQty(b) > 0;
+    });
+    const amendBatchesWerePruned = effectiveBatchesForNewVersion.length !== batchesForNewVersion.length;
+    const totalEffectiveAmendQty = effectiveBatchesForNewVersion.reduce(
+      (sum, b) => sum + sumAmendBatchQty(b),
+      0
+    );
+
+    const normBatches = effectiveBatchesForNewVersion.map((b, idx) => {
+      const origNo = Number(b.batchNumber || idx + 1);
+      const bNum = idx + 1;
+      const totalCount = effectiveBatchesForNewVersion.length;
+      const origBatch = origBatchByNumber.get(origNo);
+      const thisBatchQty = sumAmendBatchQty(b);
+      const computedPct =
+        totalEffectiveAmendQty > 0
+          ? Number(((thisBatchQty / totalEffectiveAmendQty) * 100).toFixed(1))
+          : Number((100 / totalCount).toFixed(1));
 
       // Bảo toàn nguyên trạng 100% các đợt đã nghiệm thu khớp / đã nhập kho — không reset về SCHEDULED
       if (isBatchLocked(origBatch)) {
         const plainOrig = typeof origBatch.toObject === 'function' ? origBatch.toObject() : origBatch;
         return {
           batchNumber: bNum,
-          batchTitle: plainOrig.batchTitle || `Đợt ${bNum}/${batchesForNewVersion.length}: Tiếp nhận nguyên liệu`,
-          batchPercentage: Number(plainOrig.batchPercentage || (100 / batchesForNewVersion.length).toFixed(1)),
+          batchTitle: plainOrig.batchTitle || `Đợt ${bNum}/${totalCount}: Tiếp nhận nguyên liệu`,
+          batchPercentage: amendBatchesWerePruned ? computedPct : Number(plainOrig.batchPercentage || computedPct),
           scheduledDeliveryDate: plainOrig.scheduledDeliveryDate
             ? new Date(plainOrig.scheduledDeliveryDate)
             : new Date(newVersion.effectiveFrom),
@@ -1142,10 +1186,16 @@ export const amendContractVersion = async (contractId, payload, currentUserId) =
         };
       }
 
+      const rawTitle = String(b.batchTitle || '').trim();
+      const batchTitle =
+        !rawTitle || (amendBatchesWerePruned && /^Đợt\s+\d+\/\d+/i.test(rawTitle))
+          ? `Đợt ${bNum}/${totalCount}: Tiếp nhận nguyên liệu`
+          : rawTitle;
+
       return {
         batchNumber: bNum,
-        batchTitle: b.batchTitle || `Đợt ${idx + 1}/${batchesForNewVersion.length}: Tiếp nhận nguyên liệu`,
-        batchPercentage: Number(b.batchPercentage || (100 / batchesForNewVersion.length).toFixed(1)),
+        batchTitle,
+        batchPercentage: amendBatchesWerePruned ? computedPct : Number(b.batchPercentage || computedPct),
         scheduledDeliveryDate: b.scheduledDeliveryDate ? new Date(b.scheduledDeliveryDate) : new Date(newVersion.effectiveFrom),
         status: 'SCHEDULED',
         notes: b.notes || '',

@@ -90,10 +90,12 @@ export default function FinishedGoodsInspectionPage() {
 
   // Notification
   const [alertBanner, setAlertBanner] = useState(null);
+  const alertTimerRef = React.useRef(null);
 
   const showAlert = (type, message) => {
     setAlertBanner({ type, message });
-    setTimeout(() => setAlertBanner(null), 6000);
+    if (alertTimerRef.current) clearTimeout(alertTimerRef.current);
+    alertTimerRef.current = setTimeout(() => setAlertBanner(null), 6000);
   };
 
   // Load options
@@ -317,28 +319,36 @@ export default function FinishedGoodsInspectionPage() {
 
   return (
     <div style={{ maxWidth: '1440px', margin: '0 auto', padding: '1.75rem 1.25rem', width: '100%', minHeight: '85vh' }}>
-      {/* Alert Notification */}
+      {/* Alert Notification — luôn nổi trên mọi popup/modal */}
       {alertBanner && (
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.75rem',
-          padding: '0.9rem 1.2rem',
-          borderRadius: 'var(--radius-md)',
-          marginBottom: '1.25rem',
-          background: alertBanner.type === 'error' ? '#FDF2F2' : '#F1F8F5',
-          border: `1px solid ${alertBanner.type === 'error' ? '#F87171' : '#34D399'}`,
-          color: alertBanner.type === 'error' ? '#991B1B' : '#065F46',
-          fontSize: '0.92rem',
-          fontWeight: 500,
-          boxShadow: 'var(--ara-shadow-sm)',
-        }}>
-          {alertBanner.type === 'error' ? <ShieldAlert size={20} /> : <CheckCircle2 size={20} />}
+        <div
+          role="alert"
+          style={{
+            position: 'fixed',
+            top: '1.25rem',
+            right: '1.25rem',
+            zIndex: 10050,
+            maxWidth: '520px',
+            width: 'calc(100vw - 2.5rem)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.75rem',
+            padding: '0.9rem 1.2rem',
+            borderRadius: 'var(--radius-md)',
+            background: alertBanner.type === 'error' ? '#FDF2F2' : '#F1F8F5',
+            border: `1px solid ${alertBanner.type === 'error' ? '#F87171' : '#34D399'}`,
+            color: alertBanner.type === 'error' ? '#991B1B' : '#065F46',
+            fontSize: '0.92rem',
+            fontWeight: 500,
+            boxShadow: '0 10px 30px rgba(0, 0, 0, 0.18)',
+          }}
+        >
+          {alertBanner.type === 'error' ? <ShieldAlert size={20} style={{ flexShrink: 0 }} /> : <CheckCircle2 size={20} style={{ flexShrink: 0 }} />}
           <div style={{ flex: 1 }}>{alertBanner.message}</div>
           <button
             type="button"
             onClick={() => setAlertBanner(null)}
-            style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'inherit' }}
+            style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'inherit', flexShrink: 0 }}
           >
             <X size={16} />
           </button>

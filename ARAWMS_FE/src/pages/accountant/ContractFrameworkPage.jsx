@@ -2310,6 +2310,22 @@ const ContractFrameworkPage = () => {
             c.status !== 'DRAFT_FRAMEWORK'
         ));
 
+    // Bỏ qua các đợt giao hàng (chưa khóa) có tổng số lượng = 0 khi gửi lưu lên server
+    const rawFormBatches = contractForm.inboundBatches || [];
+    const activeFormBatches = rawFormBatches.filter((b) => {
+      const isLocked = Boolean(
+        b.isLocked || ['VERIFIED_MATCHED', 'RECEIVED'].includes(b.status) || b.deliveryComplianceStatus === 'MATCHED'
+      );
+      if (isLocked) return true;
+      const totalQty = (b.expectedItems || []).reduce((sum, it) => sum + (Number(it.plannedQty) || 0), 0);
+      return totalQty > 0;
+    });
+    const prunedFormBatches = activeFormBatches.length !== rawFormBatches.length;
+    const totalActiveBatchQty = activeFormBatches.reduce(
+      (sum, b) => sum + (b.expectedItems || []).reduce((s, it) => s + (Number(it.plannedQty) || 0), 0),
+      0
+    );
+
     const sanitizedForm = {
       ...contractForm,
       supplierId: contractForm.supplierId?._id || contractForm.supplierId?.id || contractForm.supplierId,
@@ -2317,14 +2333,32 @@ const ContractFrameworkPage = () => {
         ...m,
         rawMaterialId: m.rawMaterialId?._id || m.rawMaterialId?.id || m.rawMaterialId,
       })),
-      inboundBatches: (contractForm.inboundBatches || []).map((b) => ({
-        ...b,
-        expectedItems: (b.expectedItems || []).map((it, itIdx) => ({
-          ...it,
-          itemIndex: it.itemIndex !== undefined && it.itemIndex !== null ? Number(it.itemIndex) : itIdx,
-          rawMaterialId: it.rawMaterialId?._id || it.rawMaterialId?.id || it.rawMaterialId,
-        })),
-      })),
+      inboundBatchesCount: activeFormBatches.length,
+      inboundBatches: activeFormBatches.map((b, idx) => {
+        const bQty = (b.expectedItems || []).reduce((s, it) => s + (Number(it.plannedQty) || 0), 0);
+        const pct =
+          totalActiveBatchQty > 0
+            ? Number(((bQty / totalActiveBatchQty) * 100).toFixed(1))
+            : Number((100 / activeFormBatches.length).toFixed(1));
+        const rawTitle = String(b.batchTitle || '').trim();
+        const nextTitle =
+          !rawTitle || (prunedFormBatches && /^Đợt\s+\d+\/\d+/i.test(rawTitle))
+            ? `Đợt ${idx + 1}/${activeFormBatches.length}: Tiếp nhận nguyên liệu`
+            : rawTitle;
+        return {
+          ...b,
+          // Giữ batchNumber gốc nếu là đợt đã khóa để BE đối chiếu bảo toàn, ngược lại đánh số lại nếu không amend
+          batchNumber: isCreatingVersion ? (b.batchNumber || idx + 1) : idx + 1,
+          totalBatches: activeFormBatches.length,
+          batchTitle: nextTitle,
+          batchPercentage: prunedFormBatches ? pct : b.batchPercentage,
+          expectedItems: (b.expectedItems || []).map((it, itIdx) => ({
+            ...it,
+            itemIndex: it.itemIndex !== undefined && it.itemIndex !== null ? Number(it.itemIndex) : itIdx,
+            rawMaterialId: it.rawMaterialId?._id || it.rawMaterialId?.id || it.rawMaterialId,
+          })),
+        };
+      }),
       createVersion: isCreatingVersion,
       isNewVersion: isCreatingVersion,
     };

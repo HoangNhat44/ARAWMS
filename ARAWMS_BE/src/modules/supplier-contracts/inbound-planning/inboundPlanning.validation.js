@@ -22,11 +22,32 @@ export const validateScheduleInboundPlan = (req, res, next) => {
     errors.push('Hợp đồng mua sắm (contractId) là bắt buộc và phải là ObjectId hợp lệ.');
   }
 
-  // 2. Validate theo danh sách nhiều đợt (batches)
+  // 2. Validate theo danh sách nhiều đợt (batches) — bỏ qua các đợt giao 0 số lượng
   if (Array.isArray(batches) && batches.length > 0) {
-    let prevDeliveryDate = null;
+    const getBatchQty = (b) =>
+      (Array.isArray(b?.expectedItems) ? b.expectedItems : []).reduce(
+        (sum, it) => sum + (Number(it?.plannedQty) || 0),
+        0
+      );
+
     batches.forEach((b, bIdx) => {
       const batchNo = b.batchNumber || bIdx + 1;
+      (Array.isArray(b?.expectedItems) ? b.expectedItems : []).forEach((item, itemIdx) => {
+        const qty = Number(item.plannedQty);
+        if (!Number.isFinite(qty) || qty < 0) {
+          errors.push(`Đợt ${batchNo} - Dòng ${itemIdx + 1}: Số lượng giao dự kiến không được âm.`);
+        }
+      });
+    });
+
+    const effectiveBatches = batches.filter((b) => getBatchQty(b) > 0);
+    if (effectiveBatches.length === 0) {
+      errors.push('Kế hoạch phải có ít nhất 1 đợt giao hàng có tổng số lượng dự kiến lớn hơn 0.');
+    }
+
+    let prevDeliveryDate = null;
+    effectiveBatches.forEach((b, bIdx) => {
+      const batchNo = bIdx + 1;
       if (b.planCode) {
         const cleanCode = String(b.planCode).trim().toUpperCase();
         if (!CODE_REGEX.test(cleanCode)) {
@@ -47,19 +68,11 @@ export const validateScheduleInboundPlan = (req, res, next) => {
       if (!Array.isArray(b.expectedItems) || b.expectedItems.length === 0) {
         errors.push(`Đợt ${batchNo}: Phải có ít nhất 1 mặt hàng nguyên phụ liệu dự kiến.`);
       } else {
-        let batchTotalQty = 0;
         b.expectedItems.forEach((item, itemIdx) => {
           const lineNo = itemIdx + 1;
           if (!item.rawMaterialId || !isValidObjectId(item.rawMaterialId)) {
             errors.push(`Đợt ${batchNo} - Dòng ${lineNo}: Mã nguyên vật liệu không hợp lệ.`);
           }
-          const qty = Number(item.plannedQty);
-          if (!Number.isFinite(qty) || qty < 0) {
-            errors.push(`Đợt ${batchNo} - Dòng ${lineNo}: Số lượng giao dự kiến không được âm.`);
-          } else {
-            batchTotalQty += qty;
-          }
-
           if (Array.isArray(item.selectedRolls)) {
             item.selectedRolls.forEach((r, rIdx) => {
               if (r.lengthMeters !== undefined && (Number(r.lengthMeters) <= 0 || !Number.isFinite(Number(r.lengthMeters)))) {
@@ -68,9 +81,6 @@ export const validateScheduleInboundPlan = (req, res, next) => {
             });
           }
         });
-        if (batchTotalQty <= 0) {
-          errors.push(`Đợt ${batchNo}: Tổng số lượng giao dự kiến trong đợt phải lớn hơn 0.`);
-        }
       }
     });
   } else {
@@ -171,11 +181,32 @@ export const validateAmendInboundPlan = (req, res, next) => {
     errors.push('Lý do điều chỉnh kế hoạch tiếp nhận (amendmentReason) là bắt buộc và phải có ít nhất 5 ký tự.');
   }
 
-  // Validate batches or items
+  // Validate batches or items — bỏ qua các đợt giao 0 số lượng
   if (Array.isArray(batches) && batches.length > 0) {
-    let prevDeliveryDate = null;
+    const getBatchQty = (b) =>
+      (Array.isArray(b?.expectedItems) ? b.expectedItems : []).reduce(
+        (sum, it) => sum + (Number(it?.plannedQty) || 0),
+        0
+      );
+
     batches.forEach((b, bIdx) => {
       const batchNo = b.batchNumber || bIdx + 1;
+      (Array.isArray(b?.expectedItems) ? b.expectedItems : []).forEach((item, itemIdx) => {
+        const qty = Number(item.plannedQty);
+        if (!Number.isFinite(qty) || qty < 0) {
+          errors.push(`Đợt ${batchNo} - Dòng ${itemIdx + 1}: Số lượng giao dự kiến không được âm.`);
+        }
+      });
+    });
+
+    const effectiveBatches = batches.filter((b) => getBatchQty(b) > 0);
+    if (effectiveBatches.length === 0) {
+      errors.push('Kế hoạch phải có ít nhất 1 đợt giao hàng có tổng số lượng dự kiến lớn hơn 0.');
+    }
+
+    let prevDeliveryDate = null;
+    effectiveBatches.forEach((b, bIdx) => {
+      const batchNo = bIdx + 1;
       if (!b.scheduledDeliveryDate || !isValidDate(b.scheduledDeliveryDate)) {
         errors.push(`Đợt ${batchNo}: Chưa chọn Ngày giao hàng dự kiến hợp lệ.`);
       } else {
@@ -189,19 +220,11 @@ export const validateAmendInboundPlan = (req, res, next) => {
       if (!Array.isArray(b.expectedItems) || b.expectedItems.length === 0) {
         errors.push(`Đợt ${batchNo}: Phải có ít nhất 1 mặt hàng nguyên phụ liệu dự kiến.`);
       } else {
-        let batchTotalQty = 0;
         b.expectedItems.forEach((item, itemIdx) => {
           const lineNo = itemIdx + 1;
           if (!item.rawMaterialId || !isValidObjectId(item.rawMaterialId)) {
             errors.push(`Đợt ${batchNo} - Dòng ${lineNo}: Mã nguyên vật liệu không hợp lệ.`);
           }
-          const qty = Number(item.plannedQty);
-          if (!Number.isFinite(qty) || qty < 0) {
-            errors.push(`Đợt ${batchNo} - Dòng ${lineNo}: Số lượng giao dự kiến không được âm.`);
-          } else {
-            batchTotalQty += qty;
-          }
-
           if (Array.isArray(item.selectedRolls)) {
             item.selectedRolls.forEach((r, rIdx) => {
               if (r.lengthMeters !== undefined && (Number(r.lengthMeters) <= 0 || !Number.isFinite(Number(r.lengthMeters)))) {
@@ -210,9 +233,6 @@ export const validateAmendInboundPlan = (req, res, next) => {
             });
           }
         });
-        if (batchTotalQty <= 0) {
-          errors.push(`Đợt ${batchNo}: Tổng số lượng giao dự kiến trong đợt phải lớn hơn 0.`);
-        }
       }
     });
   } else if (Array.isArray(expectedItems) && expectedItems.length > 0) {

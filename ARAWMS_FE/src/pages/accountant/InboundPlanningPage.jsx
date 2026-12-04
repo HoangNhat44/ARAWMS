@@ -1249,30 +1249,57 @@ const InboundPlanningPage = () => {
       setPlanErrors({});
       const basePlanCode = planForm.planCode.trim().toUpperCase();
 
+      // Bỏ qua các đợt giao hàng (chưa khóa) có tổng số lượng = 0 khi gửi lưu
+      const activeBatches = batches.filter((b) => {
+        const isLocked = Boolean(
+          b.isLocked || ['VERIFIED_MATCHED', 'RECEIVED'].includes(b.status) || b.deliveryComplianceStatus === 'MATCHED'
+        );
+        if (isLocked) return true;
+        const totalQty = (b.expectedItems || []).reduce((sum, i) => sum + (Number(i.plannedQty) || 0), 0);
+        return totalQty > 0;
+      });
+      const prunedBatches = activeBatches.length !== batches.length;
+      const totalActiveQty = activeBatches.reduce(
+        (sum, b) => sum + (b.expectedItems || []).reduce((s, i) => s + (Number(i.plannedQty) || 0), 0),
+        0
+      );
+
       const payload = {
         planCode: basePlanCode,
         contractId: planForm.contractId,
         physicalContractPhotos: planForm.physicalContractPhotos || [],
         notes: planForm.notes || '',
         amendmentReason: planForm.amendmentReason || '',
-        batches: batches.map((b, idx) => ({
-          batchNumber: idx + 1,
-          totalBatches: batches.length,
-          planCode:
-            batches.length > 1
-              ? `${basePlanCode}-D${idx + 1}`
-              : basePlanCode,
-          batchTitle: b.batchTitle,
-          batchPercentage: b.batchPercentage,
-          scheduledDeliveryDate: b.scheduledDeliveryDate,
-          notes: b.notes || '',
-          expectedItems: (b.expectedItems || []).map((i) => ({
-            rawMaterialId: i.rawMaterialId,
-            plannedQty: Number(i.plannedQty),
-            unit: i.unit,
-            unitSnapshot: i.unit,
-          })),
-        })),
+        batches: activeBatches.map((b, idx) => {
+          const bQty = (b.expectedItems || []).reduce((s, i) => s + (Number(i.plannedQty) || 0), 0);
+          const pct =
+            totalActiveQty > 0
+              ? Number(((bQty / totalActiveQty) * 100).toFixed(1))
+              : Number((100 / activeBatches.length).toFixed(1));
+          const rawTitle = String(b.batchTitle || '').trim();
+          const nextTitle =
+            !rawTitle || (prunedBatches && /^Đợt\s+\d+\/\d+/i.test(rawTitle))
+              ? `Đợt ${idx + 1}/${activeBatches.length}: Tiếp nhận nguyên liệu`
+              : rawTitle;
+          return {
+            batchNumber: idx + 1,
+            totalBatches: activeBatches.length,
+            planCode:
+              activeBatches.length > 1
+                ? `${basePlanCode}-D${idx + 1}`
+                : basePlanCode,
+            batchTitle: nextTitle,
+            batchPercentage: prunedBatches ? pct : b.batchPercentage,
+            scheduledDeliveryDate: b.scheduledDeliveryDate,
+            notes: b.notes || '',
+            expectedItems: (b.expectedItems || []).map((i) => ({
+              rawMaterialId: i.rawMaterialId,
+              plannedQty: Number(i.plannedQty),
+              unit: i.unit,
+              unitSnapshot: i.unit,
+            })),
+          };
+        }),
       };
 
       if (planForm.isNewVersion && planForm.originalPlanId) {
