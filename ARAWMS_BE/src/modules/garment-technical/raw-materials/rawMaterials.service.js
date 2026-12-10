@@ -427,15 +427,17 @@ const toMaterialCodePart = (value) => String(value ?? '')
   .toUpperCase()
   .replace(/[^A-Z0-9]/g, '');
 
-const generateRawMaterialCode = async ({ materialType, materialName, color }) => {
-  const prefix = materialType === 'FABRIC' ? 'NVL' : 'NPL';
-  const nameCode = materialName
+export const toMaterialInitialsPrefix = (materialName) => {
+  const words = String(materialName ?? '')
     .split(/[^\p{L}\p{N}\p{M}]+/u)
     .map(toMaterialCodePart)
-    .filter(Boolean)
-    .join('-') || 'VAT-LIEU';
-  const colorCode = toMaterialCodePart(color) || 'KHONG-MAU';
-  const codePrefix = `${prefix}-${nameCode}-${colorCode}`;
+    .filter(Boolean);
+  if (!words.length) return 'NL';
+  if (words.length === 1) return words[0].slice(0, 2);
+  return words.map((word) => word[0]).join('');
+};
+
+const getLatestMaterialSequence = async (codePrefix) => {
   const [latest] = await RawMaterial.aggregate([
     { $match: { materialCode: new RegExp(`^${codePrefix}-\\d+$`) } },
     { $project: { suffix: { $regexFind: { input: '$materialCode', regex: /-(\d+)$/ } } } },
@@ -450,9 +452,29 @@ const generateRawMaterialCode = async ({ materialType, materialName, color }) =>
       },
     },
   ]);
+  return Number(latest?.maximum ?? 0);
+};
+
+export const previewRawMaterialCode = async ({ materialType, materialName }) => {
+  const cleanName = String(materialName || '').trim();
+  if (!cleanName) return { materialCode: '' };
+  const typePrefix = materialType === 'FABRIC' ? 'CV' : 'PL';
+  const codePrefix = `${typePrefix}-${toMaterialInitialsPrefix(cleanName)}`;
+  const [latestMax, counter] = await Promise.all([
+    getLatestMaterialSequence(codePrefix),
+    CounterSequence.findOne({ sequenceKey: `RAW_MATERIAL_CODE_${codePrefix}` }).select('seq').lean(),
+  ]);
+  const nextSeq = Math.max(latestMax, Number(counter?.seq ?? 0)) + 1;
+  return { materialCode: `${codePrefix}-${String(nextSeq).padStart(3, '0')}` };
+};
+
+const generateRawMaterialCode = async ({ materialType, materialName }) => {
+  const typePrefix = materialType === 'FABRIC' ? 'CV' : 'PL';
+  const codePrefix = `${typePrefix}-${toMaterialInitialsPrefix(materialName)}`;
+  const latestMax = await getLatestMaterialSequence(codePrefix);
 
   return CounterSequence.getNextSequence(`RAW_MATERIAL_CODE_${codePrefix}`, codePrefix, 3, {
-    minimum: Number(latest?.maximum ?? 0),
+    minimum: latestMax,
   });
 };
 
@@ -460,6 +482,56 @@ const duplicateRawMaterialCode = (code) => {
   const error = new Error(`Mã nguyên phụ liệu "${code}" đã tồn tại trong hệ thống. Vui lòng chọn mã khác.`);
   error.status = 409;
   return error;
+};
+
+const normalizeSpecText = (value) =>
+  String(value || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+
+const normalizeSpecNumber = (value) => {
+  if (value === '' || value === null || value === undefined) return null;
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0 ? num : null;
+};
+
+/**
+ * Kiểm tra trùng thông số kỹ thuật nguyên phụ liệu (Tên, Màu sắc, Khổ rộng, Định lượng vải).
+ * Nếu trùng cả 4 trường với 1 NPL đã tồn tại thì chặn tạo/sửa; nếu chỉ trùng tên và khác ít nhất 1 trường còn lại thì hợp lệ.
+ */
+const assertRawMaterialSpecUnique = async ({ materialName, color, widthCm, gsm }, excludeId = null) => {
+  const targetName = normalizeSpecText(materialName);
+  const targetColor = normalizeSpecText(color);
+  const targetWidth = normalizeSpecNumber(widthCm);
+  const targetGsm = normalizeSpecNumber(gsm);
+
+  const candidates = await RawMaterial.find({
+    ...(excludeId ? { _id: { $ne: excludeId } } : {}),
+  })
+    .select('materialCode materialName color widthCm gsm')
+    .lean();
+
+  const duplicate = candidates.find(
+    (item) =>
+      normalizeSpecText(item.materialName) === targetName &&
+      normalizeSpecText(item.color) === targetColor &&
+      normalizeSpecNumber(item.widthCm) === targetWidth &&
+      normalizeSpecNumber(item.gsm) === targetGsm
+  );
+
+  if (duplicate) {
+    const details = [
+      `Màu sắc: ${String(color || '').trim() || 'Không có'}`,
+      `Khổ rộng: ${targetWidth != null ? `${targetWidth} cm` : 'Không có'}`,
+      `Định lượng: ${targetGsm != null ? `${targetGsm} g/m²` : 'Không có'}`,
+    ].join(', ');
+    const error = new Error(
+      `Nguyên phụ liệu "${String(materialName || '').trim()}" (${details}) đã tồn tại trong hệ thống (mã ${duplicate.materialCode}). Vui lòng thay đổi ít nhất một thông số nếu muốn tạo mã mới.`
+    );
+    error.status = 409;
+    throw error;
+  }
 };
 
 /**
@@ -499,11 +571,15 @@ export const createRawMaterial = async (data = {}, user) => {
     throw error;
   }
 
-  const manualCode = String(data.materialCode || '').trim().toUpperCase();
-  if (manualCode && await RawMaterial.exists({ materialCode: manualCode })) {
-    throw duplicateRawMaterialCode(manualCode);
-  }
+  // Chặn tạo trùng hoàn toàn 4 trường: Tên NPL, Màu sắc, Khổ rộng, Định lượng vải
+  await assertRawMaterialSpecUnique({
+    materialName: data.materialName,
+    color: data.color,
+    widthCm: data.widthCm,
+    gsm: data.gsm,
+  });
 
+  // Mã nguyên phụ liệu luôn được hệ thống tự động sinh theo định dạng V-<chữ cái đầu>-001 hoặc PL-<chữ cái đầu>-001
   // Phân quyền nghiệp vụ: Định mức tồn kho, giá vốn và nhà cung cấp do Owner quyết định
   const isTechnician = user?.roleCode === 'GARMENT_TECHNICIAN';
 
@@ -521,7 +597,6 @@ export const createRawMaterial = async (data = {}, user) => {
     color: data.color ? data.color.trim() : '',
     gsm: data.gsm ? Math.max(0, Number(data.gsm)) : undefined,
     widthCm: data.widthCm ? Math.max(0, Number(data.widthCm)) : undefined,
-    requiresWeightKg: Boolean(data.requiresWeightKg),
     unitCost: isTechnician ? 0 : Math.max(0, Number(data.unitCost) || 0),
     safetyStockThreshold: isTechnician ? 0 : Math.max(0, Number(data.safetyStockThreshold) || 0),
     fifoAgingThresholdDays: isTechnician ? 90 : Math.max(1, Number(data.fifoAgingThresholdDays) || 90),
@@ -533,13 +608,13 @@ export const createRawMaterial = async (data = {}, user) => {
   });
 
   for (let attempt = 1; ; attempt += 1) {
-    newMaterial.materialCode = manualCode || await generateRawMaterialCode(newMaterial);
+    newMaterial.materialCode = await generateRawMaterialCode(newMaterial);
     try {
       await newMaterial.save();
       break;
     } catch (error) {
       if (error.code !== 11000 || !error.keyPattern?.materialCode) throw error;
-      if (manualCode || attempt >= 3) throw duplicateRawMaterialCode(newMaterial.materialCode);
+      if (attempt >= 3) throw duplicateRawMaterialCode(newMaterial.materialCode);
     }
   }
   return getRawMaterialById(newMaterial._id);
@@ -605,7 +680,6 @@ export const updateRawMaterial = async (id, data = {}, user) => {
   if (data.color !== undefined) material.color = data.color ? data.color.trim() : '';
   if (data.gsm !== undefined) material.gsm = data.gsm ? Math.max(0, Number(data.gsm)) : undefined;
   if (data.widthCm !== undefined) material.widthCm = data.widthCm ? Math.max(0, Number(data.widthCm)) : undefined;
-  if (data.requiresWeightKg !== undefined) material.requiresWeightKg = Boolean(data.requiresWeightKg);
 
   // Phân quyền nghiệp vụ: Định mức tồn kho, giá vốn và nhà cung cấp do Owner quản lý; Kỹ thuật viên không can thiệp
   const isTechnician = user?.roleCode === 'GARMENT_TECHNICIAN';
@@ -629,6 +703,17 @@ export const updateRawMaterial = async (id, data = {}, user) => {
   if (data.isActive !== undefined) {
     material.isActive = Boolean(data.isActive);
   }
+
+  // Chặn cập nhật làm trùng hoàn toàn 4 trường với NPL khác
+  await assertRawMaterialSpecUnique(
+    {
+      materialName: material.materialName,
+      color: material.color,
+      widthCm: material.widthCm,
+      gsm: material.gsm,
+    },
+    material._id
+  );
 
   await material.save();
   return getRawMaterialById(material._id);

@@ -201,9 +201,6 @@ const TopHeader = ({ onToggleSidebar, user }) => {
               <span className="user-pill-name">
                 {user.fullName || user.username}
               </span>
-              <span className="user-pill-role">
-                {user.roleCode || (user.roles && user.roles[0]) || 'SELLER'}
-              </span>
             </div>
           </Link>
         )}

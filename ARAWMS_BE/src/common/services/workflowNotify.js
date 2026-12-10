@@ -15,6 +15,7 @@ export const ROLE_PAGES = {
     deviations: '/accountant/contract-deviations',
     materialValuation: '/accountant/inventory-valuation',
     productValuation: '/accountant/product-valuation',
+    cashFlowVouchers: '/accountant/cash-flow-vouchers',
   },
   WAREHOUSE_MANAGER: {
     supplierInbound: '/warehouse/raw-materials/inbound',

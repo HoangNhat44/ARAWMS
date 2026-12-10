@@ -237,7 +237,7 @@ export async function getMaterialStockDetail(materialId) {
   const ageing = { pieces: rollRows.length + lotRows.length, aging: [...rollRows, ...lotRows].filter((row) => row.isAging).length,
     oldest: [...rollRows, ...lotRows].reduce((max, row) => (row.ageDays != null ? Math.max(max ?? 0, row.ageDays) : max), null) };
   return {
-    material: { ...materialRow(material, names, ageing), requiresWeightKg: Boolean(material.requiresWeightKg) },
+    material: materialRow(material, names, ageing),
     rolls: rollRows, lots: lotRows,
     byLocation: [...byLocation.values()].sort((a, b) => (a.locationCode ? 0 : 1) - (b.locationCode ? 0 : 1) || a.locationCode.localeCompare(b.locationCode)),
   };

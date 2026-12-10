@@ -335,7 +335,7 @@ export const getGarmentDashboardSummary = async (query = {}, user) => {
     totalRequests: remnants.length,
     recoveredMeters: round1(
       remnants
-        .filter((r) => !['CANCELLED', 'REJECTED', 'SCRAPPED_BELOW_THRESHOLD'].includes(r.status))
+        .filter((r) => !['CANCELLED', 'REJECTED', 'SCRAPPED_BELOW_THRESHOLD', 'NO_RETURN_DAMAGED', 'FULLY_CONSUMED'].includes(r.status))
         .reduce((sum, r) => sum + (Number(r.measuredRemnantLengthMeters) || 0), 0)
     ),
     waitingConfirmation: remnants.filter((r) =>

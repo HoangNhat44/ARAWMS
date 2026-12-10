@@ -18,6 +18,7 @@ import {
   Modal, Form, Card, Alert, Button, ButtonGroup, ListGroup,
   Spinner, Row, Col, InputGroup, Badge, Table,
 } from 'react-bootstrap';
+import CurrencyInput from '../common/CurrencyInput';
 import { sellerService } from '../../services/sellerService';
 import { Icon, formatVnd } from './SellerUi';
 import { WmsSelect } from '../ui/WmsControls';
@@ -730,9 +731,8 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
                         </div>
                         {exchangeSurchargeMode === 'CUSTOM' && (
                           <div className="mt-2" style={{ maxWidth: 240 }}>
-                            <Form.Control
-                              type="number"
-                              size="sm"
+                            <CurrencyInput
+                              className="form-control form-control-sm"
                               min="0"
                               placeholder="Nhập phụ phí đổi hàng (VNĐ)..."
                               value={exchangeCustomSurcharge}

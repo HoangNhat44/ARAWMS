@@ -50,6 +50,22 @@ export default function GarmentCuttingAndRemnantPage() {
   // Result modal
   const [resultData, setResultData] = useState(null);
 
+  // Chế độ gom vải thừa cùng mã NPL về 1 barcode đại diện
+  const [mergeMode, setMergeMode] = useState(false);
+  const [mergeMaterialId, setMergeMaterialId] = useState('');
+  const [mergeSelectedKeys, setMergeSelectedKeys] = useState([]);
+  const [showMergeModal, setShowMergeModal] = useState(false);
+  const [mergeLengths, setMergeLengths] = useState({});
+  const [mergeTargetBarcode, setMergeTargetBarcode] = useState('');
+  const [mergeNote, setMergeNote] = useState('');
+  const [mergeError, setMergeError] = useState('');
+  const [mergeOpKey, setMergeOpKey] = useState('');
+
+  const rollRowKey = (roll) =>
+    `${roll.outboundTicketId}:${roll.rollId}:${roll.outboundLineIndex ?? 0}:${roll.outboundSourceIndex ?? 0}`;
+
+  const round3 = (v) => Math.round((Number(v) + Number.EPSILON) * 1000) / 1000;
+
   // Load rolls, threshold from DB, and history
   const loadData = async () => {
     try {
@@ -136,6 +152,154 @@ export default function GarmentCuttingAndRemnantPage() {
   const hasRemnantInput = measuredRemnantLengthMeters !== '' && !Number.isNaN(remnantValue);
   const isAboveThreshold = hasRemnantInput && remnantValue >= threshold;
 
+  // Các nhóm mã NPL có ít nhất 2 cây vải chưa hoàn thành để có thể gom
+  const mergeableGroups = React.useMemo(() => {
+    const map = new Map();
+    for (const r of issuedRolls) {
+      if (r.isRecovered) continue;
+      const matId = String(r.rawMaterialId || '');
+      if (!matId) continue;
+      if (!map.has(matId)) {
+        map.set(matId, {
+          rawMaterialId: matId,
+          materialCode: r.materialCode || '',
+          materialName: r.materialName || '',
+          color: r.color || '',
+          widthCm: r.widthCm ?? null,
+          gsm: r.gsm ?? null,
+          rolls: [],
+        });
+      }
+      map.get(matId).rolls.push(r);
+    }
+    return [...map.values()].filter((g) => g.rolls.length >= 2);
+  }, [issuedRolls]);
+
+  const mergeableMaterialIdSet = React.useMemo(
+    () => new Set(mergeableGroups.map((g) => g.rawMaterialId)),
+    [mergeableGroups]
+  );
+
+  const selectedMergeRolls = React.useMemo(
+    () => issuedRolls.filter((r) => mergeSelectedKeys.includes(rollRowKey(r))),
+    [issuedRolls, mergeSelectedKeys]
+  );
+
+  const exitMergeMode = () => {
+    setMergeMode(false);
+    setMergeMaterialId('');
+    setMergeSelectedKeys([]);
+    setShowMergeModal(false);
+    setMergeLengths({});
+    setMergeTargetBarcode('');
+    setMergeNote('');
+    setMergeError('');
+  };
+
+  const toggleMergeMode = () => {
+    if (mergeMode) {
+      exitMergeMode();
+      return;
+    }
+    setActiveTab('CUTTING_QUEUE');
+    setMergeMode(true);
+    setMergeMaterialId('');
+    setMergeSelectedKeys([]);
+    setMergeError('');
+  };
+
+  const toggleMergeRoll = (roll) => {
+    if (roll.isRecovered) return;
+    const matId = String(roll.rawMaterialId || '');
+    if (!mergeableMaterialIdSet.has(matId)) return;
+    if (mergeMaterialId && mergeMaterialId !== matId) return;
+    const key = rollRowKey(roll);
+    setMergeSelectedKeys((prev) => {
+      const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
+      if (next.length === 0) setMergeMaterialId('');
+      else if (!mergeMaterialId) setMergeMaterialId(matId);
+      return next;
+    });
+  };
+
+  const selectMergeGroup = (group) => {
+    setMergeMaterialId(group.rawMaterialId);
+    setMergeSelectedKeys(group.rolls.map(rollRowKey));
+  };
+
+  const openMergeModal = () => {
+    if (selectedMergeRolls.length < 2) {
+      setError('Vui lòng chọn ít nhất 2 cây vải cùng mã NPL để gom.');
+      return;
+    }
+    const initLengths = {};
+    selectedMergeRolls.forEach((r) => {
+      initLengths[rollRowKey(r)] = '';
+    });
+    // Mặc định chọn cây cuối cùng trong danh sách (nhập sớm nhất theo FIFO) hoặc cây đầu tiên làm đại diện
+    const earliest = [...selectedMergeRolls].sort(
+      (a, b) => new Date(a.issueDate || 0) - new Date(b.issueDate || 0)
+    )[0];
+    setMergeLengths(initLengths);
+    setMergeTargetBarcode(earliest?.rollBarcode || selectedMergeRolls[0].rollBarcode);
+    setMergeNote('');
+    setMergeError('');
+    setMergeOpKey(crypto.randomUUID());
+    setShowMergeModal(true);
+  };
+
+  const handleSubmitMergedReturn = async (e) => {
+    e.preventDefault();
+    setMergeError('');
+    if (selectedMergeRolls.length < 2) {
+      setMergeError('Vui lòng chọn ít nhất 2 cây vải cùng mã NPL.');
+      return;
+    }
+    if (!mergeTargetBarcode) {
+      setMergeError('Vui lòng chọn 1 mã barcode đại diện sau khi gom.');
+      return;
+    }
+    const sources = [];
+    for (const r of selectedMergeRolls) {
+      const k = rollRowKey(r);
+      const raw = mergeLengths[k];
+      const val = Number(raw);
+      if (raw === '' || raw == null || !Number.isFinite(val) || val <= 0 || round3(val) !== val) {
+        setMergeError(`Vui lòng nhập số mét vải thừa hợp lệ (> 0, tối đa 3 chữ số thập phân) cho cây ${r.rollBarcode}.`);
+        return;
+      }
+      if (val > Number(r.issuedLengthMeters || 0)) {
+        setMergeError(`Số mét thừa của cây ${r.rollBarcode} (${val} m) không được vượt quá chiều dài đã xuất (${r.issuedLengthMeters} m).`);
+        return;
+      }
+      sources.push({
+        outboundTicketId: r.outboundTicketId,
+        outboundLineIndex: r.outboundLineIndex ?? 0,
+        outboundSourceIndex: r.outboundSourceIndex ?? 0,
+        barcode: r.rollBarcode,
+        measuredRemnantLengthMeters: val,
+      });
+    }
+
+    setBusy(true);
+    try {
+      const res = await garmentTechnicalService.remnant.recordMergedCutting({
+        operationKey: mergeOpKey || crypto.randomUUID(),
+        targetRollBarcode: mergeTargetBarcode,
+        sources,
+        conditionNote: mergeNote.trim(),
+      });
+      const data = res.data?.data || res.data;
+      exitMergeMode();
+      setNotice(data.message || 'Đã gom vải thừa và gửi yêu cầu tới Quản lý kho.');
+      await loadData();
+    } catch (err) {
+      setMergeError(err.response?.data?.message || err.message || 'Không thể gửi yêu cầu gom vải thừa.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // Filtered rolls
   const filteredRolls = issuedRolls.filter((r) => {
     if (!searchTerm) return true;
@@ -143,13 +307,17 @@ export default function GarmentCuttingAndRemnantPage() {
     return (
       r.rollBarcode.toLowerCase().includes(s) ||
       r.outboundTicketCode.toLowerCase().includes(s) ||
-      (r.materialName && r.materialName.toLowerCase().includes(s))
+      (r.materialName && r.materialName.toLowerCase().includes(s)) ||
+      (r.materialCode && r.materialCode.toLowerCase().includes(s)) ||
+      (r.color && r.color.toLowerCase().includes(s)) ||
+      (r.widthCm != null && String(r.widthCm).includes(s)) ||
+      (r.gsm != null && String(r.gsm).includes(s))
     );
   });
 
   return (
     <div className="ara-page" style={{ padding: '1.5rem', maxWidth: '1400px', margin: '0 auto' }}>
-      {/* Toast Messages */}
+      {/* Toast Messages — luôn nổi lên trên popup/modal */}
       {notice && (
         <div style={{
           position: 'fixed',
@@ -159,11 +327,11 @@ export default function GarmentCuttingAndRemnantPage() {
           color: '#FFFFFF',
           padding: '12px 18px',
           borderRadius: '8px',
-          boxShadow: '0 8px 24px rgba(0,0,0,0.15)',
+          boxShadow: '0 8px 24px rgba(0,0,0,0.2)',
           display: 'flex',
           alignItems: 'center',
           gap: '10px',
-          zIndex: 9999,
+          zIndex: 10050,
           fontSize: '0.9rem',
           fontWeight: 600,
         }}>
@@ -173,7 +341,7 @@ export default function GarmentCuttingAndRemnantPage() {
       )}
 
       {error && (
-        <div style={{
+        <div role="alert" style={{
           position: 'fixed',
           bottom: '24px',
           right: '24px',
@@ -181,11 +349,11 @@ export default function GarmentCuttingAndRemnantPage() {
           color: '#FFFFFF',
           padding: '12px 18px',
           borderRadius: '8px',
-          boxShadow: '0 8px 24px rgba(0,0,0,0.15)',
+          boxShadow: '0 8px 24px rgba(0,0,0,0.2)',
           display: 'flex',
           alignItems: 'center',
           gap: '10px',
-          zIndex: 9999,
+          zIndex: 10050,
           fontSize: '0.9rem',
           fontWeight: 600,
         }}>
@@ -197,15 +365,11 @@ export default function GarmentCuttingAndRemnantPage() {
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--ara-gold)', fontSize: '0.85rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-            <Scissors size={18} /> Phân hệ Kỹ thuật may · Cắt may & Thu hồi vải thừa
-          </div>
+
           <h1 style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--ara-noir)', margin: '0.25rem 0' }}>
             Ghi nhận cắt may & Thu hồi vải thừa hoàn kho
           </h1>
-          <p style={{ color: 'var(--ara-text-muted)', fontSize: '0.9rem', margin: 0 }}>
-            Kỹ thuật viên trực tiếp thực hiện cắt vải, đo phần thừa còn lại và đối chiếu tự động với ngưỡng quy định từ hệ thống.
-          </p>
+
         </div>
 
         <button
@@ -247,9 +411,7 @@ export default function GarmentCuttingAndRemnantPage() {
             <Database size={22} />
           </div>
           <div>
-            <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--ara-gold)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-              CẤU HÌNH HỆ THỐNG TỪ CƠ SỞ DỮ LIỆU
-            </div>
+
             <div style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--ara-noir)' }}>
               Ngưỡng thu hồi vải thừa tối thiểu: <span style={{ color: '#006c4a', fontSize: '1.3rem' }}>{threshold} mét</span>
             </div>
@@ -261,17 +423,7 @@ export default function GarmentCuttingAndRemnantPage() {
           </div>
         </div>
 
-        <div style={{
-          background: '#FFFFFF',
-          padding: '0.5rem 1rem',
-          borderRadius: 'var(--radius-sm)',
-          border: '1px solid var(--ara-border)',
-          fontSize: '0.82rem',
-          fontWeight: 600,
-          color: 'var(--ara-noir)',
-        }}>
-          Áp dụng tự động theo cấu hình định mức xưởng
-        </div>
+
       </div>
 
       <RemnantReturnEntry prefill={returnPrefill} onChanged={loadData}
@@ -311,7 +463,10 @@ export default function GarmentCuttingAndRemnantPage() {
 
           <button
             type="button"
-            onClick={() => setActiveTab('HISTORY')}
+            onClick={() => {
+              if (mergeMode) exitMergeMode();
+              setActiveTab('HISTORY');
+            }}
             style={{
               padding: '0.55rem 1.1rem',
               borderRadius: 'var(--radius-sm)',
@@ -330,6 +485,31 @@ export default function GarmentCuttingAndRemnantPage() {
             <Layers size={16} />
             <span>Lịch sử cắt & Thu hồi vải thừa ({history.length})</span>
           </button>
+
+          <button
+            type="button"
+            onClick={toggleMergeMode}
+            disabled={mergeableGroups.length === 0 && !mergeMode}
+            title={mergeableGroups.length === 0 ? 'Cần ít nhất 2 cây vải cùng mã NPL chưa hoàn thành để gom' : 'Gom nhiều cây vải thừa cùng mã NPL về 1 mã barcode đại diện'}
+            style={{
+              padding: '0.55rem 1.1rem',
+              borderRadius: 'var(--radius-sm)',
+              fontSize: '0.9rem',
+              fontWeight: 700,
+              border: '1.5px solid',
+              borderColor: mergeMode ? '#141210' : 'var(--ara-gold)',
+              background: mergeMode ? '#141210' : '#FAF7F2',
+              color: mergeMode ? '#FFFFFF' : '#6E5233',
+              cursor: mergeableGroups.length === 0 && !mergeMode ? 'not-allowed' : 'pointer',
+              opacity: mergeableGroups.length === 0 && !mergeMode ? 0.55 : 1,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+            }}
+          >
+            <Layers size={16} />
+            <span>{mergeMode ? 'Đang bật: Gom vải thừa (Bấm để hủy)' : `Gom vải thừa (${mergeableGroups.length} nhóm)`}</span>
+          </button>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: '#FFFFFF', border: '1px solid var(--ara-border)', borderRadius: 'var(--radius-sm)', padding: '0.4rem 0.8rem', minWidth: '280px' }}>
@@ -346,22 +526,127 @@ export default function GarmentCuttingAndRemnantPage() {
 
       {/* TAB 1: CUTTING QUEUE */}
       {activeTab === 'CUTTING_QUEUE' && (
-        <div style={{ background: '#FFFFFF', border: '1px solid var(--ara-border)', borderRadius: 'var(--radius-md)', overflow: 'hidden', boxShadow: 'var(--ara-shadow-sm)' }}>
+        <>
+          {mergeMode && (
+            <div style={{
+              background: '#FAF7F2',
+              border: '1.5px solid #8A6A46',
+              borderRadius: '10px',
+              padding: '0.95rem 1.15rem',
+              marginBottom: '1rem',
+              display: 'grid',
+              gap: '0.7rem',
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <div>
+                  <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#141210' }}>
+                    Chế độ Gom vải thừa cùng mã NPL về 1 mã barcode đại diện
+                  </div>
+                  <div style={{ fontSize: '0.82rem', color: '#574F46', marginTop: '2px' }}>
+                    {mergeMaterialId
+                      ? `Đang khóa theo mã NPL đã chọn — chỉ các cây nổi bật cùng mã mới có thể tích chọn. Các cây khác mã đang bị làm mờ và khóa chọn.`
+                      : `Chọn nhanh 1 nhóm mã NPL bên dưới hoặc tích vào cây vải nổi bật đầu tiên để khóa nhóm cần gom.`}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={openMergeModal}
+                    disabled={selectedMergeRolls.length < 2}
+                    className="btn-ara-primary"
+                    style={{ padding: '0.5rem 1rem', fontSize: '0.85rem', opacity: selectedMergeRolls.length < 2 ? 0.5 : 1 }}
+                  >
+                    Tiếp tục gom ({selectedMergeRolls.length} cây) →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={exitMergeMode}
+                    className="btn-ara-secondary"
+                    style={{ padding: '0.5rem 0.9rem', fontSize: '0.85rem' }}
+                  >
+                    Hủy
+                  </button>
+                </div>
+              </div>
+              {mergeableGroups.length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center' }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#6E5233' }}>Nhóm có thể gom:</span>
+                  {mergeableGroups.map((g) => {
+                    const isActive = mergeMaterialId === g.rawMaterialId;
+                    return (
+                      <button
+                        key={g.rawMaterialId}
+                        type="button"
+                        onClick={() => selectMergeGroup(g)}
+                        style={{
+                          padding: '0.32rem 0.7rem',
+                          borderRadius: '999px',
+                          fontSize: '0.78rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          border: `1px solid ${isActive ? '#8A6A46' : '#C8B9A6'}`,
+                          background: isActive ? '#8A6A46' : '#FFFFFF',
+                          color: isActive ? '#FFFFFF' : '#26221E',
+                        }}
+                      >
+                        {g.materialCode} · {g.materialName} ({translateColorVi(g.color) || '—'}) — {g.rolls.length} cây
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div style={{ background: '#FFFFFF', border: '1px solid var(--ara-border)', borderRadius: 'var(--radius-md)', overflow: 'hidden', boxShadow: 'var(--ara-shadow-sm)' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
             <thead>
               <tr style={{ background: 'var(--ara-bg-surface)', borderBottom: '1px solid var(--ara-border)', color: 'var(--ara-text-muted)', fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                {mergeMode && <th style={{ padding: '0.85rem 0.75rem', width: '44px', textAlign: 'center' }}>Chọn</th>}
                 <th style={{ padding: '0.85rem 1rem' }}>Mã vạch cuộn vải</th>
                 <th style={{ padding: '0.85rem 1rem' }}>Phiếu xuất gốc</th>
-                <th style={{ padding: '0.85rem 1rem' }}>Loại vải & Màu sắc</th>
+                <th style={{ padding: '0.85rem 1rem' }}>Loại vải & Thông số</th>
                 <th style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>Chiều dài xuất kho</th>
-                <th style={{ padding: '0.85rem 1rem' }}>Trạng thái cắt</th>
+                <th style={{ padding: '0.85rem 1rem' }}>Trạng thái</th>
                 <th style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>Thao tác</th>
               </tr>
             </thead>
             <tbody>
               {filteredRolls.length > 0 ? (
-                filteredRolls.map((roll, idx) => (
-                  <tr key={idx} style={{ borderBottom: '1px solid var(--ara-border)' }}>
+                filteredRolls.map((roll, idx) => {
+                  const rKey = rollRowKey(roll);
+                  const matId = String(roll.rawMaterialId || '');
+                  const canSelectInMerge = mergeMode && !roll.isRecovered && mergeableMaterialIdSet.has(matId) && (!mergeMaterialId || mergeMaterialId === matId);
+                  const isCheckedInMerge = mergeMode && mergeSelectedKeys.includes(rKey);
+                  const isDimmedInMerge = mergeMode && !canSelectInMerge;
+                  return (
+                  <tr
+                    key={rKey || idx}
+                    onClick={mergeMode && canSelectInMerge ? () => toggleMergeRoll(roll) : undefined}
+                    style={{
+                      borderBottom: '1px solid var(--ara-border)',
+                      background: isCheckedInMerge
+                        ? '#FEF3C7'
+                        : canSelectInMerge
+                          ? '#FFFDF7'
+                          : '#FFFFFF',
+                      opacity: isDimmedInMerge ? 0.42 : 1,
+                      cursor: mergeMode && canSelectInMerge ? 'pointer' : 'default',
+                      outline: canSelectInMerge ? '1px solid rgba(138, 106, 70, 0.25)' : 'none',
+                      transition: 'background 0.15s ease, opacity 0.15s ease',
+                    }}
+                  >
+                    {mergeMode && (
+                      <td style={{ padding: '1rem 0.75rem', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={isCheckedInMerge}
+                          disabled={!canSelectInMerge}
+                          onChange={() => toggleMergeRoll(roll)}
+                          style={{ width: '16px', height: '16px', accentColor: '#8A6A46', cursor: canSelectInMerge ? 'pointer' : 'not-allowed' }}
+                        />
+                      </td>
+                    )}
                     <td style={{ padding: '1rem', fontFamily: 'monospace', fontWeight: 700, color: 'var(--ara-noir)', fontSize: '0.95rem' }}>
                       {roll.rollBarcode}
                     </td>
@@ -372,9 +657,18 @@ export default function GarmentCuttingAndRemnantPage() {
                       </div>
                     </td>
                     <td style={{ padding: '1rem' }}>
-                      <div style={{ fontWeight: 600, color: 'var(--ara-noir)' }}>{roll.materialName}</div>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--ara-text-muted)' }}>
-                        Mã: {roll.materialCode} · Màu: {translateColorVi(roll.color) || '—'}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                        <span style={{ fontWeight: 600, color: 'var(--ara-noir)' }}>{roll.materialName}</span>
+                        {roll.materialCode && (
+                          <code style={{ fontSize: '0.74rem', padding: '1px 6px', borderRadius: '4px', background: '#F3EDE4', color: '#574F46' }}>
+                            {roll.materialCode}
+                          </code>
+                        )}
+                      </div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--ara-text-muted)', marginTop: '0.2rem' }}>
+                        Màu: <strong>{translateColorVi(roll.color) || '—'}</strong>
+                        {' · '}Khổ: <strong>{roll.widthCm ? `${roll.widthCm} cm` : '—'}</strong>
+                        {' · '}Định lượng: <strong>{roll.gsm ? `${roll.gsm} g/m²` : '—'}</strong>
                       </div>
                     </td>
                     <td style={{ padding: '1rem', textAlign: 'center', fontWeight: 700, color: 'var(--ara-gold)', fontSize: '1rem' }}>
@@ -390,11 +684,19 @@ export default function GarmentCuttingAndRemnantPage() {
                         background: roll.isRecovered ? '#e6f4ea' : '#fff0da',
                         color: roll.isRecovered ? '#137333' : '#b06000',
                       }}>
-                        {roll.isRecovered ? 'Đã có ghi nhận vải thừa' : 'Chưa ghi nhận vải thừa'}
+                        {roll.isRecovered ? 'Hoàn thành' : 'Chưa ghi nhận vải thừa'}
                       </span>
                     </td>
                     <td style={{ padding: '1rem', textAlign: 'center' }}>
-                      {(
+                      {mergeMode ? (
+                        <span style={{ fontSize: '0.78rem', fontWeight: 600, color: isCheckedInMerge ? '#92400E' : canSelectInMerge ? '#6E5233' : '#94A3B8' }}>
+                          {isCheckedInMerge ? '✓ Đã chọn gom' : canSelectInMerge ? 'Có thể gom' : roll.isRecovered ? 'Đã hoàn tất' : 'Khác mã NPL'}
+                        </span>
+                      ) : roll.isRecovered ? (
+                        <span style={{ fontSize: '0.82rem', color: 'var(--ara-text-muted)', fontWeight: 600 }}>
+                          Đã hoàn tất
+                        </span>
+                      ) : (
                         <button
                           type="button"
                           onClick={() => handleOpenCutModal(roll)}
@@ -406,10 +708,11 @@ export default function GarmentCuttingAndRemnantPage() {
                       )}
                     </td>
                   </tr>
-                ))
+                  );
+                })
               ) : (
                 <tr>
-                  <td colSpan="6" style={{ padding: '3rem', textAlign: 'center', color: 'var(--ara-text-muted)' }}>
+                  <td colSpan={mergeMode ? '7' : '6'} style={{ padding: '3rem', textAlign: 'center', color: 'var(--ara-text-muted)' }}>
                     <Layers size={36} style={{ margin: '0 auto 0.75rem', opacity: 0.4 }} />
                     <div>Hiện không có cuộn vải nào trong hàng chờ cắt.</div>
                   </td>
@@ -418,6 +721,7 @@ export default function GarmentCuttingAndRemnantPage() {
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       {/* TAB 2: HISTORY */}
@@ -438,22 +742,48 @@ export default function GarmentCuttingAndRemnantPage() {
             <tbody>
               {history.length > 0 ? (
                 history.map((h) => {
-                  const isRestocked = h.status !== 'SCRAPPED_BELOW_THRESHOLD';
+                  const isFullyConsumed = h.status === 'FULLY_CONSUMED';
+                  const isNoReturn = h.status === 'NO_RETURN_DAMAGED';
+                  const isScrapped = h.status === 'SCRAPPED_BELOW_THRESHOLD';
+                  const isRestocked = !isScrapped && !isNoReturn && !isFullyConsumed;
                   return (
                     <tr key={h._id} style={{ borderBottom: '1px solid var(--ara-border)' }}>
                       <td style={{ padding: '1rem', fontFamily: 'monospace', fontWeight: 700, color: 'var(--ara-noir)' }}>
                         {h.requestCode}
                       </td>
                       <td style={{ padding: '1rem' }}>
-                        <div style={{ fontWeight: 600 }}>{h.originalRollId?.rollBarcode || '—'}</div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                          <span style={{ fontWeight: 600 }}>{h.originalRollId?.rollBarcode || h.sourceBarcode || '—'}</span>
+                          {h.isMergedReturn && (
+                            <span style={{
+                              fontSize: '0.7rem', fontWeight: 700, padding: '1px 6px', borderRadius: '999px',
+                              background: '#EFE6DA', color: '#6E5233', border: '1px solid #D4B48C'
+                            }}>
+                              GOM {h.mergedSources?.length || 0} CÂY
+                            </span>
+                          )}
+                        </div>
                         <div style={{ fontSize: '0.78rem', color: 'var(--ara-text-muted)' }}>
                           Phiếu xuất: {h.outboundTicketId?.ticketCode || '—'} · {h.rawMaterialId?.materialName || ''}
+                          {h.rawMaterialId?.materialCode ? ` (${h.rawMaterialId.materialCode})` : ''}
                         </div>
+                        {h.isMergedReturn && h.mergedSources?.length > 0 && (
+                          <div style={{ fontSize: '0.75rem', color: '#6E5233', marginTop: '0.2rem' }}>
+                            Gộp từ: {h.mergedSources.map((s) => `${s.rollBarcode} (${s.measuredRemnantLengthMeters}m)`).join(' + ')}
+                          </div>
+                        )}
+                        {h.rawMaterialId && (
+                          <div style={{ fontSize: '0.76rem', color: 'var(--ara-text-muted)', marginTop: '0.15rem' }}>
+                            Màu: {translateColorVi(h.rawMaterialId.color) || '—'}
+                            {' · '}Khổ: {h.rawMaterialId.widthCm ? `${h.rawMaterialId.widthCm} cm` : '—'}
+                            {' · '}Định lượng: {h.rawMaterialId.gsm ? `${h.rawMaterialId.gsm} g/m²` : '—'}
+                          </div>
+                        )}
                       </td>
                       <td style={{ padding: '1rem', textAlign: 'center' }}>
                         <strong>{h.issuedLengthMeters} mét</strong> → Đã cắt: <strong>{h.consumedCuttingLengthMeters} mét</strong>
                       </td>
-                      <td style={{ padding: '1rem', textAlign: 'center', fontWeight: 700, color: isRestocked ? '#006c4a' : '#5f6368', fontSize: '0.95rem' }}>
+                      <td style={{ padding: '1rem', textAlign: 'center', fontWeight: 700, color: isNoReturn ? '#b42318' : isRestocked ? '#006c4a' : '#5f6368', fontSize: '0.95rem' }}>
                         {h.measuredRemnantLengthMeters} mét
                         {h.measuredRemnantWeightKg ? ` (${h.measuredRemnantWeightKg}kg)` : ''}
                       </td>
@@ -461,7 +791,44 @@ export default function GarmentCuttingAndRemnantPage() {
                         ≥ {h.appliedThresholdMeters} mét
                       </td>
                       <td style={{ padding: '1rem' }}>
-                        {isRestocked ? (
+                        {isFullyConsumed ? (
+                          <div>
+                            <span style={{
+                              display: 'inline-block',
+                              padding: '0.2rem 0.55rem',
+                              borderRadius: '4px',
+                              fontSize: '0.75rem',
+                              fontWeight: 700,
+                              background: '#e6f4ea',
+                              color: '#137333',
+                            }}>
+                              ✓ ĐÃ SẢN XUẤT HẾT (KHÔNG CÒN VẢI THỪA)
+                            </span>
+                            {h.conditionNote && (
+                              <div style={{ fontSize: '0.78rem', color: 'var(--ara-text-muted)', marginTop: '0.2rem' }}>
+                                Ghi chú: {h.conditionNote}
+                              </div>
+                            )}
+                          </div>
+                        ) : isNoReturn ? (
+                          <div>
+                            <span style={{
+                              display: 'inline-block',
+                              padding: '0.2rem 0.55rem',
+                              borderRadius: '4px',
+                              fontSize: '0.75rem',
+                              fontWeight: 700,
+                              background: '#fef3f2',
+                              color: '#b42318',
+                              border: '1px solid #fecdca',
+                            }}>
+                              ✕ KHÔNG NHẬP LẠI KHO (VẢI HỎNG)
+                            </span>
+                            <div style={{ fontSize: '0.8rem', color: '#7a271a', marginTop: '0.25rem' }}>
+                              <strong>Lý do:</strong> {h.conditionNote || 'Không có ghi chú'}
+                            </div>
+                          </div>
+                        ) : isRestocked ? (
                           <div>
                             <span style={{
                               display: 'inline-block',
@@ -740,6 +1107,186 @@ export default function GarmentCuttingAndRemnantPage() {
           </div>
         </div>
       )}
+
+      {/* MODAL GOM VẢI THỪA */}
+      {showMergeModal && selectedMergeRolls.length >= 2 && (() => {
+        const firstRoll = selectedMergeRolls[0];
+        const totalMergedMeters = round3(
+          selectedMergeRolls.reduce((sum, r) => {
+            const v = Number(mergeLengths[rollRowKey(r)]);
+            return sum + (Number.isFinite(v) && v > 0 ? v : 0);
+          }, 0)
+        );
+        const meetsThreshold = totalMergedMeters >= threshold;
+        return (
+          <div style={{
+            position: 'fixed', inset: 0, background: 'rgba(20, 18, 16, 0.56)',
+            backdropFilter: 'blur(2px)', display: 'grid', placeItems: 'center',
+            padding: '1rem', zIndex: 10020,
+          }}>
+            <form
+              onSubmit={handleSubmitMergedReturn}
+              style={{
+                background: '#FFFFFF', borderRadius: '14px', width: 'min(860px, 100%)',
+                maxHeight: '92vh', display: 'flex', flexDirection: 'column', overflow: 'hidden',
+                border: '1px solid #E3D9CD', boxShadow: '0 24px 64px rgba(20, 18, 16, 0.25)',
+              }}
+            >
+              <div style={{
+                padding: '1.1rem 1.4rem', background: '#FAF7F2', borderBottom: '1px solid #E3D9CD',
+                display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem',
+              }}>
+                <div>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#8A6A46' }}>
+                    GOM VẢI THỪA CÙNG MÃ NGUYÊN PHỤ LIỆU
+                  </div>
+                  <h3 style={{ margin: '0.2rem 0 0', fontSize: '1.15rem', fontWeight: 700, color: '#141210' }}>
+                    Gom {selectedMergeRolls.length} cây vải về 1 mã barcode đại diện
+                  </h3>
+                  <div style={{ fontSize: '0.82rem', color: '#574F46', marginTop: '0.25rem' }}>
+                    <strong>{firstRoll.materialName}</strong> ({firstRoll.materialCode}) · Màu: <strong>{translateColorVi(firstRoll.color) || '—'}</strong>
+                    {' · '}Khổ: <strong>{firstRoll.widthCm ? `${firstRoll.widthCm} cm` : '—'}</strong>
+                    {' · '}Định lượng: <strong>{firstRoll.gsm ? `${firstRoll.gsm} g/m²` : '—'}</strong>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowMergeModal(false)}
+                  style={{ border: '1px solid #E3D9CD', background: '#FFFFFF', borderRadius: '8px', width: '32px', height: '32px', display: 'grid', placeItems: 'center', cursor: 'pointer' }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div style={{ padding: '1.2rem 1.4rem', overflowY: 'auto', display: 'grid', gap: '1rem' }}>
+                {mergeError && (
+                  <div style={{ padding: '0.7rem 0.9rem', borderRadius: '8px', background: '#FCE4E4', border: '1px solid #EDA1A1', color: '#A62626', fontSize: '0.85rem', fontWeight: 600 }}>
+                    {mergeError}
+                  </div>
+                )}
+
+                <div style={{ border: '1px solid #E3D9CD', borderRadius: '10px', overflow: 'hidden' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+                    <thead>
+                      <tr style={{ background: '#FAF7F2', borderBottom: '1px solid #E3D9CD', color: '#574F46', fontSize: '0.73rem', textTransform: 'uppercase' }}>
+                        <th style={{ padding: '0.7rem 0.85rem', textAlign: 'center', width: '125px' }}>Mã đại diện</th>
+                        <th style={{ padding: '0.7rem 0.85rem', textAlign: 'left' }}>Mã vạch cây vải</th>
+                        <th style={{ padding: '0.7rem 0.85rem', textAlign: 'left' }}>Phiếu xuất gốc</th>
+                        <th style={{ padding: '0.7rem 0.85rem', textAlign: 'right' }}>Đã xuất</th>
+                        <th style={{ padding: '0.7rem 0.85rem', textAlign: 'left', width: '185px' }}>Số mét thừa thực tế *</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedMergeRolls.map((r) => {
+                        const k = rollRowKey(r);
+                        const isTarget = mergeTargetBarcode === r.rollBarcode;
+                        const val = mergeLengths[k] ?? '';
+                        const numVal = Number(val);
+                        const over = val !== '' && Number.isFinite(numVal) && numVal > Number(r.issuedLengthMeters || 0);
+                        return (
+                          <tr key={k} style={{ borderBottom: '1px solid #F3EDE4', background: isTarget ? '#FFFBEB' : '#FFFFFF' }}>
+                            <td style={{ padding: '0.7rem 0.85rem', textAlign: 'center' }}>
+                              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', cursor: 'pointer', fontSize: '0.76rem', fontWeight: 700, color: isTarget ? '#8A6A46' : '#786E63' }}>
+                                <input
+                                  type="radio"
+                                  name="merge-target-barcode"
+                                  checked={isTarget}
+                                  onChange={() => setMergeTargetBarcode(r.rollBarcode)}
+                                  style={{ accentColor: '#8A6A46' }}
+                                />
+                                {isTarget ? 'Đại diện' : 'Gộp vào'}
+                              </label>
+                            </td>
+                            <td style={{ padding: '0.7rem 0.85rem' }}>
+                              <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#141210' }}>{r.rollBarcode}</div>
+                              <div style={{ fontSize: '0.73rem', color: isTarget ? '#1E6B47' : '#786E63' }}>
+                                {isTarget ? 'Giữ mã này để nhập lại kho' : 'Coi như đã sử dụng hết / đã gộp'}
+                              </div>
+                            </td>
+                            <td style={{ padding: '0.7rem 0.85rem', color: '#26221E', fontWeight: 600 }}>
+                              {r.outboundTicketCode}
+                            </td>
+                            <td style={{ padding: '0.7rem 0.85rem', textAlign: 'right', fontWeight: 600, color: '#574F46' }}>
+                              {r.issuedLengthMeters} m
+                            </td>
+                            <td style={{ padding: '0.7rem 0.85rem' }}>
+                              <input
+                                type="number"
+                                min="0.001"
+                                max={r.issuedLengthMeters}
+                                step="0.001"
+                                required
+                                placeholder={`≤ ${r.issuedLengthMeters} m`}
+                                value={val}
+                                onChange={(ev) => setMergeLengths((prev) => ({ ...prev, [k]: ev.target.value }))}
+                                style={{
+                                  width: '100%', padding: '0.45rem 0.65rem', borderRadius: '6px',
+                                  border: `1px solid ${over ? '#A62626' : '#C8B9A6'}`, fontSize: '0.88rem',
+                                }}
+                              />
+                              {over && (
+                                <div style={{ fontSize: '0.72rem', color: '#A62626', marginTop: '2px' }}>
+                                  Vượt quá {r.issuedLengthMeters} m đã xuất
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div style={{
+                  display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.75rem',
+                  background: '#FAF7F2', border: '1px solid #E3D9CD', borderRadius: '10px', padding: '0.9rem 1rem',
+                }}>
+                  <div>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#8A6A46', textTransform: 'uppercase' }}>Mã barcode đại diện</div>
+                    <div style={{ fontFamily: 'monospace', fontSize: '1rem', fontWeight: 700, color: '#141210', marginTop: '2px' }}>{mergeTargetBarcode}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#8A6A46', textTransform: 'uppercase' }}>Tổng mét vải thừa sau gom</div>
+                    <div style={{ fontSize: '1.05rem', fontWeight: 700, color: meetsThreshold ? '#1E6B47' : '#9A5B06', marginTop: '2px' }}>
+                      {totalMergedMeters} mét {meetsThreshold ? `(≥ ngưỡng ${threshold} m)` : `(< ngưỡng ${threshold} m → phế liệu)`}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#8A6A46', textTransform: 'uppercase' }}>Cây phụ còn lại ({selectedMergeRolls.length - 1} cây)</div>
+                    <div style={{ fontSize: '0.82rem', color: '#574F46', marginTop: '2px' }}>Tự động chốt coi như đã sử dụng hết</div>
+                  </div>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#26221E', marginBottom: '0.35rem' }}>
+                    Ghi chú gom vải thừa (tùy chọn)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={500}
+                    placeholder={`VD: Gom ${selectedMergeRolls.length} khúc vải thừa về mã ${mergeTargetBarcode}`}
+                    value={mergeNote}
+                    onChange={(ev) => setMergeNote(ev.target.value)}
+                    style={{ width: '100%', padding: '0.55rem 0.75rem', border: '1px solid #C8B9A6', borderRadius: '8px', fontSize: '0.88rem' }}
+                  />
+                </div>
+              </div>
+
+              <div style={{
+                padding: '0.9rem 1.4rem', background: '#FAF7F2', borderTop: '1px solid #E3D9CD',
+                display: 'flex', justifyContent: 'flex-end', gap: '0.6rem',
+              }}>
+                <button type="button" className="btn-ara-secondary" onClick={() => setShowMergeModal(false)} disabled={busy}>
+                  Quay lại
+                </button>
+                <button type="submit" className="btn-ara-primary" disabled={busy}>
+                  {busy ? 'Đang gửi…' : `Gửi 1 yêu cầu gom (${totalMergedMeters} m) tới Quản lý kho`}
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
     </div>
   );
 }

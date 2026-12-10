@@ -134,7 +134,7 @@ async function viewPlan(plan, user, includeHistory, lookups = null) {
     plan.warehouseLocationId ? WarehouseLocation.findById(plan.warehouseLocationId).select('locationCode zoneCode').lean() : null,
     User.findById(plan.createdByAccountantId).select('fullName').lean(),
     RawMaterial.find({ _id: { $in: plannedBatches.flatMap((batch) => batch.items.map((item) => item.rawMaterialId)) } })
-      .select('materialCode materialName materialType color unit widthCm requiresWeightKg').lean(),
+      .select('materialCode materialName materialType color unit widthCm').lean(),
     MaterialTicket.find({ inboundPlanId: plan._id, deliveryBatchId: { $exists: true },
       isDeleted: { $ne: true } }).select('ticketCode deliveryBatchId receivedAt receiptLines.rawMaterialId receiptLines.actualQty receiptLines.acceptedQty receiptLines.rejectedQty status deliveryTimeliness')
       .sort({ receivedAt: 1, createdAt: 1 }).lean(),
@@ -190,7 +190,7 @@ export async function listDeliveryPlans(query, user) {
     User.find({ _id: { $in: plans.map((plan) => plan.createdByAccountantId) } })
       .select('fullName').lean(),
     RawMaterial.find({ _id: { $in: materialIds } })
-      .select('materialCode materialName materialType color unit widthCm requiresWeightKg').lean(),
+      .select('materialCode materialName materialType color unit widthCm').lean(),
     MaterialTicket.find({ inboundPlanId: { $in: plans.filter((plan) => plan.deliveryBatches?.length)
       .map((plan) => plan._id) }, deliveryBatchId: { $exists: true }, isDeleted: { $ne: true } })
       .select('ticketCode inboundPlanId deliveryBatchId receivedAt receiptLines.rawMaterialId receiptLines.actualQty receiptLines.acceptedQty receiptLines.rejectedQty status deliveryTimeliness')

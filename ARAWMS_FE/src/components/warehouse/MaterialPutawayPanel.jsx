@@ -3,9 +3,11 @@
  * Mô tả: UC-063, UC-064, UC-057 - Màn hình Nhân viên kho xếp nguyên phụ liệu (cuộn vải / lô phụ liệu) lên kệ bằng barcode và in tem.
  */
 import React, { useEffect, useRef, useState } from 'react';
+import { RefreshCw, Search } from 'lucide-react';
 import { warehousePutawayService as api } from '../../services/warehousePutawayService';
 import { useBarcodeCamera } from '../../hooks/useBarcodeCamera';
 import { materialUnitLabel } from '../../utils/materialUnits';
+import WarehousePageTitle from './WarehousePageTitle';
 
 // Khóa duy nhất của một công việc xếp kệ (phiếu nhập + barcode + vị trí)
 const taskKey = (item) => `${item.receiptId}:${item.objectBarcode}:${item.locationId}`;
@@ -164,56 +166,107 @@ export default function MaterialPutawayPanel() {
     const lines = tasks.filter((item) => item.receiptId === receipt.id);
     return { ...receipt, objectCount: new Set(lines.map((item) => item.objectBarcode)).size,
       materials: [...new Set(lines.map((item) => item.materialName || item.materialCode).filter(Boolean))],
+      rollItems: lines.map((item) => ({
+        barcode: item.objectBarcode || item.lotOrRollCode || '—',
+        qty: item.remainingQuantity,
+        unit: item.unit,
+        locationCode: item.locationCode || '',
+      })),
       remaining: [...lines.reduce((sum, item) => sum.set(item.unit,
         Math.round(((sum.get(item.unit) || 0) + item.remainingQuantity) * 1000) / 1000), new Map())]
-        .map(([unit, total]) => `${total} ${unit}`).join(' · ') };
+        .map(([unit, total]) => `${total} ${materialUnitLabel(unit)}`).join(' · ') };
   });
   const visible = tasks.filter((item) => [item.receiptCode, item.materialCode,
     item.materialName, item.objectBarcode, item.locationCode].join(' ').toLocaleLowerCase()
     .includes(query.trim().toLocaleLowerCase()));
 
-  return <main className="putaway-page">
-    <header className="putaway-page-head"><div><span className="putaway-eyebrow">KHO NGUYÊN PHỤ LIỆU / XẾP HÀNG</span>
-      <h1>Xếp nguyên phụ liệu vào kệ</h1>
-      <p>In barcode đã cấp, quét đúng kệ rồi quét đúng cây vải hoặc lô khi đặt hàng vào kệ.</p></div>
-      <button className="putaway-button putaway-button-light" type="button" onClick={load} disabled={busy}>↻ Làm mới</button></header>
+  return <div className="putaway-panel-stack">
+    <header className="putaway-page-head">
+      <WarehousePageTitle
+        icon="material"
+        eyebrow="KHO NGUYÊN PHỤ LIỆU / XẾP HÀNG"
+        title="Xếp nguyên phụ liệu vào kệ"
+      >
+        <p>In barcode đã cấp, quét đúng kệ rồi quét đúng cây vải hoặc lô khi đặt hàng vào kệ.</p>
+      </WarehousePageTitle>
+      <div className="putaway-head-actions">
+        <button className="putaway-button putaway-button-light" type="button" onClick={load} disabled={busy}>
+          <RefreshCw size={14} /> Làm mới
+        </button>
+      </div>
+    </header>
     {error && <div className="putaway-toast putaway-toast-error" role="alert">{error}
       <button type="button" onClick={() => setError('')} aria-label="Đóng lỗi">×</button></div>}
     {notice && <div className="putaway-toast" role="status">{notice}
       <button type="button" onClick={() => setNotice('')} aria-label="Đóng thông báo">×</button></div>}
-    <section className="putaway-card"><div className="putaway-section-title"><div>
-      <span className="putaway-step">1</span><h2>In tem hàng chờ xếp</h2>
-      <span className="putaway-count">{receipts.length} phiếu</span></div>
-      <p>Mỗi cây vải hoặc lô dùng barcode đã lưu trên phiếu nhập.</p></div>
+    <section className="putaway-card">
+      <div className="putaway-section-title">
+        <div className="putaway-section-heading">
+          <span className="putaway-step">1</span>
+          <div>
+            <div className="putaway-section-title-row">
+              <h2>In tem hàng chờ xếp</h2>
+              <span className="putaway-count">{receipts.length} phiếu</span>
+            </div>
+            <p>Mỗi cây vải hoặc lô dùng barcode đã lưu trên phiếu nhập.</p>
+          </div>
+        </div>
+      </div>
       <div className="putaway-table-scroll"><table className="putaway-table"><thead><tr>
-        <th>Phiếu nhập</th><th>Nguyên phụ liệu</th><th>Hàng chờ xếp</th><th>Thao tác</th>
+        <th>Phiếu nhập</th><th>Nguyên phụ liệu</th><th>Hàng chờ xếp</th><th className="putaway-col-actions">Thao tác</th>
       </tr></thead><tbody>{receipts.map((receipt) => <tr key={receipt.id}>
         <td><strong>{receipt.code}</strong></td>
         <td>{receipt.materials.join(', ') || '—'}</td>
-        <td><span className="putaway-quantity">{receipt.remaining}</span><small>{receipt.objectCount} cây/lô</small></td>
-        <td><button className="putaway-button putaway-button-primary" type="button"
-          disabled={busy || Boolean(printingReceiptId)} onClick={() => printReceipt(receipt)}>
-          {printingReceiptId === receipt.id ? 'Đang lấy tem…' : 'Xem và in tem'}</button></td>
+        <td>
+          <span className="putaway-quantity">{receipt.remaining}</span>
+          <small>{receipt.objectCount} cây/lô</small>
+          {receipt.rollItems?.length > 0 && (
+            <div className="putaway-roll-chips">
+              {receipt.rollItems.map((r, rIdx) => (
+                <span key={`${r.barcode}-${rIdx}`} className="putaway-roll-chip">
+                  {r.barcode}: <strong>{r.qty} {materialUnitLabel(r.unit)}</strong>{r.locationCode ? ` · ${r.locationCode}` : ''}
+                </span>
+              ))}
+            </div>
+          )}
+        </td>
+        <td className="putaway-col-actions"><div className="putaway-row-actions">
+          <button className="putaway-button putaway-button-sm putaway-button-primary" type="button"
+            disabled={busy || Boolean(printingReceiptId)} onClick={() => printReceipt(receipt)}>
+            {printingReceiptId === receipt.id ? 'Đang lấy tem…' : 'Xem và in tem'}</button>
+        </div></td>
       </tr>)}</tbody></table></div>
       {!receipts.length && <p className="putaway-empty">{loading ? 'Đang tải phiếu…' : 'Không có phiếu chờ xếp.'}</p>}
     </section>
-    <section className="putaway-card"><div className="putaway-section-title"><div>
-      <span className="putaway-step">2</span><h2>Quét mã và xếp hàng</h2>
-      <span className="putaway-count">{tasks.length} công việc</span></div>
-      <p>Quét barcode kệ trước, barcode cây/lô sau. Một lần quét lô xác nhận số lượng còn chờ của vị trí đó.</p></div>
-      <div className="putaway-filterbar"><label className="putaway-search"><span>⌕</span>
+    <section className="putaway-card">
+      <div className="putaway-section-title">
+        <div className="putaway-section-heading">
+          <span className="putaway-step">2</span>
+          <div>
+            <div className="putaway-section-title-row">
+              <h2>Quét mã và xếp hàng</h2>
+              <span className="putaway-count">{tasks.length} công việc</span>
+            </div>
+            <p>Quét barcode kệ trước, barcode cây/lô sau. Một lần quét lô xác nhận số lượng còn chờ của vị trí đó.</p>
+          </div>
+        </div>
+      </div>
+      <div className="putaway-filterbar"><label className="putaway-search"><Search size={15} />
         <input value={query} onChange={(event) => setQuery(event.target.value)}
           placeholder="Tìm phiếu, nguyên phụ liệu, barcode hoặc kệ…" /></label></div>
       <div className="putaway-table-scroll"><table className="putaway-table"><thead><tr>
-        <th>Nguyên phụ liệu</th><th>Phiếu</th><th>Kệ đích</th><th>Còn chờ</th><th>Thao tác</th>
+        <th>Nguyên phụ liệu</th><th>Phiếu</th><th>Kệ đích</th><th>Còn chờ</th><th className="putaway-col-actions">Thao tác</th>
       </tr></thead><tbody>{visible.map((item) => <tr key={taskKey(item)}>
         <td><strong>{item.materialCode} · {item.materialName}</strong>
           <small>{item.kind === 'ROLL' ? 'Cây vải' : 'Lô'} · {item.objectBarcode}</small></td>
-        <td>{item.receiptCode}</td><td><strong>{item.locationCode || 'Chờ Quản lý kho chọn kệ'}</strong><small>{item.rackName}</small></td>
+        <td><strong>{item.receiptCode}</strong></td>
+        <td><strong>{item.locationCode || 'Chờ Quản lý kho chọn kệ'}</strong><small>{item.rackName}</small></td>
         <td><span className="putaway-quantity">{item.remainingQuantity} {materialUnitLabel(item.unit)}</span></td>
-        <td><button className="putaway-button putaway-button-primary" type="button" disabled={!item.locationId}
-          title={item.locationId ? undefined : 'Phần hàng này chưa được Quản lý kho chọn kệ. Hãy báo Quản lý kho.'}
-          onClick={() => openTask(item)}>Quét xếp kệ</button></td>
+        <td className="putaway-col-actions"><div className="putaway-row-actions">
+          <button className="putaway-button putaway-button-sm putaway-button-primary" type="button" disabled={!item.locationId}
+            title={item.locationId ? undefined : 'Phần hàng này chưa được Quản lý kho chọn kệ. Hãy báo Quản lý kho.'}
+            onClick={() => openTask(item)}>Quét xếp kệ</button>
+        </div></td>
       </tr>)}</tbody></table></div>
       {!visible.length && <p className="putaway-empty">{loading ? 'Đang tải công việc…' : 'Không có công việc phù hợp.'}</p>}
     </section>
@@ -286,5 +339,5 @@ export default function MaterialPutawayPanel() {
       <footer className="putaway-modal-foot"><span>Số lượng được xác nhận sau khi máy chủ lưu xong.</span>
         <button className="putaway-button" type="button" onClick={closeTask}>Đóng</button></footer>
     </section></div>}
-  </main>;
+  </div>;
 }

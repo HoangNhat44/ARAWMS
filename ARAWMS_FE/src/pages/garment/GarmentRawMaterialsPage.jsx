@@ -109,11 +109,42 @@ export default function GarmentRawMaterialsPage() {
     color: '',
     gsm: '',
     widthCm: '',
-    requiresWeightKg: false,
     isActive: true,
   };
   const [form, setForm] = useState(initialFormState);
   const [formError, setFormError] = useState('');
+  const [previewMaterialCode, setPreviewMaterialCode] = useState('');
+
+  // Tự động lấy mã nguyên phụ liệu dự kiến chính xác từ DB khi người dùng nhập tên/chọn loại
+  useEffect(() => {
+    if (!showCreateModal || editingMaterial) {
+      setPreviewMaterialCode('');
+      return;
+    }
+    const cleanName = form.materialName.trim();
+    if (!cleanName) {
+      setPreviewMaterialCode('');
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await garmentTechnicalService.materials.previewCode({
+          materialType: form.materialType,
+          materialName: cleanName,
+        });
+        if (!cancelled) {
+          setPreviewMaterialCode(res?.data?.materialCode || '');
+        }
+      } catch {
+        if (!cancelled) setPreviewMaterialCode('');
+      }
+    }, 150);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [showCreateModal, editingMaterial, form.materialType, form.materialName]);
 
   // State: Alerts
   const [alert, setAlert] = useState(null);
@@ -203,7 +234,6 @@ export default function GarmentRawMaterialsPage() {
       materialType: newType,
       category: defaultCat,
       unit: defaultUnit,
-      requiresWeightKg: newType === 'FABRIC',
     }));
   };
 
@@ -227,11 +257,19 @@ export default function GarmentRawMaterialsPage() {
       color: material.color || '',
       gsm: material.gsm || '',
       widthCm: material.widthCm || '',
-      requiresWeightKg: Boolean(material.requiresWeightKg),
       isActive: material.isActive !== undefined ? material.isActive : true,
     });
     setFormError('');
     setShowCreateModal(true);
+  };
+
+  // Chuẩn hóa so sánh trùng 4 trường thông số kỹ thuật (Tên, Màu sắc, Khổ rộng, Định lượng)
+  const normalizeSpecText = (value) =>
+    String(value || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const normalizeSpecNumber = (value) => {
+    if (value === '' || value === null || value === undefined) return null;
+    const num = Number(value);
+    return Number.isFinite(num) && num > 0 ? num : null;
   };
 
   // Lưu nguyên phụ liệu (Thêm mới hoặc Cập nhật)
@@ -249,10 +287,35 @@ export default function GarmentRawMaterialsPage() {
       return;
     }
 
+    // Kiểm tra nhanh trùng cả 4 trường (Tên, Màu sắc, Khổ rộng, Định lượng vải) với danh sách hiện có
+    const targetName = normalizeSpecText(form.materialName);
+    const targetColor = normalizeSpecText(form.color);
+    const targetWidth = normalizeSpecNumber(form.widthCm);
+    const targetGsm = normalizeSpecNumber(form.gsm);
+    const localDuplicate = materials.find(
+      (item) =>
+        (!editingMaterial || String(item._id) !== String(editingMaterial._id)) &&
+        normalizeSpecText(item.materialName) === targetName &&
+        normalizeSpecText(item.color) === targetColor &&
+        normalizeSpecNumber(item.widthCm) === targetWidth &&
+        normalizeSpecNumber(item.gsm) === targetGsm
+    );
+    if (localDuplicate) {
+      const details = [
+        `Màu sắc: ${form.color.trim() || 'Không có'}`,
+        `Khổ rộng: ${targetWidth != null ? `${targetWidth} cm` : 'Không có'}`,
+        `Định lượng: ${targetGsm != null ? `${targetGsm} g/m²` : 'Không có'}`,
+      ].join(', ');
+      setFormError(
+        `Nguyên phụ liệu "${form.materialName.trim()}" (${details}) đã tồn tại trong hệ thống (mã ${localDuplicate.materialCode}). Vui lòng thay đổi ít nhất một thông số nếu muốn tạo mã mới.`
+      );
+      return;
+    }
+
     setActionLoading(true);
     try {
       const payload = {
-        materialCode: form.materialCode.trim() || undefined,
+        ...(editingMaterial ? { materialCode: form.materialCode.trim() || undefined } : {}),
         materialName: form.materialName.trim(),
         materialType: form.materialType,
         category: form.category,
@@ -260,7 +323,6 @@ export default function GarmentRawMaterialsPage() {
         color: form.color.trim(),
         gsm: form.gsm ? Number(form.gsm) : undefined,
         widthCm: form.widthCm ? Number(form.widthCm) : undefined,
-        requiresWeightKg: Boolean(form.requiresWeightKg),
         isActive: Boolean(form.isActive),
       };
 
@@ -268,15 +330,19 @@ export default function GarmentRawMaterialsPage() {
         await garmentTechnicalService.materials.updateMaterial(editingMaterial._id, payload);
         showAlert('success', `Đã cập nhật nguyên phụ liệu "${form.materialName}" thành công!`);
       } else {
-        await garmentTechnicalService.materials.createMaterial(payload);
-        showAlert('success', `Đã thêm mới nguyên phụ liệu "${form.materialName}" vào hệ thống!`);
+        const res = await garmentTechnicalService.materials.createMaterial(payload);
+        const createdCode = res?.data?.materialCode;
+        showAlert(
+          'success',
+          `Đã thêm mới nguyên phụ liệu "${form.materialName}"${createdCode ? ` (${createdCode})` : ''} vào hệ thống!`
+        );
       }
 
       setShowCreateModal(false);
       fetchMaterials();
       fetchMeta();
     } catch (err) {
-      setFormError(err.message || 'Lỗi khi lưu nguyên phụ liệu');
+      setFormError(err.response?.data?.message || err.message || 'Lỗi khi lưu nguyên phụ liệu');
     } finally {
       setActionLoading(false);
     }
@@ -720,7 +786,7 @@ export default function GarmentRawMaterialsPage() {
                     <th>Quy Cách</th>
                     <th>Nhà Cung Cấp</th>
                     <th style={{ textAlign: 'right' }}>Tồn / Khả Dụng</th>
-                    <th style={{ textAlign: 'right' }}>Đơn Giá Vốn</th>
+                    <th style={{ textAlign: 'right' }}>Đơn Giá Trung Bình</th>
                     <th style={{ textAlign: 'center' }}>Trạng Thái</th>
                     <th style={{ textAlign: 'right' }}>Thao Tác</th>
                   </tr>
@@ -1242,16 +1308,56 @@ export default function GarmentRawMaterialsPage() {
                   <div className="grm-form-grid-code-name">
                     <div className="grm-field">
                       <label className="grm-label">
-                        Mã nguyên phụ liệu {!editingMaterial && '(tự sinh nếu trống)'}
+                        Mã nguyên phụ liệu {!editingMaterial && '(tự động sinh)'}
                       </label>
-                      <input
-                        type="text"
-                        className="grm-input"
-                        placeholder={form.materialType === 'FABRIC' ? "RM-FAB-xxxxx" : "RM-AUX-xxxxx"}
-                        value={form.materialCode}
-                        onChange={(e) => setForm({ ...form, materialCode: e.target.value.toUpperCase() })}
-                        style={{ fontFamily: 'monospace' }}
-                      />
+                      {editingMaterial ? (
+                        <input
+                          type="text"
+                          className="grm-input"
+                          value={form.materialCode}
+                          readOnly
+                          tabIndex={-1}
+                          style={{
+                            fontFamily: 'monospace',
+                            background: '#F5F2EC',
+                            color: '#473D33',
+                            cursor: 'default',
+                          }}
+                        />
+                      ) : (
+                        <div
+                          className="grm-input"
+                          style={{
+                            fontFamily: 'monospace',
+                            background: '#F5F2EC',
+                            color: form.materialName.trim() ? '#1F2937' : '#8A8175',
+                            display: 'flex',
+                            alignItems: 'center',
+                            minHeight: '42px',
+                            cursor: 'default',
+                            userSelect: 'none',
+                          }}
+                        >
+                          {(() => {
+                            if (!form.materialName.trim()) {
+                              return form.materialType === 'FABRIC'
+                                ? 'VD: CV-VN-001'
+                                : 'VD: PL-CA-001';
+                            }
+                            if (previewMaterialCode) return previewMaterialCode;
+                            const typePrefix = form.materialType === 'FABRIC' ? 'CV' : 'PL';
+                            const words = String(form.materialName || '')
+                              .normalize('NFD')
+                              .replace(/[\u0300-\u036f]/g, '')
+                              .replace(/[đĐ]/g, 'D')
+                              .toUpperCase()
+                              .split(/[^A-Z0-9]+/)
+                              .filter(Boolean);
+                            const initials = words.length === 1 ? words[0].slice(0, 2) : words.map((w) => w[0]).join('');
+                            return `${typePrefix}-${initials}-001`;
+                          })()}
+                        </div>
+                      )}
                     </div>
 
                     <div className="grm-field">
@@ -1261,7 +1367,7 @@ export default function GarmentRawMaterialsPage() {
                       <input
                         type="text"
                         className="grm-input"
-                        placeholder="Ví dụ: Vải cotton dệt trơn 100%, Chỉ may 40/2..."
+                        placeholder={form.materialType === 'FABRIC' ? 'Vải cotton' : 'Cúc áo'}
                         value={form.materialName}
                         onChange={(e) => setForm({ ...form, materialName: e.target.value })}
                       />
@@ -1337,20 +1443,6 @@ export default function GarmentRawMaterialsPage() {
                     </div>
                   </div>
 
-                  {form.materialType === 'FABRIC' && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.75rem' }}>
-                      <input
-                        type="checkbox"
-                        id="requiresWeightKgCheck"
-                        checked={form.requiresWeightKg}
-                        onChange={(e) => setForm({ ...form, requiresWeightKg: e.target.checked })}
-                      />
-                      <label htmlFor="requiresWeightKgCheck" style={{ fontSize: '0.88rem', fontWeight: 600, cursor: 'pointer' }}>
-                        Yêu cầu cân trọng lượng (kg) khi nhập kho cuộn vải
-                      </label>
-                    </div>
-                  )}
-
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <input
                       type="checkbox"
@@ -1376,7 +1468,7 @@ export default function GarmentRawMaterialsPage() {
                     gap: '0.45rem',
                   }}>
                     <Info size={15} color="#94A3B8" style={{ flexShrink: 0 }} />
-                    <span>Lưu ý: Định mức tồn kho, đơn giá vốn tham chiếu và nhà cung cấp do Chủ doanh nghiệp trực tiếp cấu hình.</span>
+                    <span>Lưu ý: Định mức tồn kho, đơn giá trung bình tham chiếu và nhà cung cấp do Chủ doanh nghiệp trực tiếp cấu hình.</span>
                   </div>
                 </div>
               </div>
@@ -1527,7 +1619,7 @@ export default function GarmentRawMaterialsPage() {
 
                 <div style={{ background: '#F9FAFB', padding: '0.85rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)' }}>
                   <span style={{ color: 'var(--ara-text-muted)', display: 'block', fontSize: '0.75rem' }}>Định mức & Giá vốn</span>
-                  <div>Đơn giá vốn: <strong>{formatCurrency(viewingMaterial.unitCost)}</strong></div>
+                  <div>Đơn giá trung bình: <strong>{formatCurrency(viewingMaterial.unitCost)}</strong></div>
                   <div>Tồn an toàn: <strong>{viewingMaterial.safetyStockThreshold} {formatUnitVi(viewingMaterial.unit)}</strong></div>
                   <div>Ngưỡng lưu kho (nhập trước - xuất trước): <strong>{viewingMaterial.fifoAgingThresholdDays} ngày</strong></div>
                 </div>

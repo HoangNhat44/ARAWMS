@@ -169,18 +169,6 @@ export default function Navbar() {
                     >
                       {user.fullName || user.username || user.employeeCode}
                     </span>
-                    <span
-                      style={{
-                        fontSize: '0.68rem',
-                        background: 'var(--ara-noir)',
-                        color: '#FFFFFF',
-                        padding: '0.1rem 0.4rem',
-                        borderRadius: '3px',
-                        fontWeight: 700,
-                      }}
-                    >
-                      {user.roleCode || (user.roles && user.roles[0]) || 'USER'}
-                    </span>
                   </Button>
                 </Dropdown>
               </li>

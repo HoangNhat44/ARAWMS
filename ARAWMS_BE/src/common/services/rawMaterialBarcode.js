@@ -8,9 +8,16 @@ import WarehouseLocation from '../../models/WarehouseLocation.model.js';
 import WarehouseStockBarcode from '../../models/WarehouseStockBarcode.model.js';
 
 /** Issues one shared lot/roll code only during the confirmation transaction. */
-export async function nextRawMaterialBarcode(session) {
+export async function nextRawMaterialBarcode(session, { materialCode = '', kind = 'ROLL' } = {}) {
+  const cleanCode = String(materialCode || '').trim().toUpperCase();
+  const suffixChar = kind === 'LOT' ? 'P' : 'C';
+  const sequenceKey = cleanCode
+    ? `RAW_MATERIAL_STOCK_BARCODE_${cleanCode}_${suffixChar}`
+    : 'RAW_MATERIAL_STOCK_BARCODE';
+
   for (let attempt = 0; attempt < 100; attempt += 1) {
-    const barcode = await CounterSequence.getNextSequence('RAW_MATERIAL_STOCK_BARCODE', 'NPL', 6, { session });
+    const seqStr = await CounterSequence.getNextSequence(sequenceKey, '', cleanCode ? 3 : 6, { session });
+    const barcode = cleanCode ? `${cleanCode}-${suffixChar}${seqStr}` : `NPL-${seqStr}`;
     const existingBarcode = { $regex: `^${barcode}$`, $options: 'i' };
     const [lot, roll, product, sku, location, history, claim] = await Promise.all([
       MaterialStockLot.exists({ lotBarcode: existingBarcode }).session(session),

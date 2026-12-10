@@ -15,6 +15,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Form, InputGroup, ListGroup, Button, Spinner, Row, Col, Stack, Modal } from 'react-bootstrap';
 import { Icon, SkuThumb, StockBadge, formatVnd } from './SellerUi';
+import CurrencyInput from '../common/CurrencyInput';
 
 /** Lấy số lượng khả dụng của SKU từ các tên trường khác nhau của API. */
 export const getAvailQty = (sku) => sku.availableQty ?? sku.availableStock ?? 0;
@@ -561,16 +562,20 @@ export const PaymentSummary = ({
           </span>
         )}
       </div>
-      <Form.Control
-        type="number" size="sm" className="text-end tabular-nums" style={{ width: 110, borderColor: 'var(--wms-border, #C8B9A6)', borderRadius: '6px' }}
-        value={shippingFee} onChange={(e) => onShippingFeeChange(e.target.value)}
+      <CurrencyInput
+        className="form-control form-control-sm text-end tabular-nums"
+        style={{ width: 110, borderColor: 'var(--wms-border, #C8B9A6)', borderRadius: '6px' }}
+        value={shippingFee}
+        onChange={(e) => onShippingFeeChange(e.target.value)}
       />
     </div>
     <div className="d-flex justify-content-between align-items-center mb-2" style={{ color: 'var(--wms-secondary, #574F46)' }}>
       <span>Chiết khấu / Giảm giá</span>
-      <Form.Control
-        type="number" size="sm" className="text-end tabular-nums" style={{ width: 110, borderColor: 'var(--wms-border, #C8B9A6)', borderRadius: '6px' }}
-        value={discountAmount} onChange={(e) => onDiscountChange(e.target.value)}
+      <CurrencyInput
+        className="form-control form-control-sm text-end tabular-nums"
+        style={{ width: 110, borderColor: 'var(--wms-border, #C8B9A6)', borderRadius: '6px' }}
+        value={discountAmount}
+        onChange={(e) => onDiscountChange(e.target.value)}
       />
     </div>
     <div className="d-flex justify-content-between align-items-center pt-2.5 border-top" style={{ borderColor: 'var(--wms-border, #C8B9A6)' }}>

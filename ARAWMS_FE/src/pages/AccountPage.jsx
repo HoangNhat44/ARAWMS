@@ -44,7 +44,7 @@ export default function AccountPage() {
       </Link>
       <header className="ara-account-heading" style={{ marginBottom: '2rem' }}>
         <span className="ara-eyebrow" style={{ textTransform: 'uppercase', fontSize: 11, fontWeight: 700, color: 'var(--wms-accent, #8A6A46)', letterSpacing: '0.06em' }}>
-          Hồ sơ người dùng • {user?.roleCode}
+          Hồ sơ người dùng
         </span>
         <h1 style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '6px 0', fontSize: '2rem', fontWeight: 700, color: 'var(--wms-text-primary, #141210)' }}>
           <User size={28} />

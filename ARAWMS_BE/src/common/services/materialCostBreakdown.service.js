@@ -18,7 +18,8 @@ const roundMoney = (v) => Math.round(Number(v) || 0);
  */
 export async function resolveContractUnitPricesForReceipt(receipt, session = null) {
   const priceMap = new Map();
-  if (!receipt) return { contractId: null, priceMap };
+  const rollPriceMap = new Map();
+  if (!receipt) return { contractId: null, priceMap, rollPriceMap };
 
   let contractId = receipt.contractId || null;
   let inboundPlanId = receipt.inboundPlanId || null;
@@ -44,19 +45,41 @@ export async function resolveContractUnitPricesForReceipt(receipt, session = nul
 
   if (contractId) {
     const contract = await SupplierContract.findById(contractId)
-      .select('contractedMaterials.rawMaterialId contractedMaterials.unitPrice')
+      .select('contractedMaterials.rawMaterialId contractedMaterials.unitPrice contractedMaterials.rollDetails')
       .session(session)
       .lean();
     for (const line of contract?.contractedMaterials || []) {
       const matId = String(line.rawMaterialId || '');
-      const price = Number(line.unitPrice);
-      if (matId && Number.isFinite(price) && price > 0) {
-        priceMap.set(matId, price);
+      if (!matId) continue;
+
+      let totalRollMeters = 0;
+      let totalRollValue = 0;
+      for (const roll of line.rollDetails || []) {
+        const rLen = Number(roll.lengthMeters || 0);
+        const rPrice = Number(roll.rollPrice || 0);
+        const rQty = Math.max(1, Number(roll.rollQty ?? 1) || 1);
+        if (rLen > 0 && rPrice > 0) {
+          totalRollMeters += rQty * rLen;
+          totalRollValue += rQty * rPrice;
+          const rCode = String(roll.rollCode || '').trim().toUpperCase();
+          if (rCode) {
+            rollPriceMap.set(`${matId}:${rCode}`, Math.round((rPrice / rLen) * 100) / 100);
+          }
+        }
+      }
+
+      if (totalRollMeters > 0 && totalRollValue > 0) {
+        priceMap.set(matId, Math.round((totalRollValue / totalRollMeters) * 100) / 100);
+      } else {
+        const price = Number(line.unitPrice);
+        if (Number.isFinite(price) && price > 0) {
+          priceMap.set(matId, price);
+        }
       }
     }
   }
 
-  return { contractId, priceMap };
+  return { contractId, priceMap, rollPriceMap };
 }
 
 /**

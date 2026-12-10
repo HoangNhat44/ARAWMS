@@ -32,7 +32,9 @@ export const ROLL_STATUS_LABELS = {
 const REMNANT_LABELS = {
   PENDING_RECEIPT_TICKET: 'chờ tạo phiếu nhập lại', WAITING_WAREHOUSE_CONFIRMATION: 'chờ kho xác nhận',
   DISCREPANCY_REPORTED: 'kho báo sai lệch', WAITING_PUTAWAY_SCAN: 'chờ xếp kệ', RESTOCKED: 'đã xếp kệ',
-  SCRAPPED_BELOW_THRESHOLD: 'dưới ngưỡng · phế liệu', CANCELLED: 'đã hủy', REJECTED: 'bị từ chối',
+  SCRAPPED_BELOW_THRESHOLD: 'dưới ngưỡng · phế liệu', NO_RETURN_DAMAGED: 'không nhập lại · vải hỏng',
+  FULLY_CONSUMED: 'đã sản xuất hết',
+  CANCELLED: 'đã hủy', REJECTED: 'bị từ chối',
 };
 
 /** UC-043 - Tìm cây vải hoặc lô phụ liệu theo barcode (không phân biệt hoa thường). */
@@ -58,7 +60,7 @@ export async function getBarcodeTimeline(rawBarcode) {
 
   // Nguồn dữ liệu liên quan tới barcode
   const txFilter = isRoll ? { fabricRollId: doc._id } : { materialStockLotId: doc._id };
-  const [transactions, tickets, remnants, children, parent] = await Promise.all([
+  const [transactions, tickets, remnants, children, parent, mergedIntoRoll] = await Promise.all([
     InventoryTransaction.find(txFilter).sort({ createdAt: 1, _id: 1 }).lean(),
     MaterialTicket.find({ $or: [
       { 'putawayEvents.barcode': barcode },
@@ -68,10 +70,19 @@ export async function getBarcodeTimeline(rawBarcode) {
       { 'outboundScanRecords.barcode': barcode },
       ...(doc.inboundTicketId ? [{ _id: doc.inboundTicketId }] : []),
     ] }).select('ticketCode ticketType status createdAt createdByUserId assignedAt assignedStaffId confirmedAt confirmedByUserId receivedAt putawayEvents lines outboundScanRecords cancelledAt').lean(),
-    isRoll ? RemnantRecoveryRequest.find({ $or: [{ originalRollId: doc._id }, { sourceBarcode: barcode }] })
+    isRoll ? RemnantRecoveryRequest.find({
+      isDeleted: { $ne: true },
+      $or: [
+        { originalRollId: doc._id },
+        { sourceBarcode: barcode },
+        { 'mergedSources.rollId': doc._id },
+        { 'mergedSources.rollBarcode': barcode },
+      ],
+    })
       .populate('generatedInboundTicketId', 'ticketCode').sort({ createdAt: 1 }).lean() : [],
     isRoll ? FabricRoll.find({ parentRollId: doc._id }).select('rollBarcode currentLengthMeters status').lean() : [],
     isRoll && doc.parentRollId ? FabricRoll.findById(doc.parentRollId).select('rollBarcode').lean() : null,
+    isRoll && doc.mergedIntoRollId ? FabricRoll.findById(doc.mergedIntoRollId).select('rollBarcode').lean() : null,
   ]);
   const ticketById = new Map(tickets.map((t) => [id(t._id), t]));
   const extraTicketIds = transactions.map((tx) => id(tx.referenceId)).filter((x) => x && !ticketById.has(x));
@@ -152,10 +163,66 @@ export async function getBarcodeTimeline(rawBarcode) {
     push({ type: 'PUTAWAY', source: 'STOCK_OBJECT', at: doc.putawayConfirmedAt, title: 'Xác nhận lên kệ' });
   }
 
-  // 4. Vải thừa: kỹ thuật viên báo, kho báo sai lệch, kho xác nhận nhập lại, hủy
+  // 4. Vải thừa: kỹ thuật viên báo, gom vào cây đại diện, kho báo sai lệch, kho xác nhận nhập lại, hủy
+  let mergedIntoFromRequest = null;
+  const mergedSourceSet = new Set(isRoll && Array.isArray(doc.mergedSourceBarcodes) ? doc.mergedSourceBarcodes : []);
   remnants.forEach((r) => {
     const code = r.requestCode;
     const receipt = r.generatedInboundTicketId?.ticketCode;
+    if (r.isMergedReturn && Array.isArray(r.mergedSources) && r.mergedSources.length > 0) {
+      const ownSrc = r.mergedSources.find(
+        (s) => String(s.rollBarcode || '').toUpperCase() === barcode || id(s.rollId) === id(doc._id)
+      );
+      const isSecondary = r.sourceBarcode && String(r.sourceBarcode).toUpperCase() !== barcode;
+      if (isSecondary) {
+        if (!['CANCELLED', 'REJECTED'].includes(r.status)) {
+          mergedIntoFromRequest = { barcode: r.sourceBarcode, requestCode: code, status: r.status };
+        }
+        const ownQty = round(ownSrc?.measuredRemnantLengthMeters ?? 0);
+        push({
+          type: 'REMNANT_REPORTED', source: 'REMNANT', at: r.requestedAt || r.createdAt,
+          title: `Gộp vải thừa vào cây ${r.sourceBarcode}`,
+          quantity: ownQty, userId: r.technicianId, ticketCode: code,
+          note: `Gộp ${ownQty} m vào cây đại diện ${r.sourceBarcode} (Tổng gộp: ${round(r.measuredRemnantLengthMeters)} m) · ${REMNANT_LABELS[r.status] || r.status}`,
+        });
+        if (r.confirmedAt) {
+          push({
+            type: 'REMNANT_CONFIRMED', source: 'REMNANT', at: r.confirmedAt,
+            title: `Kho xác nhận đã gộp vào cây ${r.sourceBarcode}`,
+            quantity: ownQty, userId: r.confirmedByUserId, ticketCode: receipt || code,
+            note: `Cây này coi như đã sử dụng hết và gộp phần dư vào cây ${r.sourceBarcode}.`,
+          });
+        }
+        if (r.cancelledAt) {
+          push({ type: 'REMNANT_CANCELLED', source: 'REMNANT', at: r.cancelledAt, title: 'Hủy yêu cầu gom vải thừa',
+            userId: r.cancelledByUserId, ticketCode: code });
+        }
+        return;
+      }
+      // Cây hiện tại là cây đại diện nhận gộp
+      r.mergedSources.forEach((s) => {
+        if (s.rollBarcode && String(s.rollBarcode).toUpperCase() !== barcode) {
+          mergedSourceSet.add(String(s.rollBarcode).toUpperCase());
+        }
+      });
+      const sourcesDesc = r.mergedSources
+        .map((s) => `${s.rollBarcode} (${round(s.measuredRemnantLengthMeters)} m)`)
+        .join(' + ');
+      push({
+        type: 'REMNANT_REPORTED', source: 'REMNANT', at: r.requestedAt || r.createdAt,
+        title: `Gom ${r.mergedSources.length} cây vải thừa về mã đại diện này`,
+        quantity: round(r.measuredRemnantLengthMeters), userId: r.technicianId, ticketCode: code,
+        note: `Nguồn gộp: ${sourcesDesc} · ${REMNANT_LABELS[r.status] || r.status}`,
+      });
+      if (r.discrepancyAt) push({ type: 'REMNANT_DISCREPANCY', source: 'REMNANT', at: r.discrepancyAt, title: 'Kho báo sai lệch vải thừa',
+        ticketCode: code, note: r.discrepancyReason });
+      if (r.confirmedAt) push({ type: 'REMNANT_CONFIRMED', source: 'REMNANT', at: r.confirmedAt, title: 'Kho xác nhận nhập lại vải thừa (đã gộp)',
+        quantity: round(r.measuredRemnantLengthMeters), userId: r.confirmedByUserId, ticketCode: receipt || code });
+      if (r.cancelledAt) push({ type: 'REMNANT_CANCELLED', source: 'REMNANT', at: r.cancelledAt, title: 'Hủy yêu cầu gom vải thừa',
+        userId: r.cancelledByUserId, ticketCode: code });
+      return;
+    }
+
     push({ type: 'REMNANT_REPORTED', source: 'REMNANT', at: r.requestedAt || r.createdAt, title: 'Kỹ thuật viên báo vải thừa',
       quantity: round(r.measuredRemnantLengthMeters), userId: r.technicianId, ticketCode: code,
       note: `Đã dùng ${round(r.consumedCuttingLengthMeters)} / ${round(r.issuedLengthMeters)} · ${REMNANT_LABELS[r.status] || r.status}` });
@@ -210,6 +277,9 @@ export async function getBarcodeTimeline(rawBarcode) {
       pendingReturnQty: round(doc.pendingReturnQty), locationCodes: currentLocations,
       receivedAt: doc.fifoInboundTimestamp || null, isRemnantRoll: Boolean(doc.isRemnantRoll),
       parentBarcode: parent?.rollBarcode || null,
+      mergedIntoBarcode: mergedIntoRoll?.rollBarcode || mergedIntoFromRequest?.barcode || null,
+      mergedIntoRequestCode: mergedIntoFromRequest?.requestCode || null,
+      mergedSourceBarcodes: [...mergedSourceSet],
       children: children.map((c) => ({ barcode: c.rollBarcode, currentQuantity: round(c.currentLengthMeters), status: c.status })),
     },
     timeline,

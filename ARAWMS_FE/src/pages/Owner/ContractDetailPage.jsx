@@ -10,9 +10,9 @@ import { ResourceState, Table, Metric, Notice, Status, labels, ownerStatusLabel,
 const fieldLabels = {
   companyName: 'Tên doanh nghiệp', taxCode: 'Mã số thuế', representativeName: 'Người đại diện', representativeRole: 'Chức vụ', receivingWarehouseAddress: 'Địa chỉ kho nhận hàng',
   currency: 'Loại tiền', subtotalAmount: 'Tiền hàng trước thuế', vatRatePct: 'Thuế VAT (%)', vatAmount: 'Tiền thuế VAT', depositPercent: 'Tỷ lệ đặt cọc (%)', depositAmount: 'Tiền đặt cọc', paymentInstallmentsCount: 'Số đợt thanh toán', paymentSchedule: 'Lịch thanh toán', paymentMethod: 'Phương thức thanh toán', paymentCreditDays: 'Thời hạn công nợ (ngày)', deliveryTerm: 'Điều kiện giao hàng', partialDeliveryAllowed: 'Cho phép giao từng phần',
-  inspectionStandard: 'Tiêu chuẩn kiểm tra', maxDefectPointsPer100SqYards: 'Điểm lỗi tối đa / 100 yard vuông', maxRollJoints: 'Số mối nối tối đa mỗi cuộn', requirePreShipmentSample: 'Yêu cầu mẫu trước khi giao', returnExchangeWarrantyDays: 'Thời hạn đổi trả (ngày)',
-  composition: 'Thành phần', colorSpec: 'Yêu cầu màu', widthCm: 'Khổ vải (cm)', gsm: 'Định lượng (g/m²)', shrinkageTolerancePct: 'Độ co cho phép (%)', colorFastnessGrade: 'Cấp bền màu', qtyTolerancePct: 'Dung sai số lượng (%)', moq: 'Lượng đặt tối thiểu', leadTimeDays: 'Thời gian giao (ngày)', packagingSpec: 'Quy cách đóng gói', technicalNote: 'Ghi chú kỹ thuật',
-  rollCode: 'Mã cuộn', rollQty: 'Số lượng cuộn', lengthMeters: 'Chiều dài mỗi cuộn (mét)', weightKg: 'Khối lượng (kg)',
+  inspectionStandard: 'Tiêu chuẩn kiểm tra', returnExchangeWarrantyDays: 'Thời hạn đổi trả (ngày)',
+  composition: 'Thành phần', colorSpec: 'Yêu cầu màu', widthCm: 'Khổ vải (cm)', gsm: 'Định lượng (g/m²)', leadTimeDays: 'Thời gian giao (ngày)', packagingSpec: 'Quy cách đóng gói', technicalNote: 'Ghi chú kỹ thuật',
+  rollCode: 'Mã cuộn', rollQty: 'Số lượng cuộn', lengthMeters: 'Chiều dài mỗi cuộn (mét)', rollPrice: 'Giá nhập mỗi cuộn (VNĐ)', weightKg: 'Khối lượng (kg)',
   installmentNumber: 'Đợt thanh toán', installmentNo: 'Đợt thanh toán', installmentLabel: 'Tên đợt', installment: 'Đợt', label: 'Tên đợt', description: 'Nội dung', paymentPercent: 'Tỷ lệ thanh toán (%)', paymentAmount: 'Số tiền thanh toán', percent: 'Tỷ lệ (%)', percentage: 'Tỷ lệ (%)', amount: 'Số tiền', dueDate: 'Hạn thanh toán', dueDays: 'Số ngày đến hạn', trigger: 'Điều kiện thanh toán', condition: 'Điều kiện', note: 'Ghi chú', status: 'Trạng thái', paidAmount: 'Đã thanh toán', paidAt: 'Ngày thanh toán',
 };
 const values = { CONFIRMED: 'Đã xác nhận, chưa thanh toán', SUPPLIER_PAYMENT: 'Thanh toán nhà cung cấp', BANK_TRANSFER: 'Chuyển khoản', CASH: 'Tiền mặt', COD_BALANCE_OFFSET: 'Bù trừ thu hộ', VND: 'VND', PAID: 'Đã thanh toán', UNPAID: 'Chưa thanh toán', PARTIAL: 'Thanh toán một phần' };
@@ -23,7 +23,7 @@ function FieldValue({ name, value }) {
   if (Array.isArray(value)) return value.length ? <div className="owner-contract-terms">{value.map((v, i) => <div key={i}><strong>Đợt {i + 1}</strong><FieldValue value={v} /></div>)}</div> : 'Chưa ghi nhận';
   if (typeof value === 'object') return <DataFields data={value} />;
   if (/At$|Date$/.test(name || '')) return datetime(value);
-  if (/amount|subtotal/i.test(name || '')) return money(value);
+  if (/amount|subtotal|price/i.test(name || '')) return money(value);
   if (name === 'status') return values[value] || ownerStatusLabel(value);
   return typeof value === 'number' ? quantity(value) : values[value] || labels[value] || String(value);
 }

@@ -15,9 +15,10 @@ import {
   getOutbound,
   listIssuedRolls,
   recordCutting,
+  recordMergedCutting,
   listHistory,
   lookupReturnSource, listReturnRequests, confirmReturnRequest,
-  reportReturnDiscrepancy, cancelReturnRequest, reportUnknownReturnSource,
+  reportReturnDiscrepancy, cancelReturnRequest,
 } from './remnantRecovery.controller.js';
 
 const router = express.Router();
@@ -31,15 +32,15 @@ router.get('/threshold', technician, getThreshold);
 router.get('/outbound-requests', authorizeRole('GARMENT_TECHNICIAN', 'OWNER', 'WAREHOUSE_MANAGER', 'WAREHOUSE_STAFF'), listOutbounds);
 router.post('/outbound-requests', technician, createOutbound);
 router.get('/outbound-requests/:id', technician, getOutbound);
-router.post('/outbound-requests/:id/source-discrepancies', technician, reportUnknownReturnSource);
 router.get('/issued-rolls', technician, listIssuedRolls);
 router.get('/return-sources', technician, lookupReturnSource);
-// UC-050, UC-051 - Quản lý kho xem toàn bộ; kỹ thuật viên xem yêu cầu của mình (lọc trong service)
-router.get('/return-requests', authorizeRole('GARMENT_TECHNICIAN', 'OWNER', 'WAREHOUSE_MANAGER'), listReturnRequests);
+// UC-051 - Quản lý kho / chủ xem toàn bộ yêu cầu nhập lại vải thừa
+router.get('/return-requests', manager, listReturnRequests);
 router.post('/return-requests/:id/confirm', manager, confirmReturnRequest);
 router.post('/return-requests/:id/discrepancy', manager, reportReturnDiscrepancy);
-router.post('/return-requests/:id/close', authorizeRole('GARMENT_TECHNICIAN', 'WAREHOUSE_MANAGER', 'OWNER'), cancelReturnRequest);
+router.post('/return-requests/:id/close', manager, cancelReturnRequest);
 router.post('/record-cutting', technician, recordCutting);
+router.post('/record-merged-cutting', technician, recordMergedCutting);
 router.get('/history', technician, listHistory);
 
 export default router;

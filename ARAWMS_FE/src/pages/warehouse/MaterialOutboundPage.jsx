@@ -4,7 +4,8 @@
  * -> Nhân viên kho quét barcode & ghi số lượng thực lấy -> Xác nhận bàn giao & trừ tồn kho nguyên tử.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../hooks/useAuth';
 import { productService } from '../../services/productService';
 import {
   Package,
@@ -28,6 +29,7 @@ import {
   QrCode,
 } from 'lucide-react';
 import { materialOutboundService as api } from '../../services/materialOutboundService';
+import { extractOutboundLineRolls } from '../../utils/fabricRollDisplay';
 import { materialUnitLabel } from '../../utils/materialUnits';
 import { useBarcodeCamera } from '../../hooks/useBarcodeCamera';
 import '../../styles/materialOutbound.css';
@@ -156,7 +158,11 @@ export const formatSourceLocation = (source, line) => {
 
 /** Trang xuất nguyên phụ liệu: Quản lý kho duyệt / phân công (UC-058); isStaffMode = Nhân viên kho soạn hàng (UC-059, UC-060) và soạn phiếu xuất thành phẩm (UC-065). */
 export default function MaterialOutboundPage({ isStaffMode = false }) {
+  const { user } = useAuth();
+  const currentUserId = String(user?._id || user?.id || '');
   const location = useLocation();
+  const navigate = useNavigate();
+  const autoOpenedDeepLinkRef = useRef('');
   const isStaff = isStaffMode || location.pathname.includes('/staff');
   // UC-009, UC-065 - Mở thẳng tab lệnh xuất thành phẩm khi đi từ dashboard (?tab=FINISHED_OUTBOUND)
   const initialTab = new URLSearchParams(location.search).get('tab');
@@ -220,23 +226,68 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
   // UC-065 - Ô quét QR lệnh xuất ngay trên tab (mở lệnh không cần chọn dòng, giống quét QR đơn khi đóng hàng)
   const [fgQrInput, setFgQrInput] = useState('');
 
-  // Quét bằng camera khi lấy nguyên phụ liệu và thành phẩm. Mỗi lần đọc sẽ đóng camera
-  // và đi qua cùng hàm xử lý như khi gõ barcode.
+  // Quét bằng camera khi lấy nguyên phụ liệu và thành phẩm. Giữ camera bật liên tục
+  // sau mỗi lần quét (chống quét trùng cùng một mã trong 2.5 giây) để quét tiếp sản phẩm khác ngay.
   const reportCameraError = (setNotice) => (message) => {
     setError(message);
     setNotice({ type: 'error', message, scannedCode: '' });
     playScanSound(false);
   };
   const materialCamera = useBarcodeCamera({ onScan: (code) => handleScanBarcode(code),
-    onError: reportCameraError(setScanNotice), formats: OUTBOUND_SCAN_FORMATS, stopAfterScan: true,
-    duplicateWindowMs: 0, resolution: 'hd' });
+    onError: reportCameraError(setScanNotice), formats: OUTBOUND_SCAN_FORMATS, stopAfterScan: false,
+    duplicateWindowMs: 2500, resolution: 'hd' });
   const { videoRef, cameraOn: cameraActive, stopCamera } = materialCamera;
   // Bật camera để quét
   const startCamera = () => { setScanNotice(null); setError(''); materialCamera.startCamera(); };
   const fgCamera = useBarcodeCamera({ onScan: (code) => handleFgScanBarcode(code),
-    onError: reportCameraError(setFgScanNotice), formats: OUTBOUND_SCAN_FORMATS, stopAfterScan: true,
-    duplicateWindowMs: 0, resolution: 'hd' });
+    onError: reportCameraError(setFgScanNotice), formats: OUTBOUND_SCAN_FORMATS, stopAfterScan: false,
+    duplicateWindowMs: 2500, resolution: 'hd' });
   const { videoRef: fgVideoRef, cameraOn: fgCameraActive, startCamera: startFgCamera, stopCamera: stopFgCamera } = fgCamera;
+
+  // Tự động mở thẳng màn hình lấy hàng / quét mã (Staff) hoặc chi tiết phiếu (Quản lý kho) từ link thông báo / Dashboard
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const ticketId = params.get('ticketId');
+    const fgDocId = params.get('fgDocId');
+    const requestedTab = params.get('tab');
+
+    if (!isStaff) {
+      if (ticketId && autoOpenedDeepLinkRef.current !== `mgr-ticket:${ticketId}`) {
+        autoOpenedDeepLinkRef.current = `mgr-ticket:${ticketId}`;
+        if (requestedTab === 'HISTORY') setActiveTab('HISTORY');
+        api.requestDetail(ticketId).then((res) => setViewingTicket(res.data)).catch(() => {});
+        navigate(location.pathname, { replace: true });
+      }
+      return;
+    }
+
+    if (ticketId && staffTasks.length > 0 && autoOpenedDeepLinkRef.current !== `ticket:${ticketId}`) {
+      const targetTask = staffTasks.find((t) => String(t._id) === String(ticketId));
+      if (targetTask) {
+        autoOpenedDeepLinkRef.current = `ticket:${ticketId}`;
+        setActiveTab('STAFF_TASKS');
+        const claimedId = targetTask.assignedStaffId ? String(targetTask.assignedStaffId?._id || targetTask.assignedStaffId) : '';
+        const isClaimedByOther = Boolean(claimedId && currentUserId && claimedId !== currentUserId);
+        if (['WAITING_PICKING', 'PICKING', 'WAITING_DISCREPANCY'].includes(targetTask.status) && !isClaimedByOther) {
+          startOrContinuePicking(targetTask);
+        } else {
+          api.requestDetail(targetTask._id).then((res) => setViewingTicket(res.data)).catch(() => {});
+        }
+        navigate(location.pathname, { replace: true });
+      }
+      return;
+    }
+
+    if (fgDocId && finishedOutboundDocs.length > 0 && autoOpenedDeepLinkRef.current !== `fg:${fgDocId}`) {
+      const targetDoc = finishedOutboundDocs.find((d) => String(d.id || d._id) === String(fgDocId));
+      if (targetDoc) {
+        autoOpenedDeepLinkRef.current = `fg:${fgDocId}`;
+        setActiveTab('FINISHED_OUTBOUND');
+        openFgPickingModal(targetDoc);
+        navigate(`${location.pathname}?tab=FINISHED_OUTBOUND`, { replace: true });
+      }
+    }
+  }, [isStaff, location.search, location.pathname, staffTasks, finishedOutboundDocs, currentUserId, navigate]);
 
   // Đồng bộ tab với chế độ vai trò
   useEffect(() => {
@@ -411,13 +462,8 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     setApprovalLines(updated);
   };
 
-  // UC-058 - Gửi duyệt yêu cầu và phân công nhân viên
+  // UC-058 - Gửi duyệt yêu cầu xuất kho (mở chung cho toàn bộ nhân viên kho nhận lấy)
   const submitApproveAndAssign = async () => {
-    if (!selectedStaffId) {
-      setError('Vui lòng chọn nhân viên kho thực hiện');
-      return;
-    }
-
     for (const line of approvalLines) {
       const qty = Number(line.approvedQuantity);
       if (!Number.isFinite(qty) || qty <= 0) {
@@ -434,7 +480,6 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     setError('');
     try {
       const payload = {
-        assignedStaffId: selectedStaffId,
         lines: approvalLines.map((l) => ({
           rawMaterialId: l.rawMaterialId,
           materialCode: l.materialCode,
@@ -458,7 +503,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
       };
 
       await api.approveAndAssign(approvingRequest._id, payload);
-      setMessage('Đã duyệt và giao việc cho nhân viên kho. Yêu cầu chuyển sang Chờ lấy hàng.');
+      setMessage('Đã duyệt lệnh xuất kho. Yêu cầu chuyển sang Chờ lấy hàng cho tất cả nhân viên kho.');
       setApprovingRequest(null);
       refreshAll();
     } catch (err) {
@@ -472,6 +517,12 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
   // UC-059, UC-060 - 2. Nhân viên kho xem việc & bắt đầu lấy hàng
   // ==========================================
   const startOrContinuePicking = async (task) => {
+    const claimedId = task.assignedStaffId ? String(task.assignedStaffId?._id || task.assignedStaffId) : '';
+    if (claimedId && currentUserId && claimedId !== currentUserId) {
+      setError(`Phiếu xuất ${task.ticketCode} đang được nhân viên ${task.assignedStaffName || 'khác'} thực hiện lấy hàng. Bạn không thể thao tác lấy hàng trên phiếu này.`);
+      return;
+    }
+
     setBusy(true);
     setError('');
     setMessage('');
@@ -479,7 +530,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     setScannedBarcode('');
     try {
       let taskData;
-      if (task.status === 'WAITING_PICKING') {
+      if (task.status === 'WAITING_PICKING' || !claimedId) {
         const startRes = await api.startPicking(task._id);
         taskData = startRes.data;
       } else {
@@ -492,8 +543,12 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
       setHandoverRecipient(taskData.recipient || '');
       setHandoverName(taskData.recipient || '');
       setTimeout(() => barcodeInputRef.current?.focus(), 100);
+      refreshAll();
     } catch (err) {
       setError(errorMessage(err));
+      if (err?.code === 'TICKET_CLAIMED_BY_OTHER_STAFF' || err?.status === 409) {
+        refreshAll();
+      }
     } finally {
       setBusy(false);
     }
@@ -524,11 +579,47 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
       const scanResult = res.data;
       const currentLine = pickingTask?.lines?.[activeLineIndex] || {};
       const stillNeeded = currentLine.stillNeededToPick || 0;
+      const unitStr = materialUnitLabel(currentLine.unit);
 
       playScanSound(true);
 
+      if (scanResult.kind === 'ROLL') {
+        // Cây vải: KHÔNG mở ô nhập số mét — tự động xuất toàn bộ số mét còn lại của cây trong kho
+        if (scanResult.alreadyRecorded) {
+          const infoMsg = `Cây vải ${scanResult.barcode} đã được quét ghi nhận xuất nguyên cây (${display(scanResult.existingQuantity)} ${unitStr}).`;
+          setMessage(infoMsg);
+          setScanNotice({
+            type: 'success',
+            message: infoMsg,
+            scannedCode: scanResult.barcode,
+          });
+        } else {
+          const wholeRollQty = Number(scanResult.available || 0);
+          const recRes = await (api.recordPickedQuantity || api.recordQuantity)(pickingTask._id, {
+            lineIndex: activeLineIndex,
+            scanId: scanResult.scanId,
+            barcode: scanResult.barcode,
+            pickedQuantity: wholeRollQty,
+            locationId: scanResult.locationId,
+          });
+          const updatedUnit = materialUnitLabel(recRes.data?.lines?.[activeLineIndex]?.unit || currentLine.unit);
+          setPickingTask(recRes.data);
+          const okMsg = `Đã tự động ghi nhận xuất nguyên cây ${scanResult.barcode}: ${display(wholeRollQty)} ${updatedUnit}`;
+          setMessage(okMsg);
+          setScanNotice({
+            type: 'success',
+            message: okMsg,
+            scannedCode: scanResult.barcode,
+          });
+          refreshAll();
+        }
+        setScannedBarcode('');
+        setTimeout(() => barcodeInputRef.current?.focus(), 60);
+        return;
+      }
+
       if (scanResult.alreadyRecorded) {
-        // Quét lại barcode đã ghi nhận: mở hộp thoại để xem hoặc sửa số lượng; KHÔNG tự cộng thêm!
+        // Lô phụ liệu đã ghi nhận: mở hộp thoại để xem hoặc sửa số lượng; KHÔNG tự cộng thêm!
         setScanPrompt({
           scanId: scanResult.scanId,
           barcode: scanResult.barcode,
@@ -543,12 +634,10 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
           isEdit: true,
         });
       } else {
-        // Lượt quét mới thật sự: hỏi số lượng thực lấy.
-        // UC-060 - (A) UC-047 - Xuất cắt may: cây vải luôn lấy nguyên cây nên mặc định và khóa bằng chiều dài khả dụng của cây
-        const wholeRoll = scanResult.kind === 'ROLL' && pickingTask?.ticketType === 'OUTBOUND_FOR_CUTTING';
-        const defaultQty = wholeRoll ? scanResult.available : Math.min(stillNeeded, scanResult.available);
+        // Lô phụ liệu mới: mở hộp thoại nhập số lượng thực lấy
+        const defaultQty = Math.min(stillNeeded, scanResult.available);
         setScanPrompt({
-          wholeRoll,
+          wholeRoll: false,
           scanId: scanResult.scanId,
           barcode: scanResult.barcode,
           kind: scanResult.kind,
@@ -1088,7 +1177,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
             onClick={() => { setActiveTab('REQUESTS'); setError(''); setMessage(''); }}
           >
             <Layers size={17} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-            Duyệt & giao việc (Quản lý kho)
+            Duyệt lệnh xuất (Quản lý kho)
             <span className="mo-tab-count">{requests.filter((r) => ['WAITING_SCAN', 'WAITING_DISCREPANCY'].includes(r.status)).length}</span>
           </button>
         )}
@@ -1135,7 +1224,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
           onChange={(e) => setFilters({ ...filters, status: e.target.value })}
         >
           <option value="">Tất cả trạng thái</option>
-          <option value="WAITING_SCAN">Chờ duyệt & giao việc</option>
+          <option value="WAITING_SCAN">Chờ duyệt xuất kho</option>
           <option value="WAITING_PICKING">Chờ lấy hàng</option>
           <option value="PICKING">Đang xuất kho</option>
           <option value="WAITING_DISCREPANCY">Chờ xử lý sai lệch</option>
@@ -1176,14 +1265,35 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                       <td>{item.department || 'XƯỞNG MAY'}</td>
                       <td>{item.recipient}</td>
                       <td>
-                        {item.lines?.[0]?.materialName || '—'}
-                        {(item.lines?.length || 0) > 1 && ` (+${item.lines.length - 1} mặt hàng)`}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          {(item.lines || []).map((line, lIdx) => {
+                            const rolls = extractOutboundLineRolls(line);
+                            const unitLbl = materialUnitLabel(line.unit);
+                            return (
+                              <div key={line.rawMaterialId || lIdx} style={{ fontSize: '0.84rem', lineHeight: 1.35 }}>
+                                <strong>{line.materialName || line.materialCode}</strong>
+                                {rolls.length > 0 ? (
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+                                    {rolls.map((r, rIdx) => (
+                                      <span key={`${r.code}-${rIdx}`} style={{ fontSize: '0.74rem', padding: '1px 6px', borderRadius: 4, background: '#f5efe6', border: '1px solid #e2d5c3', color: '#473d33', fontFamily: 'ui-monospace, Consolas, monospace' }}>
+                                        {r.code}: <strong>{display(r.qty)} {unitLbl}</strong>
+                                      </span>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <span style={{ color: '#68727d', marginLeft: 4 }}>({display(line.requestedQuantity || line.approvedQuantity || line.quantity)} {unitLbl})</span>
+                                )}
+                              </div>
+                            );
+                          })}
+                          {!(item.lines || []).length && '—'}
+                        </div>
                       </td>
                       <td>{item.assignedStaffName || '—'}</td>
                       <td>
                         <span className={`mo-status ${item.status?.toLowerCase()}`}>
-                          {item.status === 'WAITING_SCAN' && 'Chờ duyệt & giao việc'}
-                          {item.status === 'WAITING_PICKING' && 'Đã giao việc · Chờ lấy hàng'}
+                          {item.status === 'WAITING_SCAN' && 'Chờ duyệt xuất kho'}
+                          {item.status === 'WAITING_PICKING' && 'Đã duyệt · Chờ lấy hàng'}
                           {item.status === 'PICKING' && 'Đang xuất kho'}
                           {item.status === 'WAITING_DISCREPANCY' && 'Chờ xử lý sai lệch'}
                           {item.status === 'WAITING_REMNANT_RETURN' && 'Đã xuất · Chờ nhập lại vải thừa'}
@@ -1194,7 +1304,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                       <td>
                         {['WAITING_SCAN', 'DRAFT', 'WAITING_DISCREPANCY'].includes(item.status) ? (
                           <button className="primary" onClick={() => openApprovalModal(item)}>
-                            {item.status === 'WAITING_DISCREPANCY' ? 'Xử lý sai lệch' : 'Duyệt & giao việc'}
+                            {item.status === 'WAITING_DISCREPANCY' ? 'Xử lý sai lệch' : 'Duyệt lệnh xuất'}
                           </button>
                         ) : (
                           <button onClick={async () => {
@@ -1230,22 +1340,49 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                     <th>Mã yêu cầu</th>
                     <th>Bộ phận nhận</th>
                     <th>Người nhận</th>
-                    <th>Thời điểm giao việc</th>
-                    <th>Nhân viên được giao</th>
-                    <th>Số dòng cần lấy</th>
+                    <th>Thời điểm duyệt</th>
+                    <th>Nhân viên thực hiện</th>
+                    <th>Nguyên phụ liệu &amp; Chi tiết cây</th>
                     <th>Trạng thái</th>
                     <th>Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredTasks.map((task) => (
+                  {filteredTasks.map((task) => {
+                    const claimedId = task.assignedStaffId ? String(task.assignedStaffId?._id || task.assignedStaffId) : '';
+                    const isClaimedByOther = Boolean(claimedId && currentUserId && claimedId !== currentUserId);
+                    return (
                     <tr key={task._id}>
                       <td><strong>{task.ticketCode}</strong></td>
                       <td>{task.department}</td>
                       <td>{task.recipient}</td>
                       <td>{formatDateTime(task.assignedAt)}</td>
-                      <td>{task.assignedStaffName}</td>
-                      <td>{task.linesCount} dòng</td>
+                      <td>{task.assignedStaffName || 'Chưa có người nhận'}</td>
+                      <td>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          {(task.lines || []).map((line, lIdx) => {
+                            const rolls = extractOutboundLineRolls(line);
+                            const unitLbl = materialUnitLabel(line.unit);
+                            return (
+                              <div key={line.materialCode || lIdx} style={{ fontSize: '0.84rem', lineHeight: 1.35 }}>
+                                <strong>{line.materialName || line.materialCode}</strong>
+                                {rolls.length > 0 ? (
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+                                    {rolls.map((r, rIdx) => (
+                                      <span key={`${r.code}-${rIdx}`} style={{ fontSize: '0.74rem', padding: '1px 6px', borderRadius: 4, background: '#f5efe6', border: '1px solid #e2d5c3', color: '#473d33', fontFamily: 'ui-monospace, Consolas, monospace' }}>
+                                        {r.code}: <strong>{display(r.qty)} {unitLbl}</strong>
+                                      </span>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <span style={{ color: '#68727d', marginLeft: 4 }}>({display(line.approvedQuantity)} {unitLbl})</span>
+                                )}
+                              </div>
+                            );
+                          })}
+                          {!(task.lines || []).length && `${task.linesCount} dòng`}
+                        </div>
+                      </td>
                       <td>
                         <span className={`mo-status ${task.status?.toLowerCase()}`}>
                           {task.status === 'WAITING_PICKING' && 'Chờ lấy hàng'}
@@ -1256,15 +1393,31 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                         </span>
                       </td>
                       <td>
-                        {task.status === 'WAITING_PICKING' && (
-                          <button className="primary" onClick={() => startOrContinuePicking(task)}>
-                            Bắt đầu lấy hàng
-                          </button>
-                        )}
-                        {['PICKING', 'WAITING_DISCREPANCY'].includes(task.status) && (
-                          <button className="primary" onClick={() => startOrContinuePicking(task)}>
-                            Tiếp tục lấy hàng
-                          </button>
+                        {['WAITING_PICKING', 'PICKING', 'WAITING_DISCREPANCY'].includes(task.status) && isClaimedByOther ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                            <span style={{ fontSize: '0.76rem', color: '#9a5b06', fontWeight: 600 }}>
+                              Đang lấy bởi {task.assignedStaffName || 'nhân viên khác'}
+                            </span>
+                            <button onClick={async () => {
+                              const res = await api.requestDetail(task._id);
+                              setViewingTicket(res.data);
+                            }}>
+                              Xem chi tiết
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            {task.status === 'WAITING_PICKING' && (
+                              <button className="primary" onClick={() => startOrContinuePicking(task)}>
+                                Bắt đầu lấy hàng
+                              </button>
+                            )}
+                            {['PICKING', 'WAITING_DISCREPANCY'].includes(task.status) && (
+                              <button className="primary" onClick={() => startOrContinuePicking(task)}>
+                                Tiếp tục lấy hàng
+                              </button>
+                            )}
+                          </>
                         )}
                         {['WAITING_REMNANT_RETURN', 'COMPLETED'].includes(task.status) && (
                           <button onClick={async () => {
@@ -1276,7 +1429,8 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                         )}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1483,11 +1637,36 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                       <td>{item.department}</td>
                       <td>{item.recipient}</td>
                       <td>
-                        {item.lines?.[0]?.materialName || '—'}
-                        {(item.lines?.length || 0) > 1 && ` (+${item.lines.length - 1} mặt hàng)`}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          {(item.lines || []).map((line, lIdx) => {
+                            const rolls = extractOutboundLineRolls(line);
+                            const unitLbl = materialUnitLabel(line.unit);
+                            return (
+                              <div key={line.rawMaterialId || lIdx} style={{ fontSize: '0.84rem', lineHeight: 1.35 }}>
+                                <strong>{line.materialName || line.materialCode}</strong>
+                                {rolls.length > 0 ? (
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+                                    {rolls.map((r, rIdx) => (
+                                      <span key={`${r.code}-${rIdx}`} style={{ fontSize: '0.74rem', padding: '1px 6px', borderRadius: 4, background: '#f5efe6', border: '1px solid #e2d5c3', color: '#473d33', fontFamily: 'ui-monospace, Consolas, monospace' }}>
+                                        {r.code}: <strong>{display(r.qty)} {unitLbl}</strong>
+                                      </span>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <span style={{ color: '#68727d', marginLeft: 4 }}>({display(line.issuedQuantity || line.quantity)} {unitLbl})</span>
+                                )}
+                              </div>
+                            );
+                          })}
+                          {!(item.lines || []).length && '—'}
+                        </div>
                       </td>
-                      <td>{item.confirmedByUserId?.fullName || '—'}</td>
-                      <td><span className="mo-status completed">Hoàn thành</span></td>
+                      <td>{item.confirmedByUserId?.fullName || item.assignedStaffName || item.assignedStaffId?.fullName || '—'}</td>
+                      <td>
+                        <span className={`mo-status ${item.status?.toLowerCase()}`}>
+                          {item.status === 'WAITING_REMNANT_RETURN' ? 'Đã xuất · Chờ nhập lại vải thừa' : 'Hoàn thành'}
+                        </span>
+                      </td>
                       <td>
                         <button onClick={async () => {
                           const res = await api.requestDetail(item._id);
@@ -1515,14 +1694,14 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
           <div className="mo-modal" role="dialog" aria-modal="true">
             <header className="mo-modal-head">
               <div>
-                <h2>Duyệt và giao việc xuất kho</h2>
+                <h2>Duyệt lệnh xuất kho nguyên phụ liệu</h2>
                 <span>Yêu cầu: <strong>{approvingRequest.ticketCode}</strong> · Bộ phận: <strong>{approvingRequest.department}</strong></span>
               </div>
               <button onClick={() => setApprovingRequest(null)}>×</button>
             </header>
 
             <div className="mo-modal-body">
-              <p>Hệ thống tự động lấy thông tin từ yêu cầu của Kỹ thuật viên May. Chọn số lượng duyệt cấp lần này, giao nhân viên và tùy chọn chỉ định nguồn.</p>
+              <p>Hệ thống tự động lấy thông tin từ yêu cầu của Kỹ thuật viên May. Kiểm tra số lượng duyệt cấp lần này và tùy chọn chỉ định nguồn — sau khi duyệt, tất cả nhân viên kho đều có thể nhận và lấy hàng.</p>
               {error && <p role="alert" className="mo-error">{error}</p>}
               {message && <p className="mo-success">{message}</p>}
 
@@ -1534,23 +1713,6 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                   <div><strong>Bộ phận nhận:</strong> {approvingRequest.department}</div>
                   <div><strong>Người nhận / KCS:</strong> {approvingRequest.recipient}</div>
                   <div><strong>Mục đích:</strong> {approvingRequest.purpose || 'Cắt may sản xuất'}</div>
-                  <div className="wide">
-                    <label>
-                      <strong>Giao cho nhân viên kho thực hiện *</strong>
-                      <select
-                        value={selectedStaffId}
-                        onChange={(e) => setSelectedStaffId(e.target.value)}
-                        style={{ marginTop: 6 }}
-                      >
-                        <option value="">-- Chọn nhân viên kho --</option>
-                        {staffUsers.map((u) => (
-                          <option key={u._id} value={u._id}>
-                            {u.fullName} ({u.employeeCode}) - {u.roleCode}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
                 </div>
               </section>
 
@@ -1666,6 +1828,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                                             color: '#2a2521',
                                           }}
                                         >
+                                          {s.barcode && <strong style={{ fontFamily: 'ui-monospace, Consolas, monospace', marginRight: 6 }}>{s.barcode}</strong>}
                                           <strong>{info.locationText}</strong>: {info.matName} (<strong>{info.qtyText}</strong>)
                                         </div>
                                       );
@@ -1690,7 +1853,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
             <footer className="mo-modal-foot">
               <button onClick={() => setApprovingRequest(null)}>Đóng</button>
               <button className="primary" disabled={busy} onClick={submitApproveAndAssign}>
-                {busy ? 'Đang xử lý…' : 'Duyệt và giao việc'}
+                {busy ? 'Đang xử lý…' : 'Duyệt lệnh xuất kho'}
               </button>
             </footer>
           </div>
@@ -1855,7 +2018,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                 <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
                   <div><strong>Bộ phận nhận:</strong> {pickingTask.department}</div>
                   <div><strong>Người nhận:</strong> {pickingTask.recipient}</div>
-                  <div><strong>Người giao việc:</strong> {pickingTask.assignedStaffName || 'Quản lý kho'}</div>
+                  <div><strong>Nhân viên thực hiện:</strong> {pickingTask.assignedStaffName || 'Chưa có người nhận'}</div>
                   <div><strong>Thời điểm:</strong> {formatDateTime(pickingTask.assignedAt)}</div>
                 </div>
               </section>
@@ -1897,7 +2060,8 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                                   const info = formatSourceLocation(ds, line);
                                   return (
                                     <div key={`${ds.barcode}-${ds.locationId}`} style={{ fontSize: 13, lineHeight: 1.4 }}>
-                                      • <strong>{info.locationText}</strong>: {info.matName} ({info.qtyText})
+                                      • {ds.barcode && <strong style={{ fontFamily: 'ui-monospace, Consolas, monospace', marginRight: 4 }}>{ds.barcode}</strong>}
+                                      <strong>{info.locationText}</strong>: {info.matName} ({info.qtyText})
                                       {/* UC-059, UC-060 - Cây kỹ thuật viên đã chọn: mã cây, xuất nguyên cây kèm xuất dự kiến / thừa dự kiến */}
                                       {ds.kind === 'ROLL' && ds.expectedUsageQty != null && (
                                         <div style={{ marginLeft: 12, color: '#68727d', fontSize: 12 }}>
@@ -1917,7 +2081,8 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                                   const info = formatSourceLocation(fs, line);
                                   return (
                                     <div key={`${fs.barcode}-${fs.locationId}`} style={{ fontSize: 13, lineHeight: 1.4 }}>
-                                      • <strong>{info.locationText}</strong>: {info.matName} ({info.qtyText})
+                                      • {fs.barcode && <strong style={{ fontFamily: 'ui-monospace, Consolas, monospace', marginRight: 4 }}>{fs.barcode}</strong>}
+                                      <strong>{info.locationText}</strong>: {info.matName} ({info.qtyText})
                                     </div>
                                   );
                                 })}
@@ -1941,7 +2106,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                                       className="mo-pill"
                                       style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
                                     >
-                                      <span><strong>{info.locationText}</strong>: {info.matName} ({info.qtyText})</span>
+                                      <span>{ps.barcode && <strong style={{ fontFamily: 'ui-monospace, Consolas, monospace', marginRight: 4 }}>{ps.barcode}</strong>}<strong>{info.locationText}</strong>: {info.matName} ({info.qtyText})</span>
                                       <button
                                         type="button"
                                         className="mo-pill-remove"
@@ -2278,7 +2443,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                           <td><strong>{display(line.quantity || line.issuedQuantity)}</strong></td>
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                              {(line.sources || line.pickedSources || []).map((s) => {
+                              {(line.sources?.length ? line.sources : (line.pickedSources?.length ? line.pickedSources : (line.designatedSources || []))).map((s) => {
                                 const info = formatSourceLocation(s, line);
                                 return (
                                   <div
@@ -2294,7 +2459,15 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                                     }}
                                   >
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                                      <span><strong>{info.locationText}</strong>: {info.matName} (<strong>{info.qtyText}</strong>)</span>
+                                      <span>
+                                        {s.barcode && <strong style={{ fontFamily: 'ui-monospace, Consolas, monospace', marginRight: 6 }}>{s.barcode}</strong>}
+                                        <strong>{info.locationText}</strong>: {info.matName} (<strong>{info.qtyText}</strong>)
+                                        {s.expectedUsageQty != null && (
+                                          <span style={{ color: '#68727d', marginLeft: 6, fontSize: 12 }}>
+                                            · Dự kiến cắt {display(s.expectedUsageQty)}{s.expectedRemnantQty > 0 ? ` / thừa ${display(s.expectedRemnantQty)}` : ''}
+                                          </span>
+                                        )}
+                                      </span>
                                       {/* UC-057, UC-058 - Quản lý kho in lại tem cây / lô đã xuất */}
                                       {!isStaff && s.barcode && (
                                         <button type="button" title={`In lại tem ${s.barcode}`}

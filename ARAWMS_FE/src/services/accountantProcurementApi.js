@@ -363,6 +363,24 @@ export const accountantProcurementApi = {
     const res = await apiClient.post(`/returns/rma/${rmaId}/refund-reject`, { reason });
     return res.data;
   },
+
+  // Kế toán xem danh sách yêu cầu chi mua NPL trực tiếp ngoài hợp đồng từ Garment
+  getDirectInboundPaymentRequests: async (params = {}) => {
+    const res = await apiClient.get('/payment-vouchers/direct-inbound-requests', { params });
+    return res.data?.data || [];
+  },
+
+  // Kế toán xác nhận đã chi & lập phiếu chi cho phiếu nhập NPL ngoài hợp đồng
+  approveDirectInboundPayment: async (ticketId, payload = {}) => {
+    const res = await apiClient.post(`/payment-vouchers/direct-inbound-requests/${ticketId}/approve`, payload);
+    return res.data;
+  },
+
+  // Kế toán từ chối yêu cầu chi tiền mua NPL ngoài hợp đồng
+  rejectDirectInboundPayment: async (ticketId, reason = '') => {
+    const res = await apiClient.post(`/payment-vouchers/direct-inbound-requests/${ticketId}/reject`, { reason });
+    return res.data;
+  },
 };
 
 export default accountantProcurementApi;

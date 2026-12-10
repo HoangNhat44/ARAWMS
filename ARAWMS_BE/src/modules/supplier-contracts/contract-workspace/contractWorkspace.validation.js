@@ -261,7 +261,8 @@ export const validateDraftContract = (req, res, next) => {
         errors.push(`Dòng ${lineNo}: Số lượng ký hợp đồng phải là số lớn hơn 0.`);
       }
 
-      if (Array.isArray(item.rollDetails) && item.rollDetails.length > 0) {
+      const hasRolls = Array.isArray(item.rollDetails) && item.rollDetails.length > 0;
+      if (hasRolls) {
         const seenRollCodes = new Set();
         item.rollDetails.forEach((r, rIdx) => {
           const rNo = rIdx + 1;
@@ -273,6 +274,10 @@ export const validateDraftContract = (req, res, next) => {
           if (!Number.isInteger(rQty) || rQty < 1) {
             errors.push(`Dòng ${lineNo} - Cuộn #${rNo}: Số lượng cây/cuộn phải là số nguyên từ 1 trở lên.`);
           }
+          const rPrice = Number(r.rollPrice);
+          if (!Number.isFinite(rPrice) || rPrice <= 0) {
+            errors.push(`Dòng ${lineNo} - Cuộn #${rNo}: Giá nhập mỗi cuộn vải phải lớn hơn 0 VND.`);
+          }
           const rCode = String(r.rollCode || '').trim().toUpperCase();
           if (rCode) {
             if (seenRollCodes.has(rCode)) {
@@ -282,11 +287,11 @@ export const validateDraftContract = (req, res, next) => {
             }
           }
         });
-      }
-
-      const price = Number(item.unitPrice);
-      if (!Number.isFinite(price) || price <= 0) {
-        errors.push(`Dòng ${lineNo}: Đơn giá nguyên phụ liệu phải lớn hơn 0 VND.`);
+      } else {
+        const price = Number(item.unitPrice);
+        if (!Number.isFinite(price) || price <= 0) {
+          errors.push(`Dòng ${lineNo}: Đơn giá nguyên phụ liệu phải lớn hơn 0 VND.`);
+        }
       }
 
       if (item.vatRatePct !== undefined && item.vatRatePct !== null) {
@@ -309,31 +314,45 @@ export const validateDraftContract = (req, res, next) => {
           errors.push(`Dòng ${lineNo}: Định lượng vải (GSM) phải từ 10 đến 1200 g/m² (hoặc 0 nếu là phụ liệu).`);
         }
       }
-
-      if (item.shrinkageTolerancePct !== undefined && item.shrinkageTolerancePct !== null) {
-        const s = Number(item.shrinkageTolerancePct);
-        if (!Number.isFinite(s) || s < 0 || s > 25) {
-          errors.push(`Dòng ${lineNo}: Độ co rút cho phép phải từ 0% đến 25%.`);
-        }
-      }
-
-      if (item.qtyTolerancePct !== undefined && item.qtyTolerancePct !== null) {
-        const t = Number(item.qtyTolerancePct);
-        if (!Number.isFinite(t) || t < 0 || t > 25) {
-          errors.push(`Dòng ${lineNo}: Đúng sai số lượng giao hàng phải từ 0% đến 25%.`);
-        }
-      }
-
-      if (item.moq !== undefined && item.moq !== null) {
-        const m = Number(item.moq);
-        if (!Number.isFinite(m) || m < 1) {
-          errors.push(`Dòng ${lineNo}: Số lượng đặt tối thiểu (MOQ) phải từ 1 trở lên.`);
-        }
-      }
     });
   }
 
   // 7. Điều khoản thương mại
+  const defaultVatRate = Number(commercialTerms?.vatRatePct ?? 8);
+  let estimatedTotalContractAmount = 0;
+  if (Array.isArray(contractedMaterials)) {
+    contractedMaterials.forEach((item) => {
+      const rolls = Array.isArray(item.rollDetails) ? item.rollDetails : [];
+      const hasRollPricing = rolls.length > 0 && rolls.some((r) => Number(r.rollPrice) > 0);
+      const lineSub = hasRollPricing
+        ? Math.round(
+            rolls.reduce(
+              (sum, r) =>
+                sum +
+                Math.max(1, Math.floor(Number(r.rollQty ?? 1) || 1)) *
+                  Math.max(0, Number(r.rollPrice || 0)),
+              0
+            )
+          )
+        : Math.round((Number(item.contractedQty) || 0) * (Number(item.unitPrice) || 0));
+      const itemVatPct = Number(item.vatRatePct ?? defaultVatRate);
+      const lineVat = Math.round((lineSub * itemVatPct) / 100);
+      estimatedTotalContractAmount += lineSub + lineVat;
+    });
+  }
+
+  if (commercialTerms?.depositAmount !== undefined && commercialTerms?.depositAmount !== null && commercialTerms?.depositAmount !== '') {
+    const depAmt = Number(commercialTerms.depositAmount);
+    if (!Number.isFinite(depAmt) || depAmt < 0) {
+      errors.push('Số tiền đặt cọc tạm ứng không được âm.');
+    } else if (depAmt > 0 && estimatedTotalContractAmount <= 0) {
+      errors.push('Tổng giá trị hợp đồng phải lớn hơn 0 đ mới có thể đặt cọc tạm ứng.');
+    } else if (estimatedTotalContractAmount > 0 && depAmt > estimatedTotalContractAmount) {
+      errors.push(
+        `Số tiền đặt cọc tạm ứng (${Math.round(depAmt).toLocaleString('vi-VN')} đ) không được vượt quá tổng giá trị hợp đồng (${estimatedTotalContractAmount.toLocaleString('vi-VN')} đ).`
+      );
+    }
+  }
   if (commercialTerms?.depositPercent !== undefined && commercialTerms?.depositPercent !== null) {
     const dep = Number(commercialTerms.depositPercent);
     if (!Number.isFinite(dep) || dep < 0 || dep > 100) {

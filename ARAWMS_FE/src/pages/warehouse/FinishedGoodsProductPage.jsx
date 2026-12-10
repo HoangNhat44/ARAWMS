@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { productService } from "../../services/productService";
 import { useAuth } from "../../hooks/useAuth";
+import CurrencyInput, { formatVndInput } from "../../components/common/CurrencyInput";
 import {
   queueCatalogChange,
   syncCatalogChanges,
@@ -1016,10 +1017,8 @@ function ProductInfo({
             </label>
             <label>
               Giá bán cơ bản (₫) *
-              <input
-                type="number"
+              <CurrencyInput
                 min="0"
-                step="1"
                 value={catalog.basePrice}
                 onChange={(event) =>
                   setCatalog({ ...catalog, basePrice: event.target.value })
@@ -1126,8 +1125,7 @@ function ProductInfo({
                 <td>
                   {editing ? (
                     <span className="fg-inline-price">
-                      <input
-                        type="number"
+                      <CurrencyInput
                         min="0"
                         aria-label={`Giá ${sku.skuCode}`}
                         value={prices[sku.id] ?? ""}
@@ -1228,11 +1226,10 @@ function ProductInfo({
             </label>
             <label>
               Giá bán (₫)
-              <input
-                type="number"
+              <CurrencyInput
                 min="0"
                 value={newVariant.retailPrice}
-                placeholder={String(product.basePrice)}
+                placeholder={formatVndInput(product.basePrice)}
                 onChange={(event) =>
                   setNewVariant({
                     ...newVariant,

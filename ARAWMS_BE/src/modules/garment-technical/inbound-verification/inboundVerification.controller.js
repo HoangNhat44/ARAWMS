@@ -13,9 +13,11 @@ import {
   listInboundRequests,
   createDirectInboundRequest,
 } from './inboundVerification.service.js';
+import { uploadMaterialInvoiceFiles } from '../../../common/services/materialInvoiceStorage.js';
 
 const respond = (error, res, next) => {
-  if (error.status) return sendError(res, error.message, { code: error.code || 'BAD_REQUEST' }, error.status);
+  const httpStatus = error.status || error.statusCode;
+  if (httpStatus) return sendError(res, error.message, { code: error.code || 'BAD_REQUEST' }, httpStatus);
   if (error.code === 11000) return sendError(res, 'Mã phiếu hoặc mã dữ liệu đã tồn tại', { code: 'DUPLICATE_CODE' }, 409);
   if (error.name === 'ValidationError' || error.name === 'CastError') {
     return sendError(res, error.message || 'Dữ liệu không hợp lệ', { code: 'INVALID_DATA' }, 400);
@@ -41,5 +43,11 @@ export const getPlan = handle('Chi tiết kế hoạch nhập NPL', (req) => get
 export const verifyPlan = handle('Nghiệm thu kế hoạch thành công', (req) => verifyInboundPlan(req.params.id, req.body, req.user));
 export const listRequests = handle('Danh sách yêu cầu nhập kho NPL', (req) => listInboundRequests(req.query, req.user));
 // UC-045: Tạo phiếu yêu cầu nhập kho nguyên phụ liệu trực tiếp (FT-04)
-export const createRequest = handle('Đã gửi yêu cầu nhập kho NPL tới Quản lý kho', (req) => createDirectInboundRequest(req.body, req.user), 201);
+export const createRequest = handle('Đã gửi yêu cầu nhập kho NPL tới Quản lý kho và thông báo Kế toán', (req) => createDirectInboundRequest(req.body, req.user), 201);
+export const uploadInvoiceImages = handle('Tải ảnh hóa đơn thành công', async (req) => {
+  if (!req.files || !req.files.length) {
+    throw Object.assign(new Error('Vui lòng chọn ít nhất 1 ảnh hóa đơn.'), { status: 400 });
+  }
+  return uploadMaterialInvoiceFiles(req.files, 'HD_NPL');
+}, 201);
 

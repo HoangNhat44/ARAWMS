@@ -20,6 +20,13 @@ export const garmentTechnicalService = {
     verifyPlan: (id, payload) => api.post(`/garment-technical/inbound-verification/plans/${id}/verify`, payload),
     getRequests: (params = {}) => api.get('/garment-technical/inbound-verification/requests', { params }),
     createRequest: (payload) => api.post('/garment-technical/inbound-verification/requests', payload),
+    uploadInvoiceImages: (files) => {
+      const formData = new FormData();
+      Array.from(files || []).forEach((file) => formData.append('files', file));
+      return api.post('/garment-technical/inbound-verification/upload-invoice', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+    },
   },
 
   // 2. Finished Goods Quality Inspection & Inbound Tickets
@@ -49,8 +56,8 @@ export const garmentTechnicalService = {
     getOutboundDetail: (id) => api.get(`/garment-technical/remnant-recovery/outbound-requests/${id}`),
     getIssuedRolls: (params = {}) => api.get('/garment-technical/remnant-recovery/issued-rolls', { params }),
     recordCutting: (payload) => api.post('/garment-technical/remnant-recovery/record-cutting', payload),
+    recordMergedCutting: (payload) => api.post('/garment-technical/remnant-recovery/record-merged-cutting', payload),
     lookupReturnSources: (params) => api.get('/garment-technical/remnant-recovery/return-sources', { params }),
-    reportUnknownReturnSource: (id, payload) => api.post(`/garment-technical/remnant-recovery/outbound-requests/${id}/source-discrepancies`, payload),
     getReturnRequests: () => api.get('/garment-technical/remnant-recovery/return-requests'),
     confirmReturnRequest: (id, payload) => api.post(`/garment-technical/remnant-recovery/return-requests/${id}/confirm`, payload),
     reportReturnDiscrepancy: (id, reason) => api.post(`/garment-technical/remnant-recovery/return-requests/${id}/discrepancy`, { reason }),
@@ -61,6 +68,7 @@ export const garmentTechnicalService = {
   // 5. Raw Material Warehouse / Catalog Management (CRUD)
   materials: {
     getMeta: () => api.get('/garment-technical/raw-materials/meta'),
+    previewCode: (params = {}) => api.get('/garment-technical/raw-materials/preview-code', { params }),
     getCategories: () => api.get('/garment-technical/raw-materials/categories'),
     createCategory: (payload) => api.post('/garment-technical/raw-materials/categories', payload),
     updateCategory: (id, payload) => api.put(`/garment-technical/raw-materials/categories/${id}`, payload),

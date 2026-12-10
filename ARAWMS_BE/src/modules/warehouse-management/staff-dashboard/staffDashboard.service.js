@@ -66,9 +66,8 @@ export async function getStaffDashboard(user, now = new Date()) {
       .select('allocationCode lines confirmedAt createdAt').lean(),
     listMaterialPutawayTasks(user),
     MaterialTicket.find({ isDeleted: { $ne: true }, ticketType: { $in: ['OUTBOUND_FOR_CUTTING', 'OUTBOUND_WAREHOUSE'] },
-      status: { $in: ['WAITING_PICKING', 'PICKING', 'WAITING_DISCREPANCY'] },
-      $or: [{ assignedStaffId: user._id }, { assignedStaffId: null }] })
-      .select('ticketCode status assignedAt createdAt lines').lean(),
+      status: { $in: ['WAITING_PICKING', 'PICKING', 'WAITING_DISCREPANCY'] } })
+      .select('ticketCode status assignedAt assignedStaffId assignedStaffName department recipient purpose createdAt lines').lean(),
     // UC-009, UC-091, UC-092 - Đơn cần đóng: đã giữ hàng / đang soạn và đã có mã vận đơn GHN (đơn chưa có vận đơn chưa đóng được)
     SalesOrder.find({ status: { $in: ['CONFIRMED_RESERVED', 'PICKING'] }, isDeleted: { $ne: true },
       'warehouseFulfillment.waybillCode': { $nin: [null, ''] } })
@@ -162,6 +161,24 @@ export async function getStaffDashboard(user, now = new Date()) {
       byDay,
     },
     attention: { openIncidents,
+      materialOutbound: {
+        waiting: outbounds.filter((ticket) => ticket.status === 'WAITING_PICKING').length,
+        picking: outbounds.filter((ticket) => ticket.status !== 'WAITING_PICKING').length,
+        orders: [...outbounds]
+          .sort((a, b) => new Date(a.assignedAt || a.createdAt || 0) - new Date(b.assignedAt || b.createdAt || 0))
+          .slice(0, 5)
+          .map((ticket) => ({
+            id: String(ticket._id),
+            ticketCode: ticket.ticketCode,
+            status: ticket.status,
+            department: ticket.department || '',
+            recipient: ticket.recipient || '',
+            purpose: ticket.purpose || '',
+            assignedStaffName: ticket.assignedStaffName || '',
+            linesCount: (ticket.lines || []).length,
+            assignedAt: ticket.assignedAt || ticket.createdAt,
+          })),
+      },
       finishedOutbound: { waiting: finishedOutbounds.filter((doc) => doc.status === 'WAITING_PICKING').length,
         picking: finishedOutbounds.filter((doc) => doc.status === 'PICKING').length,
         // UC-009, UC-065 - Mỗi lệnh xuất là một đơn kèm ghi chú của quản lý kho; lệnh tạo sớm nhất lên đầu, tối đa 5 lệnh

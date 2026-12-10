@@ -1,5 +1,6 @@
 import express from 'express';
 import * as accountsPayableController from './accountsPayable.controller.js';
+import * as directInboundPaymentController from './directInboundPayment.controller.js';
 import {
   validateCreatePaymentVoucher,
   validateUpdatePaymentVoucher,
@@ -11,6 +12,17 @@ const router = express.Router();
 
 // 1. Danh mục hạng mục chi
 router.get('/categories', accountsPayableController.getExpenseCategories);
+
+// 1b. Yêu cầu chi tiền mua NPL ngoài hợp đồng từ Garment
+router.get('/direct-inbound-requests', directInboundPaymentController.listDirectInboundRequests);
+router.post(
+  '/direct-inbound-requests/:ticketId/approve',
+  directInboundPaymentController.approveDirectInboundPayment
+);
+router.post(
+  '/direct-inbound-requests/:ticketId/reject',
+  directInboundPaymentController.rejectDirectInboundPayment
+);
 
 // 2. Danh sách phiếu chi & Chi tiết
 router.get('/', accountsPayableController.listPaymentVouchers);

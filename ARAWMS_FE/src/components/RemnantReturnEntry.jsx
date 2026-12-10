@@ -1,18 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
+import { Printer } from 'lucide-react';
 import { garmentTechnicalService } from '../services/garmentTechnicalService';
-import { translateColorVi, formatStatusVi } from '../utils/garmentDisplayVi';
-import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
+import { translateColorVi } from '../utils/garmentDisplayVi';
+import { code128Svg } from '../utils/barcodePrint';
+import { printMaterialLabels } from '../utils/materialLabelPrint';
 
 const amount = (value) => Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
 const inputStyle = { width: '100%', padding: '.65rem', border: '1px solid var(--ara-border)', borderRadius: 8 };
 const round = (value) => Math.round((Number(value) + Number.EPSILON) * 1000) / 1000;
+const barcodeImgSrc = (value) => {
+  try { return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(code128Svg(value))}`; }
+  catch { return ''; }
+};
 
 /** Resolves a physical roll to an exact confirmed issue before accepting a return. */
-export default function RemnantReturnEntry({ prefill, onChanged, currentUserId }) {
+export default function RemnantReturnEntry({ prefill, onChanged }) {
   const [barcode, setBarcode] = useState('');
   const [source, setSource] = useState(null);
   const [selectedKey, setSelectedKey] = useState('');
   const [returnKind, setReturnKind] = useState('ORIGINAL_ROLL');
+  const [fullyConsumed, setFullyConsumed] = useState(false);
+  const [doNotReturnToWarehouse, setDoNotReturnToWarehouse] = useState(false);
   const [length, setLength] = useState('');
   const [pieces, setPieces] = useState(['']);
   const [conditionNote, setConditionNote] = useState('');
@@ -22,26 +30,20 @@ export default function RemnantReturnEntry({ prefill, onChanged, currentUserId }
   const [notice, setNotice] = useState('');
   const [camera, setCamera] = useState(false);
   const [issueOptions, setIssueOptions] = useState([]);
-  const [myRequests, setMyRequests] = useState([]);
-  const [discrepancyTicketId, setDiscrepancyTicketId] = useState('');
-  const [discrepancyReason, setDiscrepancyReason] = useState('');
+  const [issuedRolls, setIssuedRolls] = useState([]);
+  const [selectedTicketId, setSelectedTicketId] = useState('');
   const videoRef = useRef(null);
   const cameraRef = useRef(null);
   const operationKey = useRef(crypto.randomUUID());
-  // Tự tải lại khi role khác thay đổi dữ liệu liên quan (không cần reload trang)
-  useRealtimeRefresh(['arawms-remnant-return-realtime', 'arawms-material-outbound-realtime'], () => loadRequests());
-  const loadRequests = () => garmentTechnicalService.remnant.getReturnRequests().then((result) =>
-    setMyRequests((result.data || []).filter((item) =>
-      String(item.technicianId?._id || item.technicianId?.id || item.technicianId) === String(currentUserId))
-      .slice(0, 20))).catch(() => {});
   useEffect(() => {
     garmentTechnicalService.remnant.getThreshold().then((result) =>
-      setThreshold(Number(result.data.data?.thresholdMeters ?? result.data.thresholdMeters ?? 2))).catch(() => {});
+      setThreshold(Number(result.data.data?.thresholdMeters ?? result.data.thresholdMeters ?? 2))).catch(() => { });
     garmentTechnicalService.remnant.getOutboundRequests().then((result) =>
       // UC-050 - Phiếu xuất đã bàn giao: đang chờ chốt vải thừa hoặc đã hoàn tất
-      setIssueOptions((result.data || []).filter((item) => ['WAITING_REMNANT_RETURN', 'COMPLETED'].includes(item.status)))).catch(() => {});
+      setIssueOptions((result.data || []).filter((item) => ['WAITING_REMNANT_RETURN', 'COMPLETED'].includes(item.status)))).catch(() => { });
+    garmentTechnicalService.remnant.getIssuedRolls().then((result) =>
+      setIssuedRolls(result.data || [])).catch(() => { });
   }, []);
-  useEffect(() => { loadRequests(); }, [currentUserId]);
   useEffect(() => {
     if (!prefill?.barcode) return;
     setBarcode(prefill.barcode);
@@ -75,21 +77,28 @@ export default function RemnantReturnEntry({ prefill, onChanged, currentUserId }
   };
   const choose = (issue) => {
     setSelectedKey(`${issue.outboundTicketId}:${issue.outboundLineIndex}:${issue.outboundSourceIndex}`);
-    setLength(''); setPieces(['']); setConditionNote(''); setError(''); setNotice('');
+    setLength(''); setPieces(['']); setConditionNote(''); setFullyConsumed(false); setDoNotReturnToWarehouse(false); setError(''); setNotice('');
     operationKey.current = crypto.randomUUID();
   };
   const selected = source?.issues.find((issue) =>
     `${issue.outboundTicketId}:${issue.outboundLineIndex}:${issue.outboundSourceIndex}` === selectedKey);
-  const measured = Number(length);
-  const qualifies = length !== '' && Number.isFinite(measured) && measured >= threshold;
+  const measured = fullyConsumed ? 0 : Number(length);
+  const qualifies = !fullyConsumed && length !== '' && Number.isFinite(measured) && measured >= threshold;
+  const willSkipReturn = qualifies && doNotReturnToWarehouse;
   const submit = async (event) => {
     event.preventDefault();
     if (!selected) { setError('Chọn đúng lần xuất của cây vải.'); return; }
-    if (length === '' || !Number.isFinite(measured) || measured < 0 || round(measured) !== measured) {
-      setError('Nhập số mét hợp lệ, tối đa ba chữ số thập phân.'); return;
-    }
-    if (measured > selected.availableLengthMeters) {
-      setError(`Chỉ còn ${amount(selected.availableLengthMeters)} mét có thể trả.`); return;
+    if (!fullyConsumed) {
+      if (length === '' || !Number.isFinite(measured) || measured < 0 || round(measured) !== measured) {
+        setError('Nhập số mét hợp lệ, tối đa ba chữ số thập phân.'); return;
+      }
+      if (measured > selected.availableLengthMeters) {
+        setError(`Chỉ còn ${amount(selected.availableLengthMeters)} mét có thể trả.`); return;
+      }
+      if (willSkipReturn && conditionNote.trim().length < 5) {
+        setError('Vui lòng nhập lý do không nhập lại vải thừa (tối thiểu 5 ký tự) để Quản lý kho xem.');
+        return;
+      }
     }
     setBusy(true); setError('');
     try {
@@ -97,48 +106,53 @@ export default function RemnantReturnEntry({ prefill, onChanged, currentUserId }
         operationKey: operationKey.current, barcode: source.roll.barcode,
         outboundTicketId: selected.outboundTicketId,
         outboundLineIndex: selected.outboundLineIndex, outboundSourceIndex: selected.outboundSourceIndex,
-        measuredRemnantLengthMeters: measured, returnKind: qualifies ? returnKind : 'ORIGINAL_ROLL',
-        pieces: qualifies && returnKind === 'SEPARATE_PIECES'
+        fullyConsumed,
+        measuredRemnantLengthMeters: fullyConsumed ? 0 : measured,
+        doNotReturnToWarehouse: willSkipReturn,
+        returnKind: qualifies && !willSkipReturn ? returnKind : 'ORIGINAL_ROLL',
+        pieces: qualifies && !willSkipReturn && returnKind === 'SEPARATE_PIECES'
           ? pieces.map((value) => ({ lengthMeters: Number(value) })) : [],
-        conditionNote,
+        conditionNote: conditionNote.trim(),
       });
       const data = response.data;
       setNotice(`${data.recovery?.requestCode || ''}: ${data.message ||
-        (qualifies ? 'Chờ kho xác nhận.' : 'Đã ghi nhận phế liệu.')}`);
+        (fullyConsumed ? 'Đã xác nhận đã sản xuất hết.' : willSkipReturn ? 'Đã ghi nhận không nhập lại kho kèm lý do.' : qualifies ? 'Chờ kho xác nhận.' : 'Đã ghi nhận phế liệu.')}`);
       operationKey.current = crypto.randomUUID();
-      setSource(null); setSelectedKey(''); setLength('');
-      loadRequests();
+      setSource(null); setSelectedKey(''); setLength(''); setConditionNote(''); setFullyConsumed(false); setDoNotReturnToWarehouse(false);
       onChanged?.();
     } catch (failure) { setError(failure.response?.data?.message || failure.message); }
     finally { setBusy(false); }
   };
-  const reportUnknown = async () => {
-    setBusy(true); setError('');
+  const ticketRolls = selectedTicketId
+    ? issuedRolls.filter((r) => String(r.outboundTicketId) === String(selectedTicketId))
+    : [];
+  const buildRollLabel = (roll) => ({
+    barcode: roll.rollBarcode,
+    materialCode: roll.materialCode || '',
+    materialName: roll.materialName || '',
+    supplierName: roll.outboundTicketCode ? `Phiếu xuất ${roll.outboundTicketCode}` : '—',
+    color: translateColorVi(roll.color) || roll.color || '—',
+    widthCm: roll.widthCm || '',
+    lotOrRollCode: `${amount(roll.issuedLengthMeters)} mét`,
+    receivedAt: roll.issueDate,
+    locationCodes: [],
+    quality: 'ACCEPTED',
+  });
+  const printRolls = (rollsToPrint) => {
+    if (!rollsToPrint.length) return;
     try {
-      const ticketId = discrepancyTicketId || prefill?.outboundTicketId;
-      const response = await garmentTechnicalService.remnant.reportUnknownReturnSource(ticketId, {
-        barcode, reason: discrepancyReason,
-      });
-      setNotice(`Đã báo sai lệch trên ${response.data.ticketCode}; kho sẽ đối chiếu nguồn.`);
-      setDiscrepancyReason('');
-    } catch (failure) { setError(failure.response?.data?.message || failure.message); }
-    finally { setBusy(false); }
+      setError('');
+      printMaterialLabels(rollsToPrint.map(buildRollLabel));
+    } catch (failure) {
+      setError(failure.message || 'Không mở được cửa sổ in tem.');
+    }
   };
-  const cancel = async (request) => {
-    if (!window.confirm(`Hủy yêu cầu ${request.requestCode} và giải phóng số mét đang chờ?`)) return;
-    setBusy(true); setError('');
-    try {
-      await garmentTechnicalService.remnant.closeReturnRequest(request._id, 'CANCELLED');
-      setNotice(`Đã hủy ${request.requestCode}; có thể gửi yêu cầu đúng lại.`);
-      loadRequests();
-      if (barcode.trim()) find(barcode);
-    } catch (failure) { setError(failure.response?.data?.message || failure.message); }
-    finally { setBusy(false); }
-  };
-  return <section style={{ padding: '1.2rem', marginBottom: '1.25rem', borderRadius: 12,
-    border: '1px solid var(--ara-border)', background: '#fff' }} aria-label="Tạo yêu cầu nhập lại vải thừa">
+  return <section style={{
+    padding: '1.2rem', marginBottom: '1.25rem', borderRadius: 12,
+    border: '1px solid var(--ara-border)', background: '#fff'
+  }} aria-label="Tạo yêu cầu nhập lại vải thừa">
     <h2 style={{ marginTop: 0 }}>Tạo yêu cầu nhập lại vải thừa</h2>
-    <p>Quét tem cây vải gốc hoặc nhập mã vạch. Nếu tem hỏng, chọn cây từ chi tiết phiếu xuất; nếu không xác định được nguồn, báo sai lệch cho kho.</p>
+
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
       <input aria-label="Mã vạch cây vải gốc" style={{ ...inputStyle, flex: '1 1 260px' }} value={barcode}
         onChange={(event) => { setBarcode(event.target.value.toUpperCase()); setSource(null); setSelectedKey(''); }}
@@ -151,20 +165,104 @@ export default function RemnantReturnEntry({ prefill, onChanged, currentUserId }
     {camera && <video ref={videoRef} muted playsInline style={{ width: 'min(100%, 400px)', marginTop: 12 }} />}
     {error && <p role="alert" style={{ color: '#a62626' }}>{error}</p>}
     {notice && <p role="status" style={{ color: '#006c4a' }}>{notice}</p>}
-    {!source && <div style={{ display: 'grid', gap: 8, marginTop: 14, maxWidth: 650 }}>
-      <strong>Không xác định được nguồn hoặc tem bị hỏng?</strong>
-      <label>Phiếu xuất cần đối chiếu<select style={inputStyle} value={discrepancyTicketId}
-        onChange={(event) => setDiscrepancyTicketId(event.target.value)}>
-        <option value="">Chọn phiếu xuất đã xác nhận</option>
-        {issueOptions.map((item) => <option key={item._id} value={item._id}>
-          {item.ticketCode} · {item.purpose || 'Sản xuất'}</option>)}
-      </select></label>
-      <label>Mô tả sai lệch<input style={inputStyle} value={discrepancyReason}
-        onChange={(event) => setDiscrepancyReason(event.target.value)}
-        placeholder="Tem hỏng, không đọc được mã cây..." /></label>
-      <button type="button" className="btn-ara-secondary" disabled={busy ||
-        !(discrepancyTicketId || prefill?.outboundTicketId) || discrepancyReason.trim().length < 5}
-        onClick={reportUnknown}>Báo sai lệch nguồn</button>
+    {!source && <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
+        <label style={{ flex: '1 1 320px', maxWidth: 520 }}>
+          <strong>Xem &amp; in barcode các cây vải theo phiếu xuất</strong>
+          <select style={{ ...inputStyle, marginTop: 6 }} value={selectedTicketId}
+            onChange={(event) => setSelectedTicketId(event.target.value)}>
+            <option value="">Chọn phiếu xuất đã xác nhận</option>
+            {issueOptions.map((item) => <option key={item._id} value={item._id}>
+              {item.ticketCode} · {item.purpose || 'Sản xuất'}</option>)}
+          </select>
+        </label>
+        {ticketRolls.length > 0 && (
+          <button
+            type="button"
+            className="btn-ara-secondary"
+            onClick={() => printRolls(ticketRolls)}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 42 }}
+          >
+            <Printer size={15} /> In tất cả tem ({ticketRolls.length})
+          </button>
+        )}
+      </div>
+
+      {selectedTicketId && (
+        ticketRolls.length > 0 ? (
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+            gap: 10,
+            marginTop: 4,
+          }}>
+            {ticketRolls.map((roll, idx) => {
+              const svgSrc = barcodeImgSrc(roll.rollBarcode);
+              return (
+                <div
+                  key={`${roll.rollId}-${idx}`}
+                  style={{
+                    border: '1px solid var(--ara-border)',
+                    borderRadius: 10,
+                    padding: '10px 12px',
+                    background: '#FCF9F6',
+                    display: 'grid',
+                    gap: 8,
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 700, fontFamily: 'monospace', fontSize: '0.9rem' }}>
+                      {roll.rollBarcode}
+                    </div>
+                    <div style={{ fontSize: '0.82rem', color: 'var(--ara-text-muted)' }}>
+                      {roll.materialCode} · {roll.materialName}
+                      {roll.color ? ` (${translateColorVi(roll.color)})` : ''}
+                      {' · '}<strong>{amount(roll.issuedLengthMeters)} mét</strong>
+                    </div>
+                  </div>
+                  {svgSrc && (
+                    <div style={{
+                      background: '#FFFFFF',
+                      border: '1px solid #E5DDD2',
+                      borderRadius: 6,
+                      padding: '6px 8px',
+                      textAlign: 'center',
+                    }}>
+                      <img src={svgSrc} alt={roll.rollBarcode} style={{ width: '100%', maxHeight: 54, objectFit: 'contain', display: 'block', margin: '0 auto' }} />
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn-ara-primary"
+                      style={{ flex: 1, padding: '6px 10px', fontSize: '0.82rem' }}
+                      disabled={busy || roll.isRecovered}
+                      onClick={() => {
+                        setBarcode(roll.rollBarcode);
+                        find(roll.rollBarcode, roll.outboundTicketId);
+                      }}
+                    >
+                      {roll.isRecovered ? 'Đã hoàn thành' : 'Chọn cây này'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ara-secondary"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 10px', fontSize: '0.82rem' }}
+                      onClick={() => printRolls([roll])}
+                    >
+                      <Printer size={13} /> In tem
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--ara-text-muted)' }}>
+            Phiếu xuất này chưa có cây vải nào được quét bàn giao.
+          </p>
+        )
+      )}
     </div>}
     {source && <div style={{ display: 'grid', gap: 14, marginTop: 16 }}>
       <div><strong>{source.roll.barcode} · {source.roll.materialCode} {source.roll.materialName}</strong>
@@ -185,13 +283,64 @@ export default function RemnantReturnEntry({ prefill, onChanged, currentUserId }
         })}
       </div></div>
       {selected && <form onSubmit={submit} style={{ display: 'grid', gap: 12, maxWidth: 650 }}>
-        {/* UC-050 - Quy tắc chốt vải thừa từng cây: từ ngưỡng trở lên bắt buộc nhập lại kho, dưới ngưỡng (kể cả 0 m) chốt phế liệu */}
-        <p style={{ margin: 0 }}>Ngưỡng thu hồi hiện tại: <strong>{amount(threshold)} mét</strong>.
-          {' '}Vải thừa từ {amount(threshold)} m trở lên <strong>bắt buộc lập phiếu nhập lại kho</strong>; dưới ngưỡng (nhập 0 nếu dùng hết cây) thì chốt phế liệu.
-          Phiếu xuất chỉ hoàn tất khi mọi cây đã được chốt.</p>
-        <label>Chiều dài vải thừa thực tế (mét)<input style={inputStyle} type="number" min="0" step="0.001"
-          value={length} onChange={(event) => setLength(event.target.value)} required /></label>
-        {qualifies && <><label>Vải trả là
+        {/* Tùy chọn: Đã sản xuất hết -> chốt ngay cây vải, không cần nhập chiều dài vải thừa */}
+        <label style={{
+          display: 'flex', alignItems: 'flex-start', gap: 10, padding: '10px 12px',
+          borderRadius: 8, cursor: 'pointer',
+          border: `1px solid ${fullyConsumed ? '#0F8A5F' : 'var(--ara-border)'}`,
+          background: fullyConsumed ? '#E6F4EA' : '#FAF7F2',
+        }}>
+          <input
+            type="checkbox"
+            checked={fullyConsumed}
+            onChange={(event) => {
+              const checked = event.target.checked;
+              setFullyConsumed(checked);
+              if (checked) {
+                setLength('');
+                setDoNotReturnToWarehouse(false);
+              }
+            }}
+            style={{ marginTop: 3 }}
+          />
+          <span>
+            <strong style={{ color: fullyConsumed ? '#137333' : 'var(--ara-noir)' }}>
+              Đã sản xuất hết
+            </strong>
+            <span style={{ display: 'block', fontSize: '0.82rem', color: 'var(--ara-text-muted)', marginTop: 2 }}>
+              Cây vải đã dùng hết trong sản xuất, không còn vải thừa để nhập lại kho.
+            </span>
+          </span>
+        </label>
+
+        {!fullyConsumed && (
+          <label>Chiều dài vải thừa thực tế (mét)<input style={inputStyle} type="number" min="0" step="0.001"
+            value={length} onChange={(event) => setLength(event.target.value)} required /></label>
+        )}
+        {qualifies && (
+          <label style={{
+            display: 'flex', alignItems: 'flex-start', gap: 10, padding: '10px 12px',
+            borderRadius: 8, cursor: 'pointer',
+            border: `1px solid ${doNotReturnToWarehouse ? '#F04438' : 'var(--ara-border)'}`,
+            background: doNotReturnToWarehouse ? '#FEF3F2' : '#FAF7F2',
+          }}>
+            <input
+              type="checkbox"
+              checked={doNotReturnToWarehouse}
+              onChange={(event) => setDoNotReturnToWarehouse(event.target.checked)}
+              style={{ marginTop: 3 }}
+            />
+            <span>
+              <strong style={{ color: doNotReturnToWarehouse ? '#B42318' : 'var(--ara-noir)' }}>
+                Không nhập lại vải thừa về kho (vải bị hỏng / không thể tái sử dụng)
+              </strong>
+              <span style={{ display: 'block', fontSize: '0.82rem', color: 'var(--ara-text-muted)', marginTop: 2 }}>
+                Không tạo phiếu nhập kho và không cộng lại tồn kho. Bắt buộc ghi rõ lý do để Quản lý kho kiểm tra.
+              </span>
+            </span>
+          </label>
+        )}
+        {qualifies && !willSkipReturn && <><label>Vải trả là
           <select style={inputStyle} value={returnKind} onChange={(event) => setReturnKind(event.target.value)}>
             <option value="ORIGINAL_ROLL">Phần dư trên cây có tem gốc</option>
             <option value="SEPARATE_PIECES">Khúc vải đã cắt rời</option>
@@ -205,34 +354,31 @@ export default function RemnantReturnEntry({ prefill, onChanged, currentUserId }
                 current.filter((_, i) => i !== index))}>Bỏ</button></div>)}
             <button type="button" onClick={() => setPieces((current) => [...current, ''])}>Thêm khúc</button>
           </div>}</>}
-        <label>Ghi chú tình trạng vải<input style={inputStyle} maxLength={500} value={conditionNote}
-          onChange={(event) => setConditionNote(event.target.value)} /></label>
-        {!qualifies && length !== '' && <p style={{ color: '#9a5b06' }}>Dưới ngưỡng {amount(threshold)} mét: ghi nhận phế liệu, không tạo yêu cầu nhập.</p>}
+        <label>
+          {willSkipReturn ? (
+            <span style={{ color: '#B42318', fontWeight: 600 }}>
+              Lý do không nhập lại vải thừa * (bắt buộc, tối thiểu 5 ký tự để Quản lý kho xem)
+            </span>
+          ) : 'Ghi chú tình trạng vải'}
+          <input
+            style={{
+              ...inputStyle,
+              marginTop: 4,
+              borderColor: willSkipReturn && conditionNote.trim().length < 5 ? '#F04438' : 'var(--ara-border)',
+            }}
+            maxLength={500}
+            value={conditionNote}
+            required={willSkipReturn}
+            placeholder={willSkipReturn
+              ? 'Ví dụ: Vải thừa bị rách biên, dính dầu máy, loang màu không thể tái sử dụng...'
+              : 'Ghi chú thêm về tình trạng vải (nếu có)...'}
+            onChange={(event) => setConditionNote(event.target.value)}
+          />
+        </label>
+        {!fullyConsumed && !qualifies && length !== '' && <p style={{ color: '#9a5b06' }}>Dưới ngưỡng {amount(threshold)} mét: ghi nhận phế liệu, không tạo yêu cầu nhập.</p>}
         <button type="submit" className="btn-ara-primary" disabled={busy || selected.availableLengthMeters <= 0}>
-          {busy ? 'Đang gửi...' : qualifies ? 'Gửi yêu cầu nhập lại' : 'Chốt phế liệu'}</button>
+          {busy ? 'Đang gửi...' : fullyConsumed ? 'Xác nhận đã sản xuất hết' : willSkipReturn ? 'Xác nhận không nhập lại kho' : qualifies ? 'Gửi yêu cầu nhập lại' : 'Chốt phế liệu'}</button>
       </form>}
     </div>}
-    <div style={{ marginTop: 18 }}><strong>Yêu cầu nhập lại của tôi</strong>
-      {!myRequests.length && <p>Chưa có yêu cầu.</p>}
-      {myRequests.map((request) => <div key={request._id} style={{ padding: '8px 0',
-        borderBottom: '1px solid var(--ara-border)', display: 'flex', flexWrap: 'wrap', gap: 8,
-        justifyContent: 'space-between', alignItems: 'center' }}>
-        <span>{request.requestCode} · {request.sourceBarcode || request.originalRollId?.rollBarcode} ·
-          {' '}{amount(request.measuredRemnantLengthMeters)} mét · {request.status === 'WAITING_WAREHOUSE_CONFIRMATION'
-            ? 'Chờ kho xác nhận' : request.status === 'DISCREPANCY_REPORTED'
-              ? `Sai lệch: ${request.discrepancyReason || 'Cần kiểm tra'}` : request.status === 'RESTOCKED'
-                ? 'Đã xếp kệ' : request.status === 'WAITING_PUTAWAY_SCAN'
-                  ? 'Chờ xếp kệ' : request.status === 'SCRAPPED_BELOW_THRESHOLD'
-                    ? 'Phế liệu' : formatStatusVi(request.status)}</span>
-        {['WAITING_WAREHOUSE_CONFIRMATION', 'DISCREPANCY_REPORTED'].includes(request.status) &&
-          // UC-050 - Hủy yêu cầu đang chờ kho xác nhận / bị báo sai lệch để kỹ thuật viên đo và gửi lại
-          <button type="button" className="remnant-resend-btn" disabled={busy} onClick={() => cancel(request)}
-            title="Hủy yêu cầu này rồi đo và gửi lại">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
-              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /></svg>
-            Hủy để gửi lại
-          </button>}
-      </div>)}
-    </div>
   </section>;
 }

@@ -914,7 +914,7 @@ export default function RawMaterialInventoryValuationPage() {
                     {formatVND(selectedMaterial.totalAssetValue)}
                   </span>
                   <small style={{ color: '#64748b', fontSize: 11 }}>
-                    (Tồn kho + Chờ cất kệ) × Đơn giá vốn
+                    (Tồn kho + Chờ cất kệ) × Đơn giá trung bình
                   </small>
                 </div>
 

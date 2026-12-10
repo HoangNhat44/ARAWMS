@@ -367,39 +367,68 @@ export async function listIssuedRollsForCutting(user, query = {}) {
     status: { $in: ['WAITING_REMNANT_RETURN', 'COMPLETED'] },
     isDeleted: { $ne: true },
   })
-    .populate('lines.rawMaterialId', 'materialCode materialName unit color materialType')
-    .populate('items.rawMaterialId', 'materialCode materialName unit color materialType')
+    .sort({ confirmedAt: -1, updatedAt: -1, createdAt: -1 })
+    .populate('lines.rawMaterialId', 'materialCode materialName unit color widthCm gsm materialType')
+    .populate('items.rawMaterialId', 'materialCode materialName unit color widthCm gsm materialType')
     .lean();
 
-  // Find existing remnant recovery requests to know which rolls were already cut/recovered
-  const existingRecoveries = await RemnantRecoveryRequest.find({ isDeleted: { $ne: true } }).lean();
-  const recoveredRollIds = new Set(existingRecoveries.map((r) => String(r.originalRollId)));
+  // Chỉ coi một cây trong phiếu xuất đã ghi nhận vải thừa khi có yêu cầu hợp lệ (không bị hủy/từ chối) gắn đúng phiếu xuất + dòng + cây đó (kể cả trong yêu cầu gom nhiều cây)
+  const existingRecoveries = await RemnantRecoveryRequest.find({
+    isDeleted: { $ne: true },
+    status: { $nin: ['CANCELLED', 'REJECTED'] },
+  })
+    .select('outboundTicketId originalRollId outboundLineIndex outboundSourceIndex status isMergedReturn mergedSources')
+    .lean();
+
+  const isSourceRecovered = (ticketId, rollId, lineIndex, sourceIndex) =>
+    existingRecoveries.some((r) => {
+      if (r.isMergedReturn && Array.isArray(r.mergedSources) && r.mergedSources.length > 0) {
+        return r.mergedSources.some(
+          (src) =>
+            String(src.outboundTicketId) === String(ticketId) &&
+            String(src.rollId) === String(rollId) &&
+            (src.outboundLineIndex == null || src.outboundSourceIndex == null ||
+              (src.outboundLineIndex === lineIndex && src.outboundSourceIndex === sourceIndex))
+        );
+      }
+      return (
+        String(r.outboundTicketId) === String(ticketId) &&
+        String(r.originalRollId) === String(rollId) &&
+        (r.outboundLineIndex == null || r.outboundSourceIndex == null ||
+          (r.outboundLineIndex === lineIndex && r.outboundSourceIndex === sourceIndex))
+      );
+    });
 
   const issuedRolls = [];
 
   for (const ticket of completedTickets) {
-    for (const item of ticket.items || []) {
-      if (!item.fabricRollId || !item.isScannedCompleted || Number(item.scannedQty) <= 0) continue;
+    (ticket.items || []).forEach((item, itemIndex) => {
+      if (!item.fabricRollId || !item.isScannedCompleted || Number(item.scannedQty) <= 0) return;
       issuedRolls.push({ outboundTicketId: ticket._id, outboundTicketCode: ticket.ticketCode,
+        outboundLineIndex: itemIndex, outboundSourceIndex: 0,
         issueDate: ticket.confirmedAt || item.scannedAt || ticket.updatedAt || ticket.createdAt,
         department: ticket.department, recipient: ticket.recipient, purpose: ticket.purpose,
         rollId: item.fabricRollId, rollBarcode: item.rollBarcode,
         rawMaterialId: item.rawMaterialId?._id || item.rawMaterialId,
         materialCode: item.rawMaterialId?.materialCode || '',
         materialName: item.rawMaterialId?.materialName || '',
-        color: item.rawMaterialId?.color || '', issuedLengthMeters: item.scannedQty,
-        isRecovered: recoveredRollIds.has(String(item.fabricRollId)),
+        color: item.rawMaterialId?.color || '',
+        widthCm: item.rawMaterialId?.widthCm ?? null,
+        gsm: item.rawMaterialId?.gsm ?? null,
+        issuedLengthMeters: item.scannedQty,
+        isRecovered: isSourceRecovered(ticket._id, item.fabricRollId, itemIndex, 0),
       });
-    }
-    for (const line of ticket.lines || []) {
-      for (const src of line.sources || []) {
+    });
+    (ticket.lines || []).forEach((line, lineIndex) => {
+      (line.sources || []).forEach((src, sourceIndex) => {
         if (src.kind === 'ROLL' && src.objectId) {
-          const rollIdStr = String(src.objectId);
-          const isRecovered = recoveredRollIds.has(rollIdStr);
+          const isRecovered = isSourceRecovered(ticket._id, src.objectId, lineIndex, sourceIndex);
 
           issuedRolls.push({
             outboundTicketId: ticket._id,
             outboundTicketCode: ticket.ticketCode,
+            outboundLineIndex: lineIndex,
+            outboundSourceIndex: sourceIndex,
             issueDate: ticket.confirmedAt || ticket.updatedAt || ticket.createdAt,
             department: ticket.department,
             recipient: ticket.recipient,
@@ -410,13 +439,24 @@ export async function listIssuedRollsForCutting(user, query = {}) {
             materialCode: line.materialCode || line.rawMaterialId?.materialCode,
             materialName: line.materialName || line.rawMaterialId?.materialName,
             color: line.color || line.rawMaterialId?.color,
+            widthCm: line.rawMaterialId?.widthCm ?? null,
+            gsm: line.rawMaterialId?.gsm ?? null,
             issuedLengthMeters: src.quantity,
             isRecovered,
           });
         }
-      }
-    }
+      });
+    });
   }
+
+  // Đưa các cuộn vải mới xuất lên trên cùng
+  issuedRolls.sort((a, b) => {
+    const timeDiff = new Date(b.issueDate || 0).getTime() - new Date(a.issueDate || 0).getTime();
+    if (timeDiff !== 0) return timeDiff;
+    const ticketDiff = String(b.outboundTicketCode || '').localeCompare(String(a.outboundTicketCode || ''));
+    if (ticketDiff !== 0) return ticketDiff;
+    return String(b.rollBarcode || '').localeCompare(String(a.rollBarcode || ''));
+  });
 
   // Filter if needed
   if (query.search) {
@@ -596,7 +636,7 @@ export async function listRemnantRecoveryHistory(user, query = {}) {
   const recoveries = await RemnantRecoveryRequest.find(filter)
     .populate('outboundTicketId', 'ticketCode department recipient purpose')
     .populate('originalRollId', 'rollBarcode initialLengthMeters')
-    .populate('rawMaterialId', 'materialCode materialName unit color')
+    .populate('rawMaterialId', 'materialCode materialName unit color widthCm gsm')
     .populate('technicianId', 'fullName employeeCode')
     .populate('generatedRemnantRollId', 'rollBarcode currentLengthMeters status')
     .populate('generatedInboundTicketId', 'ticketCode status')

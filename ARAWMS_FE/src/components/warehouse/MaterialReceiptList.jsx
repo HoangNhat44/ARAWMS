@@ -4,6 +4,8 @@
  */
 import { Link } from 'react-router-dom';
 import { CirclePlus, RefreshCw } from 'lucide-react';
+import { extractInboundLineRolls } from '../../utils/fabricRollDisplay';
+import { materialUnitLabel } from '../../utils/materialUnits';
 
 // Hiển thị ngày theo lịch của người xem; phiếu được lưu lúc nửa đêm giờ Việt Nam, tức là ngày hôm trước theo UTC.
 const dateLabel = (value) => value && !Number.isNaN(new Date(value).getTime())
@@ -70,7 +72,34 @@ export default function MaterialReceiptList({ receipts, options, filters, onFilt
             <td><strong>{item.ticketCode}</strong></td>
             <td>{dateLabel(item.receivedAt)}</td>
             <td>{item.supplierId?.supplierName || '—'}<small>{item.supplierId?.supplierCode}</small></td>
-            <td>{names[0] || 'Chưa thêm nguyên phụ liệu'}{names.length > 1 && <small>+{names.length - 1} dòng nhập</small>}</td>
+            <td>
+              {(item.receiptLines || []).length > 0 ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  {(item.receiptLines || []).map((line, lIdx) => {
+                    const matName = line.rawMaterialId?.materialName ||
+                      options.materials.find((material) => String(material._id) === String(line.rawMaterialId))?.materialName || 'Nguyên phụ liệu';
+                    const unitLbl = materialUnitLabel(line.rawMaterialId?.unit);
+                    const rolls = extractInboundLineRolls(line);
+                    return (
+                      <div key={line.clientLineId || lIdx} style={{ fontSize: '0.84rem' }}>
+                        <strong>{matName}</strong>
+                        {rolls.length > 0 ? (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+                            {rolls.map((r, rIdx) => (
+                              <span key={`${r.code}-${rIdx}`} style={{ fontSize: 11.5, padding: '1px 6px', borderRadius: 4, background: '#f5efe6', border: '1px solid #e2d5c3', fontFamily: 'ui-monospace, Consolas, monospace' }}>
+                                {r.code}: <strong>{Number(r.qty || 0).toLocaleString('vi-VN')} {unitLbl}</strong>{r.locationCode ? ` · ${r.locationCode}` : ''}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span style={{ marginLeft: 4 }}>({Number(line.acceptedQty || 0).toLocaleString('vi-VN')} {unitLbl})</span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (names[0] || 'Chưa thêm nguyên phụ liệu')}
+            </td>
             <td className="right"><strong>{receiptValue(item)}</strong>{item.status !== 'COMPLETED' && <small>Tạm tính</small>}</td>
             <td><span className={'material-ref-status status-' + item.status?.toLowerCase()}>{statuses[item.status] || item.status}</span></td>
             <td>{item.createdByManagerId?.fullName || '—'}</td>

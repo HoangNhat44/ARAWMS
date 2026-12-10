@@ -22,6 +22,7 @@ import {
   deleteMaterial,
   toggleStatus,
   getMeta,
+  previewMaterialCode,
   listCategories,
   createCategory,
   updateCategory,
@@ -35,6 +36,7 @@ router.use(authenticate, authorizeRole('GARMENT_TECHNICIAN', 'WAREHOUSE_MANAGER'
 
 // 1. Meta & Categories
 router.get('/meta', getMeta);
+router.get('/preview-code', previewMaterialCode);
 router.get('/categories', listCategories);
 router.post('/categories', createCategory);
 router.put('/categories/:id', updateCategory);

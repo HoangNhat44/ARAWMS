@@ -1072,7 +1072,7 @@ export default function GarmentReturnInspectionPage() {
             position: 'fixed',
             top: 78,
             right: 24,
-            zIndex: 9999,
+            zIndex: 10050,
             maxWidth: 480,
             padding: '0.85rem 1.1rem',
             borderRadius: 10,

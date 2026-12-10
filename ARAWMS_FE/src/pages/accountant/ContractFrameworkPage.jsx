@@ -36,6 +36,8 @@ import {
 } from 'lucide-react';
 import accountantProcurementApi from '../../services/accountantProcurementApi.js';
 import { validateContractForm, isRollFabricLine } from '../../utils/procurementValidation.js';
+import MaterialSearchSelect from '../../components/accountant/MaterialSearchSelect.jsx';
+import CurrencyInput from '../../components/common/CurrencyInput.jsx';
 import './contractFramework.css';
 
 const CONTRACT_STATUS_BADGE = {
@@ -432,9 +434,9 @@ export const buildBatches = (
   return built;
 };
 
-export const generateMaterialCodeFromName = (name) => {
+export const generateMaterialCodeFromName = (name, materialType = 'FABRIC') => {
   if (!name || !name.trim()) return '';
-  const clean = name
+  const words = name
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/đ/g, 'd')
@@ -443,10 +445,11 @@ export const generateMaterialCodeFromName = (name) => {
     .toUpperCase()
     .replace(/[^A-Z0-9\s]/g, ' ')
     .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 3)
-    .join('-');
-  return clean ? `NVL-${clean}` : 'NVL-MAT';
+    .filter(Boolean);
+  const typePrefix = materialType === 'AUXILIARY' ? 'PL' : 'CV';
+  if (!words.length) return `${typePrefix}-NL-001`;
+  const initials = words.length === 1 ? words[0].slice(0, 2) : words.map((w) => w[0]).join('');
+  return `${typePrefix}-${initials}-001`;
 };
 
 export const MATERIAL_UNIT_OPTIONS = [
@@ -471,11 +474,43 @@ export const MATERIAL_CATEGORY_OPTIONS = [
   { value: 'OTHER', label: 'Khác', type: 'AUXILIARY' },
 ];
 
+const computeLineSubtotal = (line) => {
+  if (isRollFabricLine(line) && Array.isArray(line?.rollDetails) && line.rollDetails.length > 0) {
+    const hasRollPrice = line.rollDetails.some((r) => Number(r.rollPrice || 0) > 0);
+    if (hasRollPrice) {
+      return Math.round(
+        line.rollDetails.reduce(
+          (sum, r) => sum + (Number(r.rollQty ?? 1) || 0) * (Number(r.rollPrice || 0)),
+          0
+        )
+      );
+    }
+  }
+  return Math.round(Number(line?.contractedQty || 0) * Number(line?.unitPrice || 0));
+};
+
+const syncRollDerivedFields = (line, rolls) => {
+  const rollCount = rolls.reduce((sum, r) => sum + (Number(r.rollQty ?? 1) || 0), 0);
+  const contractedQty = rolls.reduce(
+    (sum, r) => sum + (Number(r.rollQty ?? 1) || 0) * (Number(r.lengthMeters) || 0),
+    0
+  );
+  const totalRollValue = rolls.reduce(
+    (sum, r) => sum + (Number(r.rollQty ?? 1) || 0) * (Number(r.rollPrice) || 0),
+    0
+  );
+  line.rollCount = rollCount;
+  line.rollDetails = rolls;
+  line.contractedQty = contractedQty;
+  line.unitPrice = contractedQty > 0 ? Math.round((totalRollValue / contractedQty) * 100) / 100 : 0;
+};
+
 const createEmptyMaterialLine = (rawMat = null) => {
   const isFabric = !rawMat || isRollFabricLine(rawMat);
+  const defaultRollPrice = rawMat?.unitCost ? Math.round(Number(rawMat.unitCost) * 100) : 0;
   const defaultRolls = isFabric
     ? [
-      { rollIndex: 1, rollCode: 'C-01', rollQty: 1, lengthMeters: 100, weightKg: 100, note: '' },
+      { rollIndex: 1, rollCode: 'C-01', rollQty: 1, lengthMeters: 100, rollPrice: defaultRollPrice, weightKg: 100, note: '' },
     ]
     : [];
   const defaultRollCount = defaultRolls.length;
@@ -492,21 +527,18 @@ const createEmptyMaterialLine = (rawMat = null) => {
     isCustomUnit: false,
     isNewMaterial: false,
     composition:
-      rawMat?.materialType === 'AUXILIARY'
-        ? 'Hợp kim không gỉ / Polyester cao cấp'
-        : '100% Cotton chải kỹ',
-    colorSpec: rawMat?.color || 'Trắng Sữa (Pantone 11-0602 TCX)',
-    widthCm: rawMat?.widthCm || 160,
-    gsm: rawMat?.gsm || 210,
-    shrinkageTolerancePct: 2.5,
-    colorFastnessGrade: 'Cấp 4.0 (ISO 105-C06)',
-    qtyTolerancePct: 3,
-    moq: 100,
+      rawMat?.composition ||
+      (rawMat?.materialType === 'AUXILIARY'
+        ? 'Phụ liệu tiêu chuẩn xuất khẩu'
+        : '100% Cotton chải kỹ'),
+    colorSpec: rawMat?.color || '',
+    widthCm: rawMat?.materialType === 'AUXILIARY' ? (rawMat?.widthCm ?? 0) : (rawMat?.widthCm ?? ''),
+    gsm: rawMat?.materialType === 'AUXILIARY' ? (rawMat?.gsm ?? 0) : (rawMat?.gsm ?? ''),
     leadTimeDays: 7,
     rollCount: defaultRollCount,
     rollDetails: defaultRolls,
     contractedQty: defaultContractedQty,
-    unitPrice: rawMat?.unitCost || 85000,
+    unitPrice: rawMat?.unitCost ?? 0,
     vatRatePct: 8,
     packagingSpec:
       'Cuộn bọc nilon 2 lớp chống ẩm, lõi ống giấy cứng, dán tem mã vạch đầu cây vải',
@@ -590,7 +622,6 @@ const ContractFrameworkPage = () => {
     isNewVersion: false,
     amendmentReason: '',
     parentSupersededContractId: null,
-    frameworkDocumentUrl: 'https://storage.arawms.vn/contracts/HDK-2026-draft.pdf',
     buyerInfo: {
       companyName: 'CÔNG TY TNHH THỜI TRANG & KHO VẬN ARA (ARASTORE)',
       taxCode: '0109888999',
@@ -601,20 +632,18 @@ const ContractFrameworkPage = () => {
     },
     commercialTerms: {
       vatRatePct: 8,
-      depositPercent: 30,
+      depositAmount: 0,
+      depositPercent: 0,
       paymentMethod: 'BANK_TRANSFER',
       paymentCreditDays: 30,
       paymentInstallmentsCount: 2,
-      paymentSchedule: buildPaymentSchedule(2, 30, [], todayIso, sixMonthsLaterIso, false),
+      paymentSchedule: buildPaymentSchedule(2, 0, [], todayIso, sixMonthsLaterIso, false),
       deliveryTerm: 'GIAO_TAI_KHO_BEN_A',
       partialDeliveryAllowed: true,
     },
     qualityStandards: {
       inspectionStandard:
         'Hệ thống 4 điểm (ASTM D5430) đối với vải cuộn; AQL 2.5 đối với phụ liệu may',
-      maxDefectPointsPer100SqYards: 20,
-      maxRollJoints: 1,
-      requirePreShipmentSample: true,
       returnExchangeWarrantyDays: 15,
     },
     latePenaltyPercentPerDay: 0.5,
@@ -760,32 +789,50 @@ const ContractFrameworkPage = () => {
     let subtotal = 0;
     let vatTotal = 0;
     contractForm.contractedMaterials.forEach((line) => {
-      const qty = Number(line.contractedQty || 0);
-      const price = Number(line.unitPrice || 0);
       const vatPct = Number(line.vatRatePct ?? contractForm.commercialTerms.vatRatePct ?? 8);
-      const lineSub = qty * price;
+      const lineSub = computeLineSubtotal(line);
       const lineVat = Math.round((lineSub * vatPct) / 100);
       subtotal += lineSub;
       vatTotal += lineVat;
     });
     const grandTotal = subtotal + vatTotal;
-    const depositPct = Number(contractForm.commercialTerms.depositPercent || 0);
-    const depositAmt = Math.round((grandTotal * depositPct) / 100);
-    const remainingAmt = grandTotal - depositAmt;
-    return { subtotal, vatTotal, grandTotal, depositAmt, remainingAmt };
+    const rawDepAmt = contractForm.commercialTerms.depositAmount;
+    const depositAmt = rawDepAmt !== undefined && rawDepAmt !== null && rawDepAmt !== ''
+      ? Math.max(0, Math.round(Number(rawDepAmt) || 0))
+      : Math.round((grandTotal * Number(contractForm.commercialTerms.depositPercent || 0)) / 100);
+    const depositPct = grandTotal > 0
+      ? Number(((depositAmt / grandTotal) * 100).toFixed(2))
+      : 0;
+    const depositExceedsTotal = depositAmt > 0 && depositAmt > grandTotal;
+    const remainingAmt = Math.max(0, grandTotal - depositAmt);
+    return { subtotal, vatTotal, grandTotal, depositAmt, depositPct, depositExceedsTotal, remainingAmt };
   }, [contractForm.contractedMaterials, contractForm.commercialTerms]);
 
-  // Đồng bộ số tiền thanh toán khi tổng giá trị hợp đồng hoặc tiền cọc thay đổi
+  // Đồng bộ số tiền thanh toán và tỷ lệ cọc khi tổng giá trị hợp đồng hoặc tiền cọc thay đổi
   useEffect(() => {
     const grandTotal = liveTotals.grandTotal;
-    const depPct = Number(contractForm.commercialTerms?.depositPercent || 0);
-    const depAmt = Math.round((grandTotal * depPct) / 100);
+    const depAmt = liveTotals.depositAmt;
+    const depPct = liveTotals.depositPct;
     const remainingAfterDep = Math.max(0, grandTotal - depAmt);
     const schedule = contractForm.commercialTerms?.paymentSchedule;
 
-    if (!Array.isArray(schedule) || schedule.length === 0 || grandTotal <= 0) return;
+    const currentDepPct = Number(contractForm.commercialTerms?.depositPercent || 0);
+    const depPctChanged = Math.abs(currentDepPct - depPct) > 0.01;
 
-    let hasChanged = false;
+    if (!Array.isArray(schedule) || schedule.length === 0 || grandTotal <= 0) {
+      if (depPctChanged) {
+        setContractForm((prev) => ({
+          ...prev,
+          commercialTerms: {
+            ...prev.commercialTerms,
+            depositPercent: depPct,
+          },
+        }));
+      }
+      return;
+    }
+
+    let hasChanged = depPctChanged;
     const n = schedule.length;
     let sumEarlierAmt = 0;
 
@@ -823,11 +870,12 @@ const ContractFrameworkPage = () => {
         ...prev,
         commercialTerms: {
           ...prev.commercialTerms,
+          depositPercent: depPct,
           paymentSchedule: nextSchedule,
         },
       }));
     }
-  }, [liveTotals.grandTotal, contractForm.commercialTerms?.depositPercent]);
+  }, [liveTotals.grandTotal, liveTotals.depositAmt, liveTotals.depositPct]);
 
   const contractFamilies = useMemo(() => {
     const familiesMap = new Map();
@@ -1001,7 +1049,32 @@ const ContractFrameworkPage = () => {
         [field]: value,
       };
 
-      if (field === 'depositPercent') {
+      if (field === 'depositAmount') {
+        const parsedAmt = value === '' ? '' : Math.max(0, Math.round(Number(value) || 0));
+        nextCommercial.depositAmount = parsedAmt;
+        const grandTotal = liveTotals.grandTotal;
+        const numericAmt = Number(parsedAmt || 0);
+        const nextDep = grandTotal > 0 ? Number(((numericAmt / grandTotal) * 100).toFixed(2)) : 0;
+        nextCommercial.depositPercent = nextDep;
+        if (grandTotal > 0 && numericAmt === grandTotal) {
+          nextCommercial.paymentInstallmentsCount = 0;
+          nextCommercial.paymentSchedule = [];
+        } else if (numericAmt <= grandTotal) {
+          const nextCount = Math.max(
+            1,
+            Math.min(12, Number(prev.commercialTerms.paymentInstallmentsCount) || 2)
+          );
+          nextCommercial.paymentInstallmentsCount = nextCount;
+          nextCommercial.paymentSchedule = buildPaymentSchedule(
+            nextCount,
+            Math.min(100, nextDep),
+            prev.commercialTerms.paymentSchedule,
+            prev.effectiveFrom,
+            prev.effectiveTo,
+            true
+          );
+        }
+      } else if (field === 'depositPercent') {
         const nextDep = Math.max(0, Math.min(100, Number(value) || 0));
         nextCommercial.depositPercent = nextDep;
         if (nextDep >= 100) {
@@ -1209,34 +1282,41 @@ const ContractFrameworkPage = () => {
       const updated = [...prev.contractedMaterials];
       const currentLine = { ...updated[index], [field]: value };
 
-      // When changing rawMaterialId, auto-populate textile specs from catalog
+      // When changing rawMaterialId, auto-populate exact specs from RawMaterial in DB
       if (field === 'rawMaterialId') {
-        const foundMat = materialsCatalog.find((m) => (m._id || m.id) === value);
+        const foundMat = materialsCatalog.find((m) => String(m._id || m.id) === String(value));
         if (foundMat) {
-          currentLine.materialCodeSnapshot = foundMat.materialCode;
-          currentLine.materialNameSnapshot = foundMat.materialName;
-          currentLine.category = foundMat.category || 'FABRIC_ROLL';
+          const isAux = foundMat.materialType === 'AUXILIARY';
+          currentLine.materialCodeSnapshot = foundMat.materialCode || '';
+          currentLine.materialNameSnapshot = foundMat.materialName || '';
+          currentLine.category = foundMat.category || (isAux ? 'OTHER' : 'FABRIC_ROLL');
           currentLine.materialType = foundMat.materialType || (foundMat.category === 'FABRIC_ROLL' ? 'FABRIC' : 'AUXILIARY');
-          currentLine.unitSnapshot = foundMat.unit || 'METER';
+          currentLine.unitSnapshot = foundMat.unit || (isAux ? 'PIECE' : 'METER');
           currentLine.isCustomUnit = false;
-          currentLine.colorSpec = foundMat.color || currentLine.colorSpec;
-          currentLine.widthCm = foundMat.widthCm || 160;
-          currentLine.gsm = foundMat.gsm || 210;
-          currentLine.unitPrice = foundMat.unitCost || currentLine.unitPrice;
+          currentLine.colorSpec = foundMat.color || '';
+          currentLine.widthCm = isAux ? (foundMat.widthCm ?? 0) : (foundMat.widthCm ?? '');
+          currentLine.gsm = isAux ? (foundMat.gsm ?? 0) : (foundMat.gsm ?? '');
+          currentLine.unitPrice = foundMat.unitCost != null ? Number(foundMat.unitCost) : 0;
           currentLine.composition =
-            foundMat.materialType === 'AUXILIARY'
-              ? 'Phụ liệu tiêu chuẩn xuất khẩu'
-              : '100% Cotton chải kỹ';
+            foundMat.composition ||
+            (isAux ? 'Phụ liệu tiêu chuẩn xuất khẩu' : '100% Cotton chải kỹ');
 
           // Nếu là vải cuộn và chưa có danh sách cuộn thì khởi tạo 1 cuộn mặc định; nếu là phụ liệu thì xóa cuộn cũ
           const isFabricType = isRollFabricLine(foundMat) || isRollFabricLine(currentLine);
           if (isFabricType) {
+            const suggestedRollPrice = foundMat.unitCost ? Math.round(Number(foundMat.unitCost) * 100) : 0;
             if (!currentLine.rollDetails || currentLine.rollDetails.length === 0) {
-              currentLine.rollCount = 1;
-              currentLine.rollDetails = [
-                { rollIndex: 1, rollCode: 'C-01', rollQty: 1, lengthMeters: 100, weightKg: 100, note: '' },
-              ];
-              currentLine.contractedQty = 100;
+              syncRollDerivedFields(currentLine, [
+                { rollIndex: 1, rollCode: 'C-01', rollQty: 1, lengthMeters: 100, rollPrice: suggestedRollPrice, weightKg: 100, note: '' },
+              ]);
+            } else {
+              const updatedRolls = currentLine.rollDetails.map((r) => ({
+                ...r,
+                rollPrice: Number(r.rollPrice || 0) > 0
+                  ? Number(r.rollPrice)
+                  : Math.round((Number(r.lengthMeters) || 100) * (Number(foundMat.unitCost) || 0)),
+              }));
+              syncRollDerivedFields(currentLine, updatedRolls);
             }
           } else {
             currentLine.rollCount = 0;
@@ -1275,22 +1355,20 @@ const ContractFrameworkPage = () => {
       const line = { ...updated[matIndex] };
       const currentRolls = Array.isArray(line.rollDetails) ? [...line.rollDetails] : [];
       const nextIdx = currentRolls.length + 1;
-      const lastMeter = currentRolls.length > 0 ? (currentRolls[currentRolls.length - 1].lengthMeters || 100) : 100;
+      const lastRoll = currentRolls.length > 0 ? currentRolls[currentRolls.length - 1] : null;
+      const lastMeter = lastRoll ? (lastRoll.lengthMeters || 100) : 100;
+      const lastPrice = lastRoll ? (lastRoll.rollPrice ?? '') : '';
 
       currentRolls.push({
         rollIndex: nextIdx,
         rollCode: `C-${String(nextIdx).padStart(2, '0')}`,
         rollQty: 1,
         lengthMeters: lastMeter,
+        rollPrice: lastPrice,
         note: '',
       });
 
-      line.rollCount = currentRolls.reduce((sum, r) => sum + (Number(r.rollQty ?? 1) || 0), 0);
-      line.rollDetails = currentRolls;
-      line.contractedQty = currentRolls.reduce(
-        (sum, r) => sum + (Number(r.rollQty ?? 1) || 0) * (Number(r.lengthMeters) || 0),
-        0
-      );
+      syncRollDerivedFields(line, currentRolls);
       updated[matIndex] = line;
 
       const nextBatches = buildBatches(
@@ -1323,12 +1401,7 @@ const ContractFrameworkPage = () => {
         rollCode: r.rollCode && r.rollCode.startsWith('C-') ? `C-${String(idx + 1).padStart(2, '0')}` : (r.rollCode || `C-${String(idx + 1).padStart(2, '0')}`),
       }));
 
-      line.rollCount = reindexedRolls.reduce((sum, r) => sum + (Number(r.rollQty ?? 1) || 0), 0);
-      line.rollDetails = reindexedRolls;
-      line.contractedQty = reindexedRolls.reduce(
-        (sum, r) => sum + (Number(r.rollQty ?? 1) || 0) * (Number(r.lengthMeters) || 0),
-        0
-      );
+      syncRollDerivedFields(line, reindexedRolls);
       updated[matIndex] = line;
 
       const nextBatches = buildBatches(
@@ -1347,6 +1420,31 @@ const ContractFrameworkPage = () => {
     });
   };
 
+  // Áp dụng chung 1 mức giá nhập / cuộn cho toàn bộ các cuộn vải trong cùng dòng nguyên phụ liệu
+  const handleLineRollPriceChange = (matIndex, val) => {
+    setContractForm((prev) => {
+      const updated = [...prev.contractedMaterials];
+      const line = { ...updated[matIndex] };
+      const currentRolls = Array.isArray(line.rollDetails) ? line.rollDetails : [];
+      if (currentRolls.length === 0) return prev;
+
+      const parsedVal = val === '' ? '' : Math.max(0, Number(val));
+      const nextRolls = currentRolls.map((r) => ({
+        ...r,
+        rollPrice: parsedVal,
+      }));
+
+      line.rollDetails = nextRolls;
+      syncRollDerivedFields(line, nextRolls);
+      updated[matIndex] = line;
+
+      return {
+        ...prev,
+        contractedMaterials: updated,
+      };
+    });
+  };
+
   // Cập nhật thuộc tính của 1 dòng cuộn vải (số lượng cuộn, chiều dài mét, ghi chú)
   // Chỉnh sửa thông số từng cuộn vải (chiều dài mét, trọng lượng kg, số lượng cuộn) và đồng bộ lại số lượng dòng hàng
   const handleRollDetailChange = (matIndex, rollIdx, rollField, val) => {
@@ -1358,7 +1456,7 @@ const ContractFrameworkPage = () => {
       if (!currentRolls[rollIdx]) return prev;
 
       let parsedVal = val;
-      if (rollField === 'lengthMeters') {
+      if (rollField === 'lengthMeters' || rollField === 'rollPrice') {
         parsedVal = val === '' ? '' : Math.max(0, Number(val));
       } else if (rollField === 'rollQty') {
         parsedVal = val === '' ? '' : Math.max(1, Math.floor(Number(val) || 1));
@@ -1370,12 +1468,8 @@ const ContractFrameworkPage = () => {
       };
 
       line.rollDetails = currentRolls;
-      if (rollField === 'lengthMeters' || rollField === 'rollQty') {
-        line.rollCount = currentRolls.reduce((sum, r) => sum + (Number(r.rollQty ?? 1) || 0), 0);
-        line.contractedQty = currentRolls.reduce(
-          (sum, r) => sum + (Number(r.rollQty ?? 1) || 0) * (Number(r.lengthMeters) || 0),
-          0
-        );
+      if (rollField === 'lengthMeters' || rollField === 'rollQty' || rollField === 'rollPrice') {
+        syncRollDerivedFields(line, currentRolls);
       }
       updated[matIndex] = line;
 
@@ -1515,9 +1609,9 @@ const ContractFrameworkPage = () => {
   const isInboundBatchLocked = (batch) =>
     Boolean(
       batch &&
-        (batch.isLocked ||
-          ['VERIFIED_MATCHED', 'RECEIVED'].includes(batch.status) ||
-          batch.deliveryComplianceStatus === 'MATCHED')
+      (batch.isLocked ||
+        ['VERIFIED_MATCHED', 'RECEIVED'].includes(batch.status) ||
+        batch.deliveryComplianceStatus === 'MATCHED')
     );
 
   const handleRemoveInboundBatch = (bIdxToRemove) => {
@@ -1947,11 +2041,12 @@ const ContractFrameworkPage = () => {
       parentSupersededContractId: null,
       commercialTerms: {
         ...prev.commercialTerms,
-        depositPercent: 30,
+        depositAmount: 0,
+        depositPercent: 0,
         paymentInstallmentsCount: 2,
         paymentSchedule: buildPaymentSchedule(
           2,
-          30,
+          0,
           [],
           todayIso,
           sixMonthsLaterIso,
@@ -2104,7 +2199,6 @@ const ContractFrameworkPage = () => {
       parentSupersededContractId: isContractActive
         ? contractId
         : (contract.parentSupersededContractId?._id || contract.parentSupersededContractId || null),
-      frameworkDocumentUrl: contract.frameworkDocumentUrl || '',
       buyerInfo: {
         companyName:
           contract.buyerInfo?.companyName ||
@@ -2120,6 +2214,10 @@ const ContractFrameworkPage = () => {
       },
       commercialTerms: {
         vatRatePct: contract.commercialTerms?.vatRatePct ?? 8,
+        depositAmount:
+          contract.commercialTerms?.depositAmount != null
+            ? Number(contract.commercialTerms.depositAmount)
+            : Math.round(((Number(contract.totalContractAmount) || 0) * resolvedDepositPct) / 100),
         depositPercent: resolvedDepositPct,
         paymentMethod: contract.commercialTerms?.paymentMethod || 'BANK_TRANSFER',
         paymentCreditDays: contract.commercialTerms?.paymentCreditDays ?? 30,
@@ -2134,11 +2232,6 @@ const ContractFrameworkPage = () => {
         inspectionStandard:
           contract.qualityStandards?.inspectionStandard ||
           'Hệ thống 4 điểm (ASTM D5430) đối với vải cuộn; AQL 2.5 đối với phụ liệu may',
-        maxDefectPointsPer100SqYards:
-          contract.qualityStandards?.maxDefectPointsPer100SqYards ?? 20,
-        maxRollJoints: contract.qualityStandards?.maxRollJoints ?? 1,
-        requirePreShipmentSample:
-          contract.qualityStandards?.requirePreShipmentSample !== false,
         returnExchangeWarrantyDays:
           contract.qualityStandards?.returnExchangeWarrantyDays ?? 15,
       },
@@ -2203,10 +2296,6 @@ const ContractFrameworkPage = () => {
           colorSpec: m.colorSpec || m.rawMaterialId?.color || foundCatalogMat?.color || 'Trắng Sữa',
           widthCm: m.widthCm ?? m.rawMaterialId?.widthCm ?? foundCatalogMat?.widthCm ?? 160,
           gsm: m.gsm ?? m.rawMaterialId?.gsm ?? foundCatalogMat?.gsm ?? 210,
-          shrinkageTolerancePct: m.shrinkageTolerancePct ?? 2.5,
-          colorFastnessGrade: m.colorFastnessGrade || 'Cấp 4.0 (ISO 105)',
-          qtyTolerancePct: m.qtyTolerancePct ?? 3,
-          moq: m.moq ?? 100,
           leadTimeDays: m.leadTimeDays ?? 7,
           contractedQty: m.contractedQty || (isFabric ? 100 : 100),
           unitPrice: m.unitPrice || foundCatalogMat?.unitCost || 0,
@@ -2216,14 +2305,19 @@ const ContractFrameworkPage = () => {
             'Cuộn bọc nilon 2 lớp chống ẩm, lõi ống giấy cứng, dán tem mã vạch từng cây vải',
           technicalNote: m.technicalNote || '',
           rollCount: rawRolls.reduce((sum, r) => sum + (Number(r.rollQty ?? 1) || 0), 0),
-          rollDetails: rawRolls.map((r, rIdx) => ({
-            rollIndex: r.rollIndex || rIdx + 1,
-            rollCode: r.rollCode || `C-${String(rIdx + 1).padStart(2, '0')}`,
-            rollQty: r.rollQty || 1,
-            lengthMeters: r.lengthMeters ?? (Number(m.contractedQty) || 100),
-            weightKg: r.weightKg ?? 0,
-            note: r.note || '',
-          })),
+          rollDetails: rawRolls.map((r, rIdx) => {
+            const len = r.lengthMeters ?? (Number(m.contractedQty) || 100);
+            const fallbackRollPrice = m.unitPrice ? Math.round(Number(len) * Number(m.unitPrice)) : 0;
+            return {
+              rollIndex: r.rollIndex || rIdx + 1,
+              rollCode: r.rollCode || `C-${String(rIdx + 1).padStart(2, '0')}`,
+              rollQty: r.rollQty || 1,
+              lengthMeters: len,
+              rollPrice: Number(r.rollPrice) > 0 ? Number(r.rollPrice) : fallbackRollPrice,
+              weightKg: r.weightKg ?? 0,
+              note: r.note || '',
+            };
+          }),
         };
       }),
       inboundBatchesCount: existingBatchesFromPlan.length,
@@ -3422,8 +3516,7 @@ const ContractFrameworkPage = () => {
             )}
 
             {contractForm.contractedMaterials.map((line, index) => {
-              const lineSub =
-                Number(line.contractedQty || 0) * Number(line.unitPrice || 0);
+              const lineSub = computeLineSubtotal(line);
               const lineVat = Math.round(
                 (lineSub * Number(line.vatRatePct ?? 8)) / 100
               );
@@ -3468,34 +3561,23 @@ const ContractFrameworkPage = () => {
                     )}
                   </div>
 
-                  <div className="wms-form-grid-4">
+                  <div className="wms-form-grid-3">
                     <div className={`wms-field ${lineErrors.rawMaterialId ? 'has-error' : ''}`}>
                       <label className="wms-label">
                         Nguyên phụ liệu <span className="wms-required">*</span>
                       </label>
-                      <select
-                        className="wms-select"
+                      <MaterialSearchSelect
+                        materials={materialsCatalog}
                         value={line.rawMaterialId || ''}
-                        onChange={(e) =>
+                        hasError={Boolean(lineErrors.rawMaterialId)}
+                        onChange={(selectedId) =>
                           handleMaterialLineChange(
                             index,
                             'rawMaterialId',
-                            e.target.value
+                            selectedId
                           )
                         }
-                        required
-                      >
-                        <option value="">
-                          {materialsCatalog.length > 0
-                            ? '-- Chọn nguyên phụ liệu --'
-                            : '-- Chưa có nguyên phụ liệu nào trong hệ thống --'}
-                        </option>
-                        {materialsCatalog.map((mat) => (
-                          <option key={mat._id || mat.id} value={mat._id || mat.id}>
-                            {mat.materialName}{mat.color ? ` - ${mat.color}` : ''}
-                          </option>
-                        ))}
-                      </select>
+                      />
 
                       {lineErrors.rawMaterialId && (
                         <span className="wms-field-error-text">
@@ -3644,94 +3726,9 @@ const ContractFrameworkPage = () => {
                         </span>
                       )}
                     </div>
+                  </div>
 
-                    <div className={`wms-field ${lineErrors.shrinkageTolerancePct ? 'has-error' : ''}`}>
-                      <label className="wms-label">
-                        Độ co rút cho phép sau giặt (±%)
-                      </label>
-                      <input
-                        type="number"
-                        step="0.1"
-                        min="0"
-                        className="wms-input"
-                        value={line.shrinkageTolerancePct}
-                        onChange={(e) =>
-                          handleMaterialLineChange(
-                            index,
-                            'shrinkageTolerancePct',
-                            e.target.value
-                          )
-                        }
-                      />
-                      {lineErrors.shrinkageTolerancePct && (
-                        <span className="wms-field-error-text">
-                          <AlertCircle size={12} /> {lineErrors.shrinkageTolerancePct}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="wms-field">
-                      <label className="wms-label">
-                        Tiêu chuẩn độ bền màu
-                      </label>
-                      <input
-                        type="text"
-                        className="wms-input"
-                        value={line.colorFastnessGrade}
-                        onChange={(e) =>
-                          handleMaterialLineChange(
-                            index,
-                            'colorFastnessGrade',
-                            e.target.value
-                          )
-                        }
-                      />
-                    </div>
-
-                    <div className={`wms-field ara-field-half-desktop ${lineErrors.qtyTolerancePct ? 'has-error' : ''}`}>
-                      <label className="wms-label">
-                        Đúng sai số lượng giao (±%)
-                      </label>
-                      <input
-                        type="number"
-                        step="0.5"
-                        min="0"
-                        className="wms-input"
-                        value={line.qtyTolerancePct}
-                        onChange={(e) =>
-                          handleMaterialLineChange(
-                            index,
-                            'qtyTolerancePct',
-                            e.target.value
-                          )
-                        }
-                      />
-                      {lineErrors.qtyTolerancePct && (
-                        <span className="wms-field-error-text">
-                          <AlertCircle size={12} /> {lineErrors.qtyTolerancePct}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className={`wms-field ara-field-half-desktop ${lineErrors.moq ? 'has-error' : ''}`}>
-                      <label className="wms-label">
-                        Số lượng đặt tối thiểu / đợt (MOQ)
-                      </label>
-                      <input
-                        type="number"
-                        min="1"
-                        className="wms-input"
-                        value={line.moq}
-                        onChange={(e) =>
-                          handleMaterialLineChange(index, 'moq', e.target.value)
-                        }
-                      />
-                      {lineErrors.moq && (
-                        <span className="wms-field-error-text">
-                          <AlertCircle size={12} /> {lineErrors.moq}
-                        </span>
-                      )}
-                    </div>
+                  <div className="wms-form-grid-4" style={{ marginTop: '12px' }}>
 
                     {/* KHỐI NHẬP SỐ LƯỢNG: PHÂN BIỆT VẢI CUỘN (CHI TIẾT TỪNG CUỘN) VÀ PHỤ LIỆU */}
                     {isRollFabricLine(line) ? (
@@ -3763,21 +3760,90 @@ const ContractFrameworkPage = () => {
                           </div>
                         </div>
 
+                        {/* Giá nhập chung áp dụng cho tất cả các cuộn vải trong dòng */}
+                        {(() => {
+                          const totalRolls = (line.rollDetails || []).reduce((sum, r) => sum + (Number(r.rollQty ?? 1) || 0), 0);
+                          const sharedRollPrice =
+                            line.rollDetails?.find((r) => r.rollPrice !== '' && r.rollPrice !== undefined && r.rollPrice !== null)?.rollPrice ?? '';
+                          const numericSharedPrice = Number(sharedRollPrice || 0);
+                          return (
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                flexWrap: 'wrap',
+                                gap: '10px',
+                                background: '#FFFFFF',
+                                border: '1px solid #CBD5E1',
+                                borderRadius: '6px',
+                                padding: '8px 12px',
+                                marginBottom: '10px',
+                              }}
+                            >
+                              <div>
+                                <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>
+                                  Giá nhập / cuộn (VNĐ) <span className="wms-required">*</span>
+                                </div>
+                                <div style={{ fontSize: '11px', color: '#64748B' }}>
+                                  Nhập 1 lần — tự động áp dụng đồng nhất cho cả {totalRolls} cuộn vải trong dòng này.
+                                </div>
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                                  <CurrencyInput
+                                    min="0"
+                                    placeholder="VD: 500.000"
+                                    value={sharedRollPrice}
+                                    onChange={(e) => handleLineRollPriceChange(index, e.target.value)}
+                                    style={{
+                                      width: '150px',
+                                      padding: '5px 10px',
+                                      fontSize: '13px',
+                                      fontWeight: 700,
+                                      color: '#047857',
+                                      borderRadius: '6px',
+                                      border: '1px solid #94A3B8',
+                                      textAlign: 'right',
+                                    }}
+                                  />
+                                  <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>₫ / cuộn</span>
+                                </div>
+                                {totalRolls > 0 && numericSharedPrice > 0 && (
+                                  <span
+                                    style={{
+                                      fontSize: '11.5px',
+                                      fontWeight: 700,
+                                      color: '#047857',
+                                      background: '#ECFDF5',
+                                      border: '1px solid #A7F3D0',
+                                      padding: '4px 10px',
+                                      borderRadius: '6px',
+                                    }}
+                                  >
+                                    × {totalRolls} cuộn = {formatVnd(totalRolls * numericSharedPrice)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })()}
+
                         {/* Rolls detail table */}
                         <div style={{ maxHeight: '240px', overflow: 'auto', WebkitOverflowScrolling: 'touch', border: '1px solid #E2E8F0', borderRadius: '6px', background: '#FFFFFF' }}>
-                          <table style={{ width: '100%', minWidth: '500px', borderCollapse: 'collapse', fontSize: '12px' }}>
+                          <table style={{ width: '100%', minWidth: '520px', borderCollapse: 'collapse', fontSize: '12px' }}>
                             <thead>
                               <tr style={{ background: '#F1F5F9', borderBottom: '1px solid #E2E8F0', color: '#475569', textAlign: 'left' }}>
-                                <th style={{ padding: '6px 10px', width: '50px', textAlign: 'center' }}>STT</th>
-                                <th style={{ padding: '6px 10px', width: '150px' }}>Số lượng <span className="wms-required">*</span></th>
-                                <th style={{ padding: '6px 10px', width: '190px' }}>
+                                <th style={{ padding: '6px 10px', width: '48px', textAlign: 'center' }}>STT</th>
+                                <th style={{ padding: '6px 10px', width: '130px' }}>Số lượng <span className="wms-required">*</span></th>
+                                <th style={{ padding: '6px 10px', width: '200px' }}>
                                   {['KG', 'KILOGRAM'].includes(String(line.unitSnapshot || '').toUpperCase())
                                     ? 'Khối lượng / cuộn (KG)'
-                                    : `Quy cách / Chiều dài (${formatMaterialUnit(line.unitSnapshot, 'mét')})`}{' '}
+                                    : `Chiều dài / cuộn (${formatMaterialUnit(line.unitSnapshot, 'mét')})`}{' '}
                                   <span className="wms-required">*</span>
                                 </th>
                                 <th style={{ padding: '6px 10px' }}>Ghi chú cuộn vải</th>
-                                <th style={{ padding: '6px 10px', width: '60px', textAlign: 'center' }}>Xóa</th>
+                                <th style={{ padding: '6px 10px', width: '54px', textAlign: 'center' }}>Xóa</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -3804,7 +3870,7 @@ const ContractFrameworkPage = () => {
                                             step="1"
                                             value={rQty}
                                             onChange={(e) => handleRollDetailChange(index, rIdx, 'rollQty', e.target.value)}
-                                            style={{ width: '78px', padding: '3px 6px', fontSize: '12px', fontWeight: 700, color: '#0F172A', borderRadius: '4px', border: '1px solid #CBD5E1' }}
+                                            style={{ width: '70px', padding: '3px 6px', fontSize: '12px', fontWeight: 700, color: '#0F172A', borderRadius: '4px', border: '1px solid #CBD5E1' }}
                                           />
                                           <span style={{ fontSize: '12px', color: '#64748B' }}>cuộn</span>
                                         </div>
@@ -3817,7 +3883,7 @@ const ContractFrameworkPage = () => {
                                             step="any"
                                             value={roll.lengthMeters}
                                             onChange={(e) => handleRollDetailChange(index, rIdx, 'lengthMeters', e.target.value)}
-                                            style={{ width: '85px', padding: '3px 6px', fontSize: '12px', fontWeight: 700, color: '#0369A1', borderRadius: '4px', border: '1px solid #CBD5E1' }}
+                                            style={{ width: '80px', padding: '3px 6px', fontSize: '12px', fontWeight: 700, color: '#0369A1', borderRadius: '4px', border: '1px solid #CBD5E1' }}
                                           />
                                           <span style={{ fontSize: '12px', color: '#64748B' }}>{formatMaterialUnit(line.unitSnapshot, 'mét')}</span>
                                           {Number(rQty) > 1 && (
@@ -3854,71 +3920,83 @@ const ContractFrameworkPage = () => {
                           </table>
                         </div>
 
+                        {lineErrors.rollDetails && (
+                          <span className="wms-field-error-text" style={{ marginTop: '6px' }}>
+                            <AlertCircle size={12} /> {lineErrors.rollDetails}
+                          </span>
+                        )}
+
                         {/* Summary footer */}
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '10px', fontSize: '12px', fontWeight: 600, flexWrap: 'wrap', gap: '8px' }}>
                           <span style={{ color: '#475569' }}>
                             Đã phân rã chi tiết: <strong style={{ color: '#0369A1' }}>{(line.rollDetails || []).reduce((sum, r) => sum + (Number(r.rollQty ?? 1) || 0), 0)} cuộn</strong>
                           </span>
-                          <span style={{ color: '#0F172A', background: '#FFFFFF', padding: '4px 12px', borderRadius: '4px', border: '1px solid #CBD5E1' }}>
-                            Tổng số lượng ký hợp đồng: <strong style={{ color: '#0284C7', fontSize: '13px' }}>{(Number(line.contractedQty) || 0).toLocaleString('vi-VN')} {formatMaterialUnit(line.unitSnapshot, 'Mét')}</strong>
-                          </span>
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                            <span style={{ color: '#0F172A', background: '#FFFFFF', padding: '4px 12px', borderRadius: '4px', border: '1px solid #CBD5E1' }}>
+                              Tổng giá trị chưa VAT: <strong style={{ color: '#047857', fontSize: '13px' }}>{formatVnd(lineSub)}</strong>
+                            </span>
+                            <span style={{ color: '#0F172A', background: '#FFFFFF', padding: '4px 12px', borderRadius: '4px', border: '1px solid #CBD5E1' }}>
+                              Tổng số lượng ký hợp đồng: <strong style={{ color: '#0284C7', fontSize: '13px' }}>{(Number(line.contractedQty) || 0).toLocaleString('vi-VN')} {formatMaterialUnit(line.unitSnapshot, 'Mét')}</strong>
+                            </span>
+                          </div>
                         </div>
                       </div>
                     ) : (
-                      <div className={`wms-field ${lineErrors.contractedQty ? 'has-error' : ''}`}>
-                        <label className="wms-label">
-                          Số lượng ký Hợp đồng ({formatMaterialUnit(line.unitSnapshot, 'Mét')}){' '}
-                          <span className="wms-required">*</span>
-                        </label>
-                        <input
-                          type="number"
-                          min="1"
-                          className="wms-input"
-                          value={line.contractedQty}
-                          onChange={(e) =>
-                            handleMaterialLineChange(
-                              index,
-                              'contractedQty',
-                              e.target.value
-                            )
-                          }
-                          required
-                        />
-                        {lineErrors.contractedQty && (
-                          <span className="wms-field-error-text">
-                            <AlertCircle size={12} /> {lineErrors.contractedQty}
-                          </span>
-                        )}
-                      </div>
+                      <>
+                        <div className={`wms-field ${lineErrors.contractedQty ? 'has-error' : ''}`}>
+                          <label className="wms-label">
+                            Số lượng ký Hợp đồng ({formatMaterialUnit(line.unitSnapshot, 'Mét')}){' '}
+                            <span className="wms-required">*</span>
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            className="wms-input"
+                            value={line.contractedQty}
+                            onChange={(e) =>
+                              handleMaterialLineChange(
+                                index,
+                                'contractedQty',
+                                e.target.value
+                              )
+                            }
+                            required
+                          />
+                          {lineErrors.contractedQty && (
+                            <span className="wms-field-error-text">
+                              <AlertCircle size={12} /> {lineErrors.contractedQty}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className={`wms-field ara-field-half-desktop ${lineErrors.unitPrice ? 'has-error' : ''}`}>
+                          <label className="wms-label">
+                            Đơn giá chưa VAT (VNĐ/{formatMaterialUnit(line.unitSnapshot, 'Cái')}){' '}
+                            <span className="wms-required">*</span>
+                          </label>
+                          <CurrencyInput
+                            min="0"
+                            className="wms-input"
+                            value={line.unitPrice}
+                            onChange={(e) =>
+                              handleMaterialLineChange(
+                                index,
+                                'unitPrice',
+                                e.target.value
+                              )
+                            }
+                            required
+                          />
+                          {lineErrors.unitPrice && (
+                            <span className="wms-field-error-text">
+                              <AlertCircle size={12} /> {lineErrors.unitPrice}
+                            </span>
+                          )}
+                        </div>
+                      </>
                     )}
 
-                    <div className={`wms-field ara-field-half-desktop ${lineErrors.unitPrice ? 'has-error' : ''}`}>
-                      <label className="wms-label">
-                        Đơn giá chưa VAT (VNĐ/{formatMaterialUnit(line.unitSnapshot, 'Mét')}){' '}
-                        <span className="wms-required">*</span>
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        className="wms-input"
-                        value={line.unitPrice}
-                        onChange={(e) =>
-                          handleMaterialLineChange(
-                            index,
-                            'unitPrice',
-                            e.target.value
-                          )
-                        }
-                        required
-                      />
-                      {lineErrors.unitPrice && (
-                        <span className="wms-field-error-text">
-                          <AlertCircle size={12} /> {lineErrors.unitPrice}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className={`wms-field ${isRollFabricLine(line) ? 'ara-field-half-desktop' : ''}`}>
+                    <div className={`wms-field ${isRollFabricLine(line) ? 'wms-field-span-full' : ''}`}>
                       <label className="wms-label">
                         Thuế suất VAT (%) & Thành tiền
                       </label>
@@ -4775,24 +4853,36 @@ const ContractFrameworkPage = () => {
                 </select>
               </div>
 
-              <div className={`wms-field ${contractErrors.depositPercent ? 'has-error' : ''}`}>
+              <div className={`wms-field ${(liveTotals.depositExceedsTotal || contractErrors.depositAmount || contractErrors.depositPercent) ? 'has-error' : ''}`}>
                 <label className="wms-label">
-                  Tỷ lệ Đặt cọc Tạm ứng khi ký HĐ (%)
+                  Đặt cọc Tạm ứng khi ký HĐ (VNĐ)
                 </label>
-                <input
-                  type="number"
-                  step="any"
+                <CurrencyInput
                   min="0"
-                  max="100"
+                  placeholder="Nhập số tiền đặt cọc (VD: 5.000.000)"
                   className="wms-input"
-                  value={contractForm.commercialTerms.depositPercent}
+                  value={contractForm.commercialTerms.depositAmount ?? ''}
                   onChange={(e) =>
-                    handleCommercialChange('depositPercent', Number(e.target.value))
+                    handleCommercialChange('depositAmount', e.target.value)
                   }
                 />
-                {contractErrors.depositPercent && (
+                <span
+                  className="wms-helper-text"
+                  style={{
+                    color: liveTotals.depositExceedsTotal ? '#DC2626' : '#0369A1',
+                    fontWeight: 600,
+                  }}
+                >
+                  Tương ứng: <strong>{liveTotals.depositPct}%</strong> tổng giá trị HĐ ({formatVnd(liveTotals.grandTotal)})
+                </span>
+                {(liveTotals.depositExceedsTotal || contractErrors.depositAmount || contractErrors.depositPercent) && (
                   <span className="wms-field-error-text">
-                    <AlertCircle size={12} /> {contractErrors.depositPercent}
+                    <AlertCircle size={12} />{' '}
+                    {contractErrors.depositAmount ||
+                      contractErrors.depositPercent ||
+                      (liveTotals.grandTotal <= 0
+                        ? 'Vui lòng nhập nguyên phụ liệu và đơn giá trước khi nhập tiền đặt cọc.'
+                        : `Số tiền đặt cọc (${formatVnd(liveTotals.depositAmt)}) không được vượt quá tổng giá trị hợp đồng (${formatVnd(liveTotals.grandTotal)}).`)}
                   </span>
                 )}
               </div>
@@ -4860,20 +4950,6 @@ const ContractFrameworkPage = () => {
                     Nhận tại Kho Nhà cung ứng (EXW)
                   </option>
                 </select>
-              </div>
-
-              <div className="wms-field wms-field-span-full">
-                <label className="wms-label">
-                  Đường dẫn tệp PDF Khung Hợp đồng
-                </label>
-                <input
-                  type="text"
-                  className="wms-input"
-                  value={contractForm.frameworkDocumentUrl}
-                  onChange={(e) =>
-                    handleContractFieldChange('frameworkDocumentUrl', e.target.value)
-                  }
-                />
               </div>
             </div>
 
@@ -5052,10 +5128,8 @@ const ContractFrameworkPage = () => {
 
                                   <td>
                                     <div style={{ position: 'relative' }}>
-                                      <input
-                                        type="number"
+                                      <CurrencyInput
                                         min="0"
-                                        step="any"
                                         readOnly={isLast}
                                         className={`wms-input ${rowErrors.paymentAmount || rowErrors.paymentPercent ? 'input-error' : ''
                                           }`}
@@ -5197,41 +5271,6 @@ const ContractFrameworkPage = () => {
 
               <div className="wms-field">
                 <label className="wms-label">
-                  Điểm lỗi tối đa / 100 yard vuông (Hệ thống 4 điểm)
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  className="wms-input"
-                  value={
-                    contractForm.qualityStandards.maxDefectPointsPer100SqYards
-                  }
-                  onChange={(e) =>
-                    handleQualityChange(
-                      'maxDefectPointsPer100SqYards',
-                      Number(e.target.value)
-                    )
-                  }
-                />
-              </div>
-
-              <div className="wms-field">
-                <label className="wms-label">
-                  Số mối nối tối đa cho phép / 1 cây vải
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  className="wms-input"
-                  value={contractForm.qualityStandards.maxRollJoints}
-                  onChange={(e) =>
-                    handleQualityChange('maxRollJoints', Number(e.target.value))
-                  }
-                />
-              </div>
-
-              <div className="wms-field">
-                <label className="wms-label">
                   Thời hạn bảo hành & đổi trả hàng lỗi KCS (Ngày)
                 </label>
                 <input
@@ -5291,31 +5330,6 @@ const ContractFrameworkPage = () => {
                     <AlertCircle size={12} /> {contractErrors.maxPenaltyPercent}
                   </span>
                 )}
-              </div>
-
-              <div className="wms-field">
-                <label className="wms-label">
-                  Yêu cầu duyệt Mẫu đầu cây trước giao hàng
-                </label>
-                <select
-                  className="wms-select"
-                  value={
-                    contractForm.qualityStandards.requirePreShipmentSample
-                      ? 'true'
-                      : 'false'
-                  }
-                  onChange={(e) =>
-                    handleQualityChange(
-                      'requirePreShipmentSample',
-                      e.target.value === 'true'
-                    )
-                  }
-                >
-                  <option value="true">
-                    Bắt buộc có Mẫu đối được KCS ký duyệt
-                  </option>
-                  <option value="false">Không bắt buộc duyệt mẫu trước</option>
-                </select>
               </div>
 
               <div className={`wms-field wms-field-span-full ${contractErrors.breachPenaltyClause ? 'has-error' : ''}`}>
@@ -5605,8 +5619,6 @@ const ContractFrameworkPage = () => {
                       1. Hợp đồng nguyên tắc là hợp đồng thể hiện những nguyên tắc chung làm cơ sở cho sự hợp tác giữa hai bên trong quan hệ cung ứng hàng hóa <strong>{previewContract.contractTitle || 'nguyên phụ liệu may mặc'}</strong> và là cơ sở cho các Hợp đồng mua bán cụ thể sau này.
                       <br />
                       2. Tiêu chuẩn kiểm định KCS (Hệ thống 4 điểm): Hệ thống kiểm tra chất lượng dệt may theo chuẩn quốc tế ASTM D5430 nhằm chấm điểm khuyết tật ngoại quan trên bề mặt vải (tối đa không quá {previewContract.qualityStandards?.inspectionStandard || '20 điểm lỗi/100 yard vuông'}).
-                      <br />
-                      3. Dung sai số lượng: Tỷ lệ chênh lệch phần trăm cho phép giữa khối lượng giao nhận thực tế so với khối lượng hợp đồng cam kết (dao động trong khoảng ±{previewContract.contractedMaterials?.[0]?.qtyTolerancePct ?? 3}%).
                     </div>
                   </div>
 
@@ -5626,7 +5638,6 @@ const ContractFrameworkPage = () => {
                             <th>TÊN HÀNG HÓA</th>
                             <th style={{ width: '65px' }}>Đ.vị tính</th>
                             <th>Quy cách – Chủng loại</th>
-                            <th>Xuất xứ / Tiêu chuẩn</th>
                             <th style={{ width: '90px', textAlign: 'right' }}>Số lượng</th>
                             <th style={{ width: '110px', textAlign: 'right' }}>Đơn giá (Chưa VAT)</th>
                             <th style={{ width: '55px', textAlign: 'center' }}>VAT</th>
@@ -5637,7 +5648,7 @@ const ContractFrameworkPage = () => {
                           {(previewContract.contractedMaterials || []).map((item, idx) => {
                             const lineQty = Number(item.contractedQty || 0);
                             const linePrice = Number(item.unitPrice || 0);
-                            const lineTotal = lineQty * linePrice;
+                            const lineTotal = computeLineSubtotal(item);
                             return (
                               <tr key={idx}>
                                 <td style={{ textAlign: 'center' }}>{idx + 1}</td>
@@ -5651,7 +5662,7 @@ const ContractFrameworkPage = () => {
                                   {Array.isArray(item.rollDetails) && item.rollDetails.length > 0 && (
                                     <div style={{ fontSize: '11.5px', color: '#0284c7', marginTop: '4px', background: '#f0f9ff', padding: '3px 6px', borderRadius: '4px', border: '1px solid #bae6fd' }}>
                                       🧵 <strong>Chi tiết {item.rollDetails.length} cuộn vải:</strong>{' '}
-                                      {item.rollDetails.map((r, rIdx) => `${r.rollCode || `C-${rIdx + 1}`}: ${r.lengthMeters} mét`).join(' | ')}
+                                      {item.rollDetails.map((r, rIdx) => `${r.rollCode || `C-${rIdx + 1}`}: ${r.lengthMeters} mét${Number(r.rollPrice) > 0 ? ` (${formatVnd(r.rollPrice)}/cuộn)` : ''}`).join(' | ')}
                                     </div>
                                   )}
                                 </td>
@@ -5664,12 +5675,6 @@ const ContractFrameworkPage = () => {
                                     Khổ: {item.widthCm || 160}cm | Định lượng: {item.gsm || 210} gsm | Màu: {item.colorSpec || 'Tiêu chuẩn'}
                                   </div>
                                 </td>
-                                <td>
-                                  <div>Co rút: ±{item.shrinkageTolerancePct ?? 2.5}%</div>
-                                  <div style={{ fontSize: '12px', color: '#4b5563' }}>
-                                    Bền màu: {item.colorFastnessGrade || 'Cấp 4.0'}
-                                  </div>
-                                </td>
                                 <td style={{ textAlign: 'right' }}>
                                   <strong>{lineQty.toLocaleString('vi-VN')}</strong>
                                   {(item.rollCount > 0 || (Array.isArray(item.rollDetails) && item.rollDetails.length > 0)) && (
@@ -5677,9 +5682,6 @@ const ContractFrameworkPage = () => {
                                       ({item.rollCount || item.rollDetails?.length} cuộn)
                                     </div>
                                   )}
-                                  <div style={{ fontSize: '11px', color: '#6b7280' }}>
-                                    (±{item.qtyTolerancePct ?? 3}%)
-                                  </div>
                                 </td>
                                 <td style={{ textAlign: 'right' }}>
                                   {formatVnd(linePrice)}
@@ -6055,7 +6057,7 @@ const ContractFrameworkPage = () => {
                       <br />
                       - Cung cấp và giao hàng đúng chủng loại, quy cách, phẩm chất kỹ thuật dệt may (khổ vải, gsm, thành phần, màu sắc, độ co rút);
                       <br />
-                      - Đảm bảo quy cách đóng gói: cuộn bọc màng nilon 2 lớp chống ẩm, lõi ống giấy cứng chịu lực, dán tem mã vạch định danh đầu cây vải; số mối nối tối đa không quá <strong>{previewContract.qualityStandards?.maxRollJoints ?? 1} mối/cuộn</strong>;
+                      - Đảm bảo quy cách đóng gói: cuộn bọc màng nilon 2 lớp chống ẩm, lõi ống giấy cứng chịu lực, dán tem mã vạch định danh đầu cây vải;
                       <br />
                       - Cung cấp đầy đủ hóa đơn GTGT hợp pháp, phiếu xuất kho và chứng nhận kiểm định chất lượng (CO/CQ) đi kèm lô hàng;
                       <br />

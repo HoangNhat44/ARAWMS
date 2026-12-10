@@ -213,9 +213,6 @@ export default function WarehouseStaffLayout({ children }) {
             <div className="wms-sidebar-footer-name">
               {user?.fullName || user?.username || 'Nhân viên kho'}
             </div>
-            <div className="wms-sidebar-footer-role">
-              {user?.roleCode || 'WAREHOUSE_STAFF'}
-            </div>
           </div>
         )}
       </aside>

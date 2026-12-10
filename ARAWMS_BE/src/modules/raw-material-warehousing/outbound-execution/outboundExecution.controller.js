@@ -67,7 +67,7 @@ export const requestDetail = handle('Chi tiết yêu cầu xuất kho', (req) =>
 // UC-057, UC-058 - In lại tem các cây vải / lô phụ liệu của phiếu xuất
 export const requestLabels = handle('Tem nguyên phụ liệu của phiếu xuất', (req) => getOutboundRequestLabels(req.params.id));
 // UC-058 - Duyệt yêu cầu và phân công nhân viên
-export const approveAndAssign = handle('Đã duyệt yêu cầu và giao việc', (req) => approveAndAssignRequest(req.params.id, req.body || {}, req.user));
+export const approveAndAssign = handle('Đã duyệt yêu cầu xuất kho', (req) => approveAndAssignRequest(req.params.id, req.body || {}, req.user));
 // UC-059 - Nhân viên xem các công việc lấy hàng được giao
 export const staffTasks = handle('Danh sách công việc lấy hàng', (req) => listStaffOutboundTasks(req.user));
 // UC-060 - Bắt đầu lấy hàng, quét barcode, ghi số lượng thực lấy, xóa nguồn lấy, báo thiếu

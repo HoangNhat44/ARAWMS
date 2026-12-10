@@ -85,7 +85,7 @@ body {
 }
 
 /* ========== LAYOUT ========== */
-.ara-acc-main-wrapper {
+.ara-acc-main-wrapper:not(.ara-accountant-shell > .ara-acc-main-wrapper) {
   min-height: 100vh;
   background: var(--ara-app-bg);
   padding: 24px;
@@ -500,7 +500,7 @@ body {
 }
 
 @media (max-width: 768px) {
-  .ara-acc-main-wrapper {
+  .ara-acc-main-wrapper:not(.ara-accountant-shell > .ara-acc-main-wrapper) {
     padding: 16px;
   }
 
@@ -554,28 +554,29 @@ body {
 .material-direct-overlay {
   position: fixed;
   inset: 0;
-  z-index: 1000;
-  background: rgba(20, 18, 16, 0.65);
+  z-index: 1400;
+  background: rgba(20, 18, 16, 0.58);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: 20px;
   overflow-y: auto;
 }
 
 .material-reference-sheet {
   position: relative;
-  max-width: 1200px;
+  max-width: 1080px;
   width: 100%;
-  max-height: 90vh;
-  background: var(--ara-surface);
+  max-height: 92vh;
+  background: var(--ara-surface-subtle);
   border: 1px solid var(--ara-border);
-  border-radius: var(--ara-radius-xl);
-  box-shadow: var(--ara-shadow-lg);
+  border-radius: 14px;
+  box-shadow: 0 24px 64px rgba(20, 18, 16, 0.24);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  font-family: var(--font-sans);
 }
 
 .material-reference-sheet-head {
@@ -584,37 +585,41 @@ body {
   justify-content: space-between;
   align-items: flex-start;
   gap: 20px;
-  padding: 24px;
+  padding: 20px 26px;
   border-bottom: 1px solid var(--ara-border-light);
-  background: var(--ara-surface-subtle);
+  background: linear-gradient(180deg, #FFFFFF 0%, #FAF7F2 100%);
 }
 
 .material-reference-sheet-head h2 {
-  margin: 0 0 8px 0;
-  font-size: 20px;
+  margin: 0 0 6px 0;
+  font-size: 19px;
   font-weight: 700;
   color: var(--ara-text-primary);
+  letter-spacing: -0.01em;
 }
 
 .material-reference-sheet-head p {
   margin: 0;
-  font-size: 13.5px;
-  color: var(--ara-text-secondary);
-  line-height: 1.5;
+  font-size: 13px;
+  color: var(--ara-text-muted);
+  line-height: 1.45;
 }
 
 .material-reference-close {
   flex-shrink: 0;
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--ara-border);
-  border-radius: 50%;
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ara-border-light);
+  border-radius: 8px;
   background: var(--ara-surface);
   color: var(--ara-text-secondary);
-  font-size: 24px;
-  font-weight: 300;
+  font-size: 20px;
+  line-height: 1;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all 0.18s ease;
 }
 
 .material-reference-close:hover {
@@ -626,26 +631,401 @@ body {
 .material-reference-sheet-content {
   flex: 1 1 auto;
   overflow-y: auto;
-  padding: 24px;
+  padding: 20px 26px;
   min-height: 0;
+  background: var(--ara-surface-subtle);
 }
 
-.material-actions {
+.material-reference-sheet-content.material-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Alert messages inside modal */
+.material-reference-sheet .material-message {
+  margin: 0;
+  padding: 11px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.material-reference-sheet .material-message.error {
+  background: var(--ara-error-bg);
+  color: var(--ara-error);
+  border: 1px solid var(--ara-error-border);
+}
+
+.material-reference-sheet .material-message.success {
+  background: var(--ara-success-bg);
+  color: var(--ara-success);
+  border: 1px solid var(--ara-success-border);
+}
+
+/* Section cards inside modal */
+.material-reference-sheet .material-card {
+  padding: 18px 20px;
+  background: var(--ara-surface);
+  border: 1px solid var(--ara-border-light);
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(20, 18, 16, 0.04);
+  margin-bottom: 0;
+}
+
+.material-reference-sheet .material-card > h3 {
+  margin: 0 0 14px 0;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--ara-border-light);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ara-gold);
+  letter-spacing: 0.01em;
+}
+
+/* Info boxes (Mã yêu cầu, Mã kế hoạch, Người gửi, Vị trí nhận...) */
+.material-reference-sheet .material-card > div > div:not(:has(input)):not(:has(select)):not(:has(button)) {
+  background: var(--ara-surface-subtle);
+  border: 1px solid var(--ara-border-light);
+  border-radius: 8px;
+  padding: 9px 12px;
+}
+
+.material-reference-sheet .material-card span,
+.material-reference-sheet .material-card small {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ara-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-bottom: 3px;
+}
+
+.material-reference-sheet .material-card strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ara-text-primary);
+}
+
+/* Labels & form controls inside modal */
+.material-reference-sheet label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ara-text-secondary);
+}
+
+.material-reference-sheet input:not([type='checkbox']):not([type='radio']),
+.material-reference-sheet select,
+.material-reference-sheet textarea {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 11px !important;
+  border: 1px solid var(--ara-border) !important;
+  border-radius: 8px !important;
+  background: var(--ara-surface);
+  color: var(--ara-text-primary);
+  font-size: 13.5px;
+  font-family: var(--font-sans);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  box-sizing: border-box;
+}
+
+.material-reference-sheet input:not([type='checkbox']):not([type='radio']):focus,
+.material-reference-sheet select:focus,
+.material-reference-sheet textarea:focus {
+  outline: none;
+  border-color: var(--ara-gold) !important;
+  box-shadow: 0 0 0 3px rgba(138, 106, 70, 0.16);
+}
+
+.material-reference-sheet input:disabled,
+.material-reference-sheet select:disabled,
+.material-reference-sheet textarea:disabled {
+  background: var(--ara-surface-nested);
+  color: var(--ara-text-secondary);
+  border-color: var(--ara-border-light) !important;
+  cursor: default;
+}
+
+/* Material add controls */
+.material-reference-sheet .material-reference-add-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: var(--ara-surface-subtle);
+  border: 1px dashed var(--ara-border);
+}
+
+.material-reference-sheet .material-reference-add-controls > p {
+  width: 100%;
+  margin: 0 0 4px 0;
+  font-size: 12.5px;
+  color: var(--ara-text-muted);
+}
+
+/* Individual material line / roll entries */
+.material-reference-sheet .material-entry {
+  padding: 14px 16px;
+  margin-top: 12px;
+  background: var(--ara-surface-subtle);
+  border: 1px solid var(--ara-border-light);
+  border-radius: 10px;
+}
+
+.material-reference-sheet .material-entry:first-of-type {
+  margin-top: 0;
+}
+
+.material-reference-sheet .material-line-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.material-reference-sheet .material-line-heading h3,
+.material-reference-sheet .material-line-heading h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ara-text-primary);
+}
+
+/* Compact inline key-value summary chips (Nhà cung cấp: ..., Đơn giá: ..., Ngày kiểm tra: ...) */
+.material-reference-sheet .material-reference-line-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-bottom: 12px;
+}
+
+.material-reference-sheet .material-reference-line-summary > div {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 6px 11px;
+  background: var(--ara-surface);
+  border: 1px solid var(--ara-border-light);
+  border-radius: 7px;
+  line-height: 1.35;
+}
+
+.material-reference-sheet .material-reference-line-summary > div > span {
+  display: inline;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ara-text-muted);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.material-reference-sheet .material-reference-line-summary > div > span::after {
+  content: ' :';
+}
+
+.material-reference-sheet .material-reference-line-summary > div > strong {
+  display: inline;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ara-text-primary);
+}
+
+/* Modal footer & buttons */
+.material-reference-sheet .material-actions {
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 12px;
-  padding: 20px 24px;
+  gap: 10px;
+  padding: 16px 26px;
   border-top: 1px solid var(--ara-border-light);
-  background: var(--ara-surface-subtle);
+  background: var(--ara-surface);
 }
 
-.material-ref-status {
+.material-reference-sheet .material-ref-status {
   margin-right: auto;
   font-size: 13px;
   font-weight: 600;
   color: var(--ara-text-secondary);
+}
+
+.material-reference-sheet .btn-ara-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 8px 18px;
+  border-radius: 8px;
+  border: 1px solid var(--ara-gold);
+  background: var(--ara-gold);
+  color: #FFFFFF;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.1s ease;
+}
+
+.material-reference-sheet .btn-ara-primary:hover:not(:disabled) {
+  background: var(--ara-gold-hover);
+  border-color: var(--ara-gold-hover);
+}
+
+.material-reference-sheet .btn-ara-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.material-reference-sheet .btn-ara-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--ara-border);
+  background: var(--ara-surface);
+  color: var(--ara-text-body);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.material-reference-sheet .btn-ara-secondary:hover:not(:disabled) {
+  background: var(--ara-gold-subtle);
+  border-color: var(--ara-gold);
+  color: var(--ara-gold-hover);
+}
+
+.material-reference-sheet .btn-ara-secondary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Summary card (3. Tóm tắt nhập kho & Chi tiết barcode) */
+.material-reference-sheet .material-reference-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px 20px;
+  background: var(--ara-surface);
+  border: 1px solid var(--ara-border-light);
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(20, 18, 16, 0.04);
+}
+
+.material-reference-sheet .material-reference-summary h3,
+.material-reference-sheet .material-reference-summary h4 {
+  margin: 0 0 6px 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ara-gold);
+}
+
+.material-reference-sheet .material-reference-summary p {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: var(--ara-text-secondary);
+}
+
+/* Barcode & putaway table inside completed receipt */
+.material-reference-sheet .material-table-wrap {
+  width: 100%;
+  overflow-x: hidden;
+  border: 1px solid var(--ara-border-light);
+  border-radius: 10px;
+  background: var(--ara-surface);
+  margin: 12px 0 16px;
+}
+
+.material-reference-sheet .material-inline-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.material-reference-sheet .material-inline-table th {
+  padding: 9px 10px;
+  background: var(--ara-surface-subtle);
+  color: var(--ara-text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--ara-border-light);
+}
+
+.material-reference-sheet .material-inline-table td {
+  padding: 10px;
+  color: var(--ara-text-primary);
+  vertical-align: middle;
+  border-bottom: 1px solid var(--ara-surface-nested);
+  line-height: 1.4;
+}
+
+.material-reference-sheet .material-inline-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.material-reference-sheet .material-inline-table tbody tr:hover td {
+  background: #FFFDF9;
+}
+
+.material-reference-sheet .material-inline-table code {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: var(--ara-gold-subtle);
+  color: var(--ara-gold-hover);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.material-reference-sheet .material-inline-table small {
+  display: block;
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--ara-text-muted);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+
+.material-reference-sheet .material-putaway-box {
+  margin-top: 16px;
+  padding: 14px 16px;
+  background: var(--ara-surface-subtle);
+  border: 1px solid var(--ara-border-light);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.material-reference-sheet .material-putaway-box-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ara-text-primary);
+  margin: 0;
 }
 
 /* Legacy Form Specific */

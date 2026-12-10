@@ -33,6 +33,25 @@ export const listCategories = async (req, res, next) => {
 };
 
 /**
+ * Xem trước mã nguyên phụ liệu dự kiến sẽ sinh (chỉ đọc, không tăng bộ đếm).
+ * @route GET /api/garment-technical/raw-materials/preview-code
+ */
+export const previewMaterialCode = async (req, res, next) => {
+  try {
+    const result = await rawMaterialsService.previewRawMaterialCode({
+      materialType: req.query.materialType,
+      materialName: req.query.materialName,
+    });
+    return res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+/**
  * Tạo mới danh mục phân loại NPL.
  * @route POST /api/garment-technical/raw-materials/categories
  */

@@ -410,16 +410,17 @@ function removeVietnameseTones(str) {
     .replace(/Đ/g, 'D');
 }
 
-export function generateMaterialCodeFromName(name) {
-  const clean = removeVietnameseTones(name)
+export function generateMaterialCodeFromName(name, materialType = 'FABRIC') {
+  const words = removeVietnameseTones(name)
     .trim()
     .toUpperCase()
     .replace(/[^A-Z0-9\s]/g, ' ')
     .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 3)
-    .join('-');
-  return clean ? `NVL-${clean}` : 'NVL-MAT';
+    .filter(Boolean);
+  const typePrefix = materialType === 'AUXILIARY' ? 'PL' : 'CV';
+  if (!words.length) return `${typePrefix}-NL-001`;
+  const initials = words.length === 1 ? words[0].slice(0, 2) : words.map((w) => w[0]).join('');
+  return `${typePrefix}-${initials}-001`;
 }
 
 export async function normalizeContractMaterialsAndTotals(payload) {
@@ -454,6 +455,7 @@ export async function normalizeContractMaterialsAndTotals(payload) {
       rollCode: r.rollCode || `C-${String(rIdx + 1).padStart(2, '0')}`,
       rollQty: Math.max(1, Math.floor(Number(r.rollQty ?? 1) || 1)),
       lengthMeters: Number(r.lengthMeters || 0),
+      rollPrice: Math.max(0, Number(r.rollPrice || 0)),
       weightKg: Number(r.weightKg || 0),
       note: r.note || '',
     }));
@@ -473,9 +475,14 @@ export async function normalizeContractMaterialsAndTotals(payload) {
         ? rollDetails.reduce((sum, r) => sum + (Number(r.rollQty ?? 1) || 1), 0)
         : Number(item.rollCount || 0);
 
-    const price = Number(item.unitPrice) || 0;
+    const hasRollPricing = rollDetails.length > 0 && rollDetails.some((r) => r.rollPrice > 0);
+    const lineSubtotal = hasRollPricing
+      ? Math.round(rollDetails.reduce((sum, r) => sum + r.rollQty * r.rollPrice, 0))
+      : Math.round(qty * (Number(item.unitPrice) || 0));
+    const price = hasRollPricing
+      ? (qty > 0 ? Math.round((lineSubtotal / qty) * 100) / 100 : 0)
+      : (Number(item.unitPrice) || 0);
     const itemVatPct = Number(item.vatRatePct ?? defaultVatRate);
-    const lineSubtotal = qty * price;
     const lineVat = Math.round((lineSubtotal * itemVatPct) / 100);
 
     subtotalAmount += lineSubtotal;
@@ -490,10 +497,6 @@ export async function normalizeContractMaterialsAndTotals(payload) {
       colorSpec: item.colorSpec || dbMat?.color || 'Theo bảng màu chuẩn (Swatch Card)',
       widthCm: Number(item.widthCm ?? dbMat?.widthCm ?? 160),
       gsm: Number(item.gsm ?? dbMat?.gsm ?? 200),
-      shrinkageTolerancePct: Number(item.shrinkageTolerancePct ?? 2.5),
-      colorFastnessGrade: item.colorFastnessGrade || 'Grade 4.0 (ISO 105-C06)',
-      qtyTolerancePct: Number(item.qtyTolerancePct ?? 3),
-      moq: Number(item.moq ?? 100),
       leadTimeDays: Number(item.leadTimeDays ?? 7),
       contractedQty: qty,
       rollCount: rollCount,
@@ -508,8 +511,28 @@ export async function normalizeContractMaterialsAndTotals(payload) {
   });
 
   const totalContractAmount = subtotalAmount + vatAmount;
-  const depositPercent = Number(payload.commercialTerms?.depositPercent ?? 30);
-  const depositAmount = Math.round((totalContractAmount * depositPercent) / 100);
+  const hasExplicitDepositAmount =
+    payload.commercialTerms?.depositAmount !== undefined &&
+    payload.commercialTerms?.depositAmount !== null &&
+    payload.commercialTerms?.depositAmount !== '';
+  let depositAmount = 0;
+  let depositPercent = 0;
+  if (hasExplicitDepositAmount) {
+    depositAmount = Math.max(0, Math.round(Number(payload.commercialTerms.depositAmount) || 0));
+    if (depositAmount > totalContractAmount) {
+      const err = new Error(
+        `Số tiền đặt cọc tạm ứng (${depositAmount.toLocaleString('vi-VN')} đ) không được vượt quá tổng giá trị hợp đồng (${totalContractAmount.toLocaleString('vi-VN')} đ).`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+    depositPercent = totalContractAmount > 0
+      ? Number(((depositAmount / totalContractAmount) * 100).toFixed(2))
+      : 0;
+  } else {
+    depositPercent = Number(payload.commercialTerms?.depositPercent ?? 0);
+    depositAmount = Math.round((totalContractAmount * depositPercent) / 100);
+  }
 
   const rawSchedule = Array.isArray(payload.commercialTerms?.paymentSchedule)
     ? payload.commercialTerms.paymentSchedule
@@ -654,20 +677,10 @@ export const draftContractFramework = async (payload, currentUserId) => {
       inspectionStandard:
         payload.qualityStandards?.inspectionStandard ||
         'Hệ thống 4 điểm (ASTM D5430 4-Point System) đối với vải cuộn; AQL 2.5 đối với phụ liệu may',
-      maxDefectPointsPer100SqYards: Number(
-        payload.qualityStandards?.maxDefectPointsPer100SqYards ?? 20
-      ),
-      maxRollJoints: Number(payload.qualityStandards?.maxRollJoints ?? 1),
-      requirePreShipmentSample:
-        payload.qualityStandards?.requirePreShipmentSample !== undefined
-          ? Boolean(payload.qualityStandards.requirePreShipmentSample)
-          : true,
       returnExchangeWarrantyDays: Number(
         payload.qualityStandards?.returnExchangeWarrantyDays ?? 15
       ),
     },
-    frameworkDocumentUrl:
-      payload.frameworkDocumentUrl || `https://storage.arawms.vn/contracts/${contractCode}.pdf`,
     signedContractDocumentUrl: payload.signedContractDocumentUrl || '',
     totalContractAmount,
     totalPaidAmount: Number(payload.totalPaidAmount || 0),
@@ -999,28 +1012,12 @@ export const amendContractVersion = async (contractId, payload, currentUserId) =
         payload.qualityStandards?.inspectionStandard ||
         origContract.qualityStandards?.inspectionStandard ||
         'Hệ thống 4 điểm (ASTM D5430 4-Point System) đối với vải cuộn; AQL 2.5 đối với phụ liệu may',
-      maxDefectPointsPer100SqYards: Number(
-        payload.qualityStandards?.maxDefectPointsPer100SqYards ??
-          origContract.qualityStandards?.maxDefectPointsPer100SqYards ??
-          20
-      ),
-      maxRollJoints: Number(
-        payload.qualityStandards?.maxRollJoints ??
-          origContract.qualityStandards?.maxRollJoints ??
-          1
-      ),
-      requirePreShipmentSample:
-        payload.qualityStandards?.requirePreShipmentSample !== undefined
-          ? Boolean(payload.qualityStandards.requirePreShipmentSample)
-          : origContract.qualityStandards?.requirePreShipmentSample !== false,
       returnExchangeWarrantyDays: Number(
         payload.qualityStandards?.returnExchangeWarrantyDays ??
           origContract.qualityStandards?.returnExchangeWarrantyDays ??
           15
       ),
     },
-    frameworkDocumentUrl:
-      payload.frameworkDocumentUrl || origContract.frameworkDocumentUrl || '',
     signedContractDocumentUrl: '',
     totalContractAmount,
     totalPaidAmount: 0,
@@ -1388,7 +1385,6 @@ export const updateContractFramework = async (contractId, payload, currentUserId
     'signingDate',
     'effectiveFrom',
     'effectiveTo',
-    'frameworkDocumentUrl',
     'signedContractDocumentUrl',
     'latePenaltyPercentPerDay',
     'maxPenaltyPercent',
@@ -1580,9 +1576,9 @@ export async function contractDetail(id) {
     breachPenaltyClause: contract.breachPenaltyClause, disputeResolutionClause: contract.disputeResolutionClause, notes: contract.notes,
     terminationReason: contract.terminationReason, terminatedAt: contract.terminatedAt, terminatedBy: name(contract.terminatedByUserId),
     versionNumber: contract.versionNumber, amendmentReason: contract.amendmentReason,
-    frameworkDocumentUrl: safeUrl(contract.frameworkDocumentUrl), signedContractDocumentUrl: safeUrl(contract.signedContractDocumentUrl),
+    signedContractDocumentUrl: safeUrl(contract.signedContractDocumentUrl),
     supplier: supplier ? { code: supplier.supplierCode, name: supplier.supplierName, taxCode: supplier.taxCode, contact: supplier.contactName || supplier.representativeName, phone: supplier.phone, email: supplier.email, address: supplier.address } : null,
-    items: (contract.contractedMaterials || []).map(line => ({ ...item(line), quantity: line.contractedQty, rollCount: line.rollCount || (line.rollDetails?.length || 0), rollDetails: line.rollDetails || [], unitPrice: line.unitPrice, vatRatePct: line.vatRatePct, composition: line.composition, colorSpec: line.colorSpec, widthCm: line.widthCm, gsm: line.gsm, shrinkageTolerancePct: line.shrinkageTolerancePct, colorFastnessGrade: line.colorFastnessGrade, qtyTolerancePct: line.qtyTolerancePct, moq: line.moq, leadTimeDays: line.leadTimeDays, packagingSpec: line.packagingSpec, technicalNote: line.technicalNote })),
+    items: (contract.contractedMaterials || []).map(line => ({ ...item(line), quantity: line.contractedQty, rollCount: line.rollCount || (line.rollDetails?.length || 0), rollDetails: line.rollDetails || [], unitPrice: line.unitPrice, vatRatePct: line.vatRatePct, composition: line.composition, colorSpec: line.colorSpec, widthCm: line.widthCm, gsm: line.gsm, leadTimeDays: line.leadTimeDays, packagingSpec: line.packagingSpec, technicalNote: line.technicalNote })),
     plans: plans.sort((a,b) => new Date(a.scheduledDeliveryDate) - new Date(b.scheduledDeliveryDate)).map(p => ({
       id: String(p._id),
       code: p.planCode,

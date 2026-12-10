@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
+import { extractOutboundLineRolls } from '../../utils/fabricRollDisplay';
 
 /** UC-059, UC-065 - Liệt kê chung yêu cầu xuất nguyên phụ liệu của kỹ thuật và phiếu xuất thành phẩm do kho tạo. */
 export default function WarehouseOutboundList({ materialRequests, finishedDocuments, loading, error,
@@ -45,7 +46,33 @@ export default function WarehouseOutboundList({ materialRequests, finishedDocume
         <td><strong>{item.code}</strong></td>
         <td>{item.warehouse === 'RAW_MATERIAL' ? 'Nguyên phụ liệu cho sản xuất' : 'Thành phẩm'}</td>
         <td>{item.purpose || item.recipient || '—'}</td>
-        <td>{item.lines?.length || item.items?.length || 0}</td>
+        <td>
+          {item.warehouse === 'RAW_MATERIAL' && Array.isArray(item.lines) && item.lines.length > 0 ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+              {item.lines.map((line, lIdx) => {
+                const rolls = extractOutboundLineRolls(line);
+                return (
+                  <div key={line.rawMaterialId || lIdx} style={{ fontSize: '0.8rem' }}>
+                    <strong>{line.materialName || line.materialCode}</strong>
+                    {rolls.length > 0 ? (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+                        {rolls.map((r, rIdx) => (
+                          <span key={`${r.code}-${rIdx}`} style={{ fontSize: '0.72rem', padding: '1px 5px', borderRadius: 4, background: '#f5efe6', border: '1px solid #e2d5c3', fontFamily: 'ui-monospace, Consolas, monospace' }}>
+                            {r.code}: <strong>{r.qty}</strong>
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <span style={{ marginLeft: 4 }}>({line.quantity || line.approvedQuantity || line.requestedQuantity || 0})</span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            item.lines?.length || item.items?.length || 0
+          )}
+        </td>
         <td>{item.createdAt ? new Date(item.createdAt).toLocaleString('vi-VN') : '—'}</td>
         <td>{item.status === 'COMPLETED' ? 'Đã hoàn thành' : item.status || '—'}</td>
         <td><button className="btn-ara-secondary" type="button" onClick={() => onOpen(item)}>

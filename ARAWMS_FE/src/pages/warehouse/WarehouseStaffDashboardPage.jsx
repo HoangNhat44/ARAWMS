@@ -121,16 +121,35 @@ export default function WarehouseStaffDashboardPage() {
   const byDay = (mine?.byDay || []).map((d) => ({ ...d, total: d.putaway + d.materialPutaway + d.packed + d.handedOver }));
   // UC-009, UC-064, UC-065, UC-070, UC-092 - Các mục cần chú ý: video đóng hàng chưa tải, sự cố xếp kệ chờ xử lý,
   // lệnh xuất thành phẩm hàng loạt chờ lấy hàng / đang quét, lịch kiểm kê sắp tới
+  const matOutbound = data?.attention?.materialOutbound;
+  const matOutboundTotal = (matOutbound?.waiting || 0) + (matOutbound?.picking || 0);
+  const matOutboundLink = '/warehouse/staff/outbound';
+  const matOutboundOrders = (matOutbound?.orders || []).map((order) => ({
+    icon: ArrowUpRight, to: `/warehouse/staff/outbound?tab=STAFF_TASKS&ticketId=${encodeURIComponent(order.id)}`, key: `mat-out-${order.id}`,
+    text: `Lệnh xuất NPL ${order.ticketCode} · ${order.linesCount} dòng${
+      order.status === 'PICKING'
+        ? ` · đang lấy${order.assignedStaffName ? ` (${order.assignedStaffName})` : ''}`
+        : order.status === 'WAITING_DISCREPANCY'
+          ? ' · chờ xử lý sai lệch'
+          : ' · chờ lấy hàng'
+    }${order.department ? ` · ${order.department}` : ''}`,
+    sub: order.purpose
+      ? `Mục đích: ${order.purpose}${order.recipient ? ` · Người nhận: ${order.recipient}` : ''}`
+      : 'Đã được Quản lý kho duyệt — mở để nhận và quét lấy hàng',
+  }));
   const fgOutbound = data?.attention?.finishedOutbound;
   const fgOutboundTotal = (fgOutbound?.waiting || 0) + (fgOutbound?.picking || 0);
   const fgOutboundLink = '/warehouse/staff/outbound?tab=FINISHED_OUTBOUND';
   // UC-009, UC-065 - Mỗi lệnh xuất hàng loạt hiện như một đơn: mã lệnh, số chiếc đã quét / cần xuất, người nhận và ghi chú của quản lý kho
   const fgOutboundOrders = (fgOutbound?.orders || []).map((order) => ({
-    icon: PackageOpen, to: fgOutboundLink, key: `fg-out-${order.id}`,
+    icon: PackageOpen, to: `/warehouse/staff/outbound?tab=FINISHED_OUTBOUND&fgDocId=${encodeURIComponent(order.id)}`, key: `fg-out-${order.id}`,
     text: `Đơn xuất ${order.documentCode} · ${order.scannedQuantity}/${order.totalQuantity} chiếc${order.status === 'PICKING' ? ' · đang quét' : ' · chờ quét'}${order.recipient ? ` · ${order.recipient}` : ''}`,
     sub: order.note ? `Ghi chú quản lý kho: ${order.note}` : 'Quét QR lệnh rồi quét barcode từng chiếc thuộc lệnh',
   }));
   const attentionItems = [
+    ...matOutboundOrders,
+    matOutboundTotal > matOutboundOrders.length && { icon: ArrowUpRight, to: matOutboundLink,
+      text: `Còn ${matOutboundTotal - matOutboundOrders.length} lệnh xuất nguyên phụ liệu khác đang chờ lấy hàng` },
     ...fgOutboundOrders,
     fgOutboundTotal > fgOutboundOrders.length && { icon: PackageOpen, to: fgOutboundLink,
       text: `Còn ${fgOutboundTotal - fgOutboundOrders.length} đơn xuất thành phẩm khác đang chờ lấy hàng` },

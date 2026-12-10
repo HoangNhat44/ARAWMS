@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import CurrencyInput from '../../components/common/CurrencyInput.jsx';
 import {
   Wallet,
   Receipt,
@@ -1704,16 +1705,14 @@ const SupplierDebtPage = () => {
                   <label htmlFor="carrier-base-shipping-fee" className="wms-label" style={{ fontWeight: 700 }}>
                     Giá Cước Phí Thỏa Thuận (₫ / Đơn) <span className="wms-required">*</span>
                   </label>
-                  <input
+                  <CurrencyInput
                     id="carrier-base-shipping-fee"
-                    type="number"
                     min="0"
-                    step="500"
                     className="wms-input"
                     value={configuredShippingFee}
                     onChange={(e) => setConfiguredShippingFee(e.target.value)}
                     required
-                    placeholder="Ví dụ: 19000"
+                    placeholder="Ví dụ: 19.000"
                     style={{ fontSize: '15px', fontWeight: 700, color: 'var(--wms-text-primary)' }}
                   />
                   <div className="wms-helper-text" style={{ marginTop: '4px' }}>
@@ -1833,9 +1832,8 @@ const SupplierDebtPage = () => {
                   <label htmlFor="settle-amount" className="wms-label" style={{ fontWeight: 700 }}>
                     Số Tiền Thực Nhận (₫) <span className="wms-required">*</span>
                   </label>
-                  <input
+                  <CurrencyInput
                     id="settle-amount"
-                    type="number"
                     min="1"
                     className="wms-input"
                     value={settleAmount}
@@ -2040,9 +2038,8 @@ const SupplierDebtPage = () => {
                     <label htmlFor="settle-shipping-amount" className="wms-label required">
                       Số Tiền Thanh Toán (₫)
                     </label>
-                    <input
+                    <CurrencyInput
                       id="settle-shipping-amount"
-                      type="number"
                       className="wms-input"
                       value={settleShippingAmount}
                       onChange={(e) => setSettleShippingAmount(e.target.value)}

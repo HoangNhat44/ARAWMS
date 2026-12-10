@@ -67,7 +67,7 @@ const restoreRequestInspection = (request, lines) => {
 export async function getSupplierReceiptOptions(user) {
   const [base, materials, usedNames] = await Promise.all([getReceiptOptions(user), RawMaterial.find({
     isActive: true, isDeleted: { $ne: true },
-  }).select('materialCode materialName materialType category color widthCm gsm unit unitCost requiresWeightKg').sort({ materialCode: 1 }).lean(),
+  }).select('materialCode materialName materialType category color widthCm gsm unit unitCost').sort({ materialCode: 1 }).lean(),
   getRecentExternalSupplierNames(user)]);
   // Các tên hiện đã khớp với nhà cung cấp trong danh mục thì đã được gợi ý qua `suppliers`.
   const catalog = new Set((base.suppliers || []).map((item) => supplierNameKey(item.supplierName)));
@@ -129,7 +129,7 @@ export async function createSupplierMaterial(input) {
   fail(Number.isFinite(unitCost) && unitCost >= 0, 'Đơn giá không hợp lệ', 'INVALID_UNIT_COST');
   return RawMaterial.create({ materialCode, materialName, materialType: input.materialType,
     category: input.category, unit, color: String(input.color || '').trim().slice(0, 80),
-    widthCm, unitCost, requiresWeightKg: input.materialType === 'FABRIC' && input.requiresWeightKg === true });
+    widthCm, unitCost });
 }
 
 /** UC-063 - Tìm kiếm phiếu nhập đã lưu, không cộng lẫn số lượng của các đơn vị khác nhau. */
@@ -176,12 +176,37 @@ export async function listSupplierReceipts(query, user) {
     fail(Object.values(filter.receivedAt).every((date) => !Number.isNaN(date.getTime())), 'Ngày lọc không hợp lệ', 'INVALID_DATE');
   }
   const receipts = await MaterialTicket.find(filter)
-    .select('ticketCode draftKey receiptSource inboundPlanId inboundRequestId deliveryBatchId supplierId purchaseSourceName purchasedByName supplierDeliveryCode receivingLocationId receivedAt createdByManagerId status createdAt confirmedAt receiptLines.rawMaterialId receiptLines.actualQty receiptLines.acceptedQty receiptLines.rejectedQty receiptLines.unitCost')
+    .select('ticketCode draftKey receiptSource inboundPlanId inboundRequestId deliveryBatchId supplierId purchaseSourceName purchasedByName supplierDeliveryCode receivingLocationId receivedAt createdByManagerId status createdAt confirmedAt receiptLines.rawMaterialId receiptLines.actualQty receiptLines.acceptedQty receiptLines.rejectedQty receiptLines.unitCost receiptLines.rolls')
     .populate('supplierId', 'supplierName supplierCode')
     .populate('receivingLocationId', 'locationCode')
     .populate('createdByManagerId', 'fullName')
     .populate('receiptLines.rawMaterialId', 'materialCode materialName color unit')
     .sort({ createdAt: -1, _id: -1 }).skip((page - 1) * 100).limit(100).lean();
+
+  if (receipts.length > 0) {
+    const receiptIds = receipts.map((r) => r._id);
+    const createdRolls = await FabricRoll.find({ inboundTicketId: { $in: receiptIds }, isDeleted: { $ne: true } })
+      .populate('locationId', 'locationCode')
+      .select('inboundTicketId rawMaterialId rollBarcode initialLengthMeters currentLengthMeters locationId')
+      .lean();
+    const rollsByTicketAndMat = new Map();
+    for (const roll of createdRolls) {
+      const key = `${id(roll.inboundTicketId)}:${id(roll.rawMaterialId)}`;
+      if (!rollsByTicketAndMat.has(key)) rollsByTicketAndMat.set(key, []);
+      rollsByTicketAndMat.get(key).push({
+        rollBarcode: roll.rollBarcode,
+        lengthMeters: roll.initialLengthMeters ?? roll.currentLengthMeters ?? 0,
+        currentLengthMeters: roll.currentLengthMeters ?? 0,
+        locationCode: roll.locationId?.locationCode || '',
+      });
+    }
+    for (const r of receipts) {
+      for (const line of r.receiptLines || []) {
+        const key = `${id(r._id)}:${id(line.rawMaterialId?._id || line.rawMaterialId)}`;
+        line.fabricRolls = rollsByTicketAndMat.get(key) || [];
+      }
+    }
+  }
   return receipts;
 }
 
@@ -189,11 +214,14 @@ export async function listSupplierReceipts(query, user) {
 export async function getSupplierReceipt(receiptId, user) {
   fail(mongoose.isValidObjectId(receiptId), 'Mã phiếu không hợp lệ', 'INVALID_RECEIPT');
   const receipt = await MaterialTicket.findOne({ _id: receiptId, ticketType: 'INBOUND_FROM_SUPPLIER', isDeleted: { $ne: true } })
+    .populate('inboundPlanId', 'planCode')
+    .populate({ path: 'inboundRequestId', select: 'ticketCode inboundPlanId', populate: { path: 'inboundPlanId', select: 'planCode' } })
+    .populate('receivingLocationId', 'locationCode rackCode shelfCode rackName')
     .lean();
   fail(receipt, 'Không tìm thấy phiếu nhập', 'RECEIPT_NOT_FOUND', 404);
-  fail(accessible({ _id: receipt.receivingLocationId }, user), 'Bạn không có quyền xem phiếu này', 'RECEIPT_FORBIDDEN', 403);
+  fail(accessible({ _id: receipt.receivingLocationId?._id || receipt.receivingLocationId }, user), 'Bạn không có quyền xem phiếu này', 'RECEIPT_FORBIDDEN', 403);
   const materials = await RawMaterial.find({ _id: { $in: receipt.receiptLines.map((line) => line.rawMaterialId) } })
-    .select('materialCode materialName materialType category color widthCm gsm unit requiresWeightKg').lean();
+    .select('materialCode materialName materialType category color widthCm gsm unit').lean();
   return { receipt, materials };
 }
 
@@ -237,8 +265,20 @@ export async function validateSupplierReceiptDraft(input, user, previousReceipt)
   const purchasedByName = String(input.purchasedByName || user.fullName || '').trim();
   fail(!direct || purchasedByName.length >= 2 && purchasedByName.length <= 120,
     'Người mua không hợp lệ', 'PURCHASER_REQUIRED');
-  fail(mongoose.isValidObjectId(input.receivingLocationId), 'Cần chọn kho nhận', 'LOCATION_REQUIRED');
-  const location = await WarehouseLocation.findOne({ _id: input.receivingLocationId, warehouseType: 'RAW_MATERIAL',
+  const derivedLineLocationId = (() => {
+    for (const l of (Array.isArray(input.receiptLines) ? input.receiptLines : [])) {
+      const rollLoc = (Array.isArray(l?.rolls) ? l.rolls : []).find((r) => mongoose.isValidObjectId(r?.locationId))?.locationId;
+      if (rollLoc) return rollLoc;
+      for (const lot of (Array.isArray(l?.lots) ? l.lots : [])) {
+        const allocLoc = (Array.isArray(lot?.allocations) ? lot.allocations : []).find((a) => mongoose.isValidObjectId(a?.locationId))?.locationId;
+        if (allocLoc) return allocLoc;
+      }
+    }
+    return null;
+  })();
+  const resolvedReceivingLocationId = derivedLineLocationId || input.receivingLocationId;
+  fail(mongoose.isValidObjectId(resolvedReceivingLocationId), 'Cần chọn vị trí dự kiến cho nguyên phụ liệu', 'LOCATION_REQUIRED');
+  const location = await WarehouseLocation.findOne({ _id: resolvedReceivingLocationId, warehouseType: 'RAW_MATERIAL',
     status: 'ACTIVE', isFrozenForStocktake: false, isDeleted: { $ne: true } }).select('_id zoneCode layoutBin').lean();
   fail(location && accessible(location, user), 'Kho nhận không hoạt động hoặc bạn không có quyền', 'LOCATION_FORBIDDEN', 403);
   // UC-062 - [QUẢN LÝ KHU KHO] Phiếu nhập ngoài kế hoạch nhận tại ô kệ của bất kỳ khu nguyên phụ liệu nào
@@ -401,8 +441,29 @@ export async function createSupplierReceipt(input, user) {
     return existing;
   }
   const draft = await validateSupplierReceiptDraft(input, user);
-  // Mọi loại phiếu nhập dùng chung tiền tố PNNL và phải dùng một bộ đếm nguyên tử.
-  const ticketCode = await CounterSequence.getNextSequence('MATERIAL_INBOUND_TICKET', 'PNNL', 6);
+  // Kế thừa mã yêu cầu gốc (VD: PNNL-000018-N1) để Garment và Quản lý kho đối chiếu cùng 1 mã phiếu, không làm nhảy bộ đếm PNNL.
+  let ticketCode = '';
+  if (draft.inboundRequestId) {
+    const parentReq = await MaterialTicket.findById(draft.inboundRequestId).select('ticketCode').lean();
+    if (parentReq?.ticketCode) {
+      let attempt = (await MaterialTicket.countDocuments({
+        inboundRequestId: draft.inboundRequestId,
+        ticketType: 'INBOUND_FROM_SUPPLIER',
+      })) + 1;
+      while (attempt <= 99) {
+        const candidate = `${parentReq.ticketCode}-N${attempt}`;
+        const taken = await MaterialTicket.exists({ ticketCode: candidate });
+        if (!taken) {
+          ticketCode = candidate;
+          break;
+        }
+        attempt += 1;
+      }
+    }
+  }
+  if (!ticketCode) {
+    ticketCode = await CounterSequence.getNextSequence('MATERIAL_INBOUND_TICKET', 'PNNL', 6);
+  }
   try { return await MaterialTicket.create({ ...draft, ticketCode, ticketType: 'INBOUND_FROM_SUPPLIER',
     draftKey, draftFingerprint, createdByManagerId: user._id, receiptVersion: 0 }); }
   catch (error) {
@@ -521,9 +582,9 @@ function validateConfirmation(receipt, materials, locations, user) {
       fail(object.quality !== 'REJECTED' || object.defectReason, 'Cây/lô không đạt cần lý do', 'DEFECT_REASON_REQUIRED');
       // Author: Duy Anh. Phiếu nhập phụ liệu có thể ghi trực tiếp số lượng đếm được; quy cách đóng gói là tùy chọn trừ khi có nhập một phía.
       // Khổ vải không còn nhập khi nhận hàng (lấy theo khổ của nguyên phụ liệu khi tạo cây vải).
-      fail(material.materialType === 'FABRIC' ? (!material.requiresWeightKg || object.weightKg > 0) :
-        !object.packageCount && !object.unitsPerPackage || object.packageCount > 0 && object.unitsPerPackage > 0,
-      'Thiếu cân nặng cây vải hoặc quy cách bao gói chưa đủ', 'OBJECT_DETAILS_REQUIRED');
+      fail(material.materialType === 'FABRIC' ||
+        (!object.packageCount && !object.unitsPerPackage) || (object.packageCount > 0 && object.unitsPerPackage > 0),
+      'Quy cách bao gói chưa đủ', 'OBJECT_DETAILS_REQUIRED');
       const destinations = material.materialType === 'FABRIC'
         ? [{ locationId: object.locationId, quantity: value }] : object.allocations;
       fail((destinations.length > 0 || object.quality === 'ACCEPTED') &&
@@ -670,7 +731,7 @@ export async function confirmSupplierReceipt(receiptId, input, user) {
       const receivedAt = receipt.receivedAt || now;
       const quarantineBalances = new Map(locations.filter((item) => item.warehouseType === 'DEFECT_QUARANTINE')
         .map((item) => [id(item._id), item.currentOccupancy || 0]));
-      const { contractId: resolvedContractId, priceMap: contractPriceMap } = await resolveContractUnitPricesForReceipt(receipt, session);
+      const { contractId: resolvedContractId, priceMap: contractPriceMap, rollPriceMap: contractRollPriceMap } = await resolveContractUnitPricesForReceipt(receipt, session);
       for (const [lineIndex, line] of receipt.receiptLines.entries()) {
         const material = byMaterial.get(id(line.rawMaterialId));
         const supplierId = line.supplierId || receipt.supplierId;
@@ -680,7 +741,9 @@ export async function confirmSupplierReceipt(receiptId, input, user) {
           ? Number(line.unitCost)
           : (contractUnitPrice ?? (receipt.inboundRequestId ? line.unitCost : line.unitCost ?? material.unitCost));
         for (const roll of line.rolls) {
-          const barcode = await nextRawMaterialBarcode(session);
+          const rollCodeKey = String(roll.supplierRollCode || '').trim().toUpperCase();
+          const rollUnitCost = (rollCodeKey && contractRollPriceMap?.get(`${id(material._id)}:${rollCodeKey}`)) || unitCost;
+          const barcode = await nextRawMaterialBarcode(session, { materialCode: material.materialCode, kind: 'ROLL' });
           const [createdRoll] = await FabricRoll.create([{ rollBarcode: barcode,
             rawMaterialId: material._id, supplierId, supplierNameSnapshot,
             contractId: resolvedContractId || undefined,
@@ -689,13 +752,13 @@ export async function confirmSupplierReceipt(receiptId, input, user) {
             measuredWidthCm: roll.widthCm > 0 ? roll.widthCm : material.widthCm || undefined, defectReason: roll.defectReason,
             initialLengthMeters: roll.lengthMeters, currentLengthMeters: roll.lengthMeters,
             initialWeightKg: roll.weightKg, currentWeightKg: roll.weightKg,
-            unitCostPerMeter: unitCost, locationId: roll.locationId, fifoInboundTimestamp: receivedAt,
+            unitCostPerMeter: rollUnitCost, locationId: roll.locationId, fifoInboundTimestamp: receivedAt,
             status: roll.quality === 'ACCEPTED' ? 'QC_PASSED' : 'DEFECTIVE' }], { session });
           await claimRawMaterialBarcode({ barcode, stockType: 'ROLL', stockObjectId: createdRoll._id,
             inboundTicketId: receipt._id, rawMaterialId: material._id, supplierId }, session);
         }
         for (const lot of line.lots) {
-          const barcode = await nextRawMaterialBarcode(session);
+          const barcode = await nextRawMaterialBarcode(session, { materialCode: material.materialCode, kind: 'LOT' });
           const [createdLot] = await MaterialStockLot.create([{ lotBarcode: barcode,
             rawMaterialId: material._id, supplierId, supplierNameSnapshot, inboundTicketId: receipt._id,
             clientLineId: lot.clientLineId, supplierLotCode: lot.supplierLotCode,

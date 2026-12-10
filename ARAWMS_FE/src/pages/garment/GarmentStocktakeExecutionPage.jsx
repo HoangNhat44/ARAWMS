@@ -426,15 +426,15 @@ export default function GarmentStocktakeExecutionPage() {
 
   return (
     <div className="ara-page" style={{ padding: '1.5rem', maxWidth: '1400px', margin: '0 auto' }}>
-      {/* Toast Notifications */}
+      {/* Toast Notifications — luôn nổi lên trên popup/modal */}
       {notice && (
-        <div className="putaway-toast" style={{ background: '#006c4a', color: '#FFFFFF', zIndex: 9999 }}>
+        <div className="putaway-toast" style={{ background: '#006c4a', color: '#FFFFFF', zIndex: 10050 }}>
           <span>{notice}</span>
           <button type="button" onClick={() => setNotice('')}>×</button>
         </div>
       )}
       {error && (
-        <div className="putaway-toast putaway-toast-error" style={{ background: '#a31d1d', color: '#FFFFFF', zIndex: 9999 }}>
+        <div role="alert" className="putaway-toast putaway-toast-error" style={{ background: '#a31d1d', color: '#FFFFFF', zIndex: 10050 }}>
           <span>{error}</span>
           <button type="button" onClick={() => setError('')}>×</button>
         </div>

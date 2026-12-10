@@ -14,7 +14,9 @@ import {
   verifyPlan,
   listRequests,
   createRequest,
+  uploadInvoiceImages,
 } from './inboundVerification.controller.js';
+import { materialInvoiceUpload } from '../../../common/services/materialInvoiceStorage.js';
 
 const router = express.Router();
 
@@ -26,6 +28,7 @@ router.get('/plans/:id', getPlan);
 router.post('/plans/:id/verify', verifyPlan);
 router.get('/requests', listRequests);
 router.post('/requests', createRequest);
+router.post('/upload-invoice', materialInvoiceUpload.array('files', 5), uploadInvoiceImages);
 
 export default router;
 

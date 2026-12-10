@@ -8,6 +8,7 @@
 import mongoose from 'mongoose';
 import MaterialInboundPlan from '../../../models/MaterialInboundPlan.model.js';
 import MaterialTicket from '../../../models/MaterialTicket.model.js';
+import FabricRoll from '../../../models/FabricRoll.model.js';
 import Supplier from '../../../models/Supplier.model.js';
 import SupplierContract from '../../../models/SupplierContract.model.js';
 import RawMaterial from '../../../models/RawMaterial.model.js';
@@ -524,19 +525,59 @@ export const verifyInboundPlan = async (planId, payload = {}, user) => {
 
   // Không sinh phiếu rỗng: chỉ tạo khi có ít nhất một dòng đạt KCS
   if (createInboundRequest && hasAcceptedQty) {
+    const [planSupplier, planContract] = await Promise.all([
+      plan.supplierId ? Supplier.findById(plan.supplierId).select('supplierName').lean() : null,
+      plan.contractId ? SupplierContract.findById(plan.contractId).select('contractedMaterials').lean() : null,
+    ]);
+    const planSupplierName = planSupplier?.supplierName || '';
+    const contractMats = Array.isArray(planContract?.contractedMaterials) ? planContract.contractedMaterials : [];
+
     const ticketCode = await CounterSequence.getNextSequence('MATERIAL_INBOUND_TICKET', 'PNNL', 6);
 
     const receiptLines = itemsForTicket
       .filter((item) => (item.actualVerifiedPassedQty > 0 || item.actualDefectiveOrShortQty > 0))
       .map((item, idx) => {
         const v = verifiedMap.get(String(item.rawMaterialId)) || {};
+        const contractLine = contractMats.find((cm) => String(cm.rawMaterialId) === String(item.rawMaterialId));
+        const contractRollPrice = Array.isArray(contractLine?.rollDetails)
+          ? Number(contractLine.rollDetails.find((r) => Number(r.rollPrice) > 0)?.rollPrice || 0)
+          : 0;
+        const sourceRolls = (Array.isArray(item.selectedRolls) && item.selectedRolls.length > 0)
+          ? item.selectedRolls
+          : (Array.isArray(item.rollDetails) ? item.rollDetails : []);
+        const targetAccepted = Math.max(0, Number(item.actualVerifiedPassedQty || 0));
+        let remainingAccepted = targetAccepted;
+        const mappedRolls = [];
+        for (let rIdx = 0; rIdx < sourceRolls.length; rIdx += 1) {
+          if (remainingAccepted <= 0) break;
+          const r = sourceRolls[rIdx];
+          const plannedLen = Math.max(0, Number(r.lengthMeters || 0));
+          if (plannedLen <= 0) continue;
+          const acceptedLen = rIdx === sourceRolls.length - 1
+            ? Math.round(remainingAccepted * 1000) / 1000
+            : Math.round(Math.min(plannedLen, remainingAccepted) * 1000) / 1000;
+          if (acceptedLen <= 0) continue;
+          remainingAccepted = Math.max(0, Math.round((remainingAccepted - acceptedLen) * 1000) / 1000);
+          const resolvedRollPrice = Number(r.rollPrice || 0) > 0 ? Number(r.rollPrice) : (contractRollPrice > 0 ? contractRollPrice : undefined);
+          mappedRolls.push({
+            clientLineId: `ROLL-${idx + 1}-${rIdx + 1}-${Date.now()}`,
+            supplierRollCode: r.rollCode || `C-${String(rIdx + 1).padStart(2, '0')}`,
+            lengthMeters: acceptedLen,
+            rollPrice: resolvedRollPrice,
+            quality: 'ACCEPTED',
+          });
+        }
         return {
           clientLineId: `LINE-${idx + 1}-${Date.now()}`,
           rawMaterialId: item.rawMaterialId,
+          supplierId: plan.supplierId || undefined,
+          supplierNameSnapshot: planSupplierName,
+          unitCost: contractLine?.unitPrice != null ? Number(contractLine.unitPrice) : undefined,
           actualQty: (item.actualVerifiedPassedQty || 0) + (item.actualDefectiveOrShortQty || 0),
           acceptedQty: item.actualVerifiedPassedQty || 0,
           rejectedQty: item.actualDefectiveOrShortQty || 0,
           pendingQty: 0,
+          rolls: mappedRolls,
           defectReason: v.defectReason || '',
           inspectedByUserId: user?._id,
           inspectedAt: now,
@@ -583,46 +624,106 @@ export const verifyInboundPlan = async (planId, payload = {}, user) => {
  * List all Inbound Requests (MaterialTickets) created by or routed to Warehouse Manager
  */
 export const listInboundRequests = async (query = {}, user) => {
-  const filter = { ticketType: { $in: ['INBOUND_FROM_PLAN', 'INBOUND_REQUEST'] } };
+  const andConditions = [
+    { ticketType: { $in: ['INBOUND_FROM_PLAN', 'INBOUND_REQUEST'] } },
+    { isDeleted: { $ne: true } },
+  ];
 
   if (query.status && query.status !== 'ALL') {
-    filter.status = query.status;
+    const targetStatus = String(query.status).trim();
+    if (targetStatus === 'READY_TO_CONFIRM') {
+      andConditions.push({
+        $or: [
+          { requestStatus: 'PARTIALLY_RECEIVED' },
+          {
+            $and: [
+              { $or: [{ requestStatus: { $exists: false } }, { requestStatus: null }, { requestStatus: '' }] },
+              { status: { $in: ['READY_TO_CONFIRM', 'WAITING_RECEIPT', 'PARTIALLY_RECEIVED'] } },
+            ],
+          },
+        ],
+      });
+    } else {
+      andConditions.push({
+        $or: [
+          { requestStatus: targetStatus },
+          {
+            $and: [
+              { $or: [{ requestStatus: { $exists: false } }, { requestStatus: null }, { requestStatus: '' }] },
+              { status: targetStatus },
+            ],
+          },
+        ],
+      });
+    }
   }
 
-  if (query.search) {
+  if (query.search && query.search.trim()) {
     const s = query.search.trim();
-    filter.$or = [
-      { ticketCode: { $regex: s, $options: 'i' } },
-      { supplierDeliveryCode: { $regex: s, $options: 'i' } },
-      { receiptNote: { $regex: s, $options: 'i' } },
-      { requestNote: { $regex: s, $options: 'i' } },
-    ];
+    andConditions.push({
+      $or: [
+        { ticketCode: { $regex: s, $options: 'i' } },
+        { supplierDeliveryCode: { $regex: s, $options: 'i' } },
+        { purchaseSourceName: { $regex: s, $options: 'i' } },
+        { receiptNote: { $regex: s, $options: 'i' } },
+        { requestNote: { $regex: s, $options: 'i' } },
+      ],
+    });
   }
+
+  const filter = { $and: andConditions };
 
   const tickets = await MaterialTicket.find(filter)
     .populate('supplierId', 'supplierCode supplierName phone')
     .populate('contractId', 'contractCode title')
-    .populate('inboundPlanId', 'planCode scheduledDeliveryDate status')
-    .populate('receiptLines.rawMaterialId', 'materialCode materialName unit category color')
-    .populate('requestLines.rawMaterialId', 'materialCode materialName unit category color')
+    .populate('inboundPlanId', 'planCode scheduledDeliveryDate status expectedItems batches')
+    .populate('receiptLines.rawMaterialId', 'materialCode materialName materialType unit category color widthCm')
+    .populate('requestLines.rawMaterialId', 'materialCode materialName materialType unit category color widthCm')
     .populate('createdByUserId', 'fullName username')
+    .populate('paidByUserId', 'fullName username')
     .sort({ createdAt: -1 })
     .lean();
+
+  if (tickets.length > 0) {
+    const ticketIds = tickets.map((t) => t._id);
+    const rolls = await FabricRoll.find({ inboundTicketId: { $in: ticketIds }, isDeleted: { $ne: true } })
+      .populate('locationId', 'locationCode')
+      .select('inboundTicketId rawMaterialId rollBarcode initialLengthMeters currentLengthMeters locationId')
+      .lean();
+    const rollsByKey = new Map();
+    for (const roll of rolls) {
+      const key = `${String(roll.inboundTicketId)}:${String(roll.rawMaterialId)}`;
+      if (!rollsByKey.has(key)) rollsByKey.set(key, []);
+      rollsByKey.get(key).push({
+        rollBarcode: roll.rollBarcode,
+        lengthMeters: roll.initialLengthMeters ?? roll.currentLengthMeters ?? 0,
+        locationCode: roll.locationId?.locationCode || '',
+      });
+    }
+    for (const t of tickets) {
+      const targetLines = t.receiptLines?.length ? t.receiptLines : (t.requestLines || []);
+      for (const line of targetLines) {
+        const matId = String(line.rawMaterialId?._id || line.rawMaterialId || '');
+        const key = `${String(t._id)}:${matId}`;
+        line.fabricRolls = rollsByKey.get(key) || [];
+      }
+    }
+  }
 
   return tickets;
 };
 
 /**
- * Technician creates an ad-hoc or direct Material Inbound Request to Warehouse Manager
+ * Technician creates a non-contract Direct Material Inbound Request to Warehouse Manager
+ * and notifies Accountant to create a payment voucher.
  */
 export const createDirectInboundRequest = async (payload = {}, user) => {
   const {
     supplierId,
     supplierName,
-    contractId,
-    inboundPlanId,
     supplierDeliveryCode,
     note,
+    invoiceImages = [],
     items = [],
   } = payload;
 
@@ -644,7 +745,7 @@ export const createDirectInboundRequest = async (payload = {}, user) => {
   }
   const typedSupplierName = String(supplierName || '').trim().replace(/\s+/g, ' ');
   if (!catalogSupplier && !typedSupplierName) {
-    const err = new Error('Vui lòng nhập Nhà cung cấp');
+    const err = new Error('Vui lòng chọn hoặc nhập Nhà cung cấp');
     err.status = 400;
     throw err;
   }
@@ -655,30 +756,146 @@ export const createDirectInboundRequest = async (payload = {}, user) => {
   }
   const supplierNameSnapshot = catalogSupplier?.supplierName || typedSupplierName;
 
-  if (!items.length) {
+  if (!Array.isArray(items) || !items.length) {
     const err = new Error('Danh sách nguyên phụ liệu không được để trống');
     err.status = 400;
     throw err;
   }
 
+  // Validate ảnh hóa đơn (nếu có)
+  const normalizedInvoiceImages = Array.isArray(invoiceImages)
+    ? invoiceImages
+        .filter((img) => img && typeof img.url === 'string' && img.url.trim())
+        .slice(0, 5)
+        .map((img) => ({
+          url: img.url.trim(),
+          publicId: String(img.publicId || '').trim(),
+          fileName: String(img.fileName || 'hoa-don.jpg').trim().slice(0, 200),
+          uploadedAt: img.uploadedAt ? new Date(img.uploadedAt) : new Date(),
+        }))
+    : [];
+
+  // Tải danh mục NPL để phân biệt Vải vs Phụ liệu & kiểm tra hợp lệ
+  const materialIds = items.map((it) => it?.rawMaterialId).filter((id) => mongoose.Types.ObjectId.isValid(id));
+  if (materialIds.length !== items.length) {
+    const err = new Error('Có dòng nguyên phụ liệu chưa chọn mã hợp lệ.');
+    err.status = 400;
+    throw err;
+  }
+  const uniqueIds = [...new Set(materialIds.map(String))];
+  if (uniqueIds.length !== items.length) {
+    const err = new Error('Không được chọn trùng cùng một nguyên phụ liệu trong phiếu.');
+    err.status = 400;
+    throw err;
+  }
+
+  const dbMaterials = await RawMaterial.find({ _id: { $in: uniqueIds }, isDeleted: { $ne: true } })
+    .select('_id materialCode materialName materialType category unit widthCm')
+    .lean();
+  const matMap = new Map(dbMaterials.map((m) => [String(m._id), m]));
+
+  let totalDirectAmount = 0;
+  const receiptLines = [];
+
+  for (let idx = 0; idx < items.length; idx += 1) {
+    const item = items[idx];
+    const lineNo = idx + 1;
+    const dbMat = matMap.get(String(item.rawMaterialId));
+    if (!dbMat) {
+      const err = new Error(`Dòng ${lineNo}: Nguyên phụ liệu không tồn tại hoặc đã bị xóa.`);
+      err.status = 400;
+      throw err;
+    }
+
+    const isFabric = dbMat.materialType === 'FABRIC';
+    let actualQty = 0;
+    let lineSubtotal = 0;
+    let unitCost = 0;
+    const expandedRolls = [];
+
+    if (isFabric) {
+      const rawRollDetails = Array.isArray(item.rollDetails) ? item.rollDetails : [];
+      if (!rawRollDetails.length) {
+        const err = new Error(`Dòng ${lineNo} (${dbMat.materialName}): Vui lòng khai báo ít nhất 1 dòng cuộn vải.`);
+        err.status = 400;
+        throw err;
+      }
+      let rollSeq = 0;
+      for (let rIdx = 0; rIdx < rawRollDetails.length; rIdx += 1) {
+        const r = rawRollDetails[rIdx];
+        const rQty = Math.floor(Number(r.rollQty ?? 1));
+        const rLen = Number(r.lengthMeters);
+        const rPrice = Math.round(Number(r.rollPrice));
+        if (!Number.isInteger(rQty) || rQty < 1 || rQty > 500) {
+          const err = new Error(`Dòng ${lineNo} - Cuộn #${rIdx + 1}: Số lượng cuộn phải là số nguyên từ 1 đến 500.`);
+          err.status = 400;
+          throw err;
+        }
+        if (!Number.isFinite(rLen) || rLen <= 0) {
+          const err = new Error(`Dòng ${lineNo} - Cuộn #${rIdx + 1}: Chiều dài mỗi cuộn phải lớn hơn 0.`);
+          err.status = 400;
+          throw err;
+        }
+        if (!Number.isFinite(rPrice) || rPrice <= 0) {
+          const err = new Error(`Dòng ${lineNo}: Giá nhập mỗi cuộn vải phải lớn hơn 0 đ.`);
+          err.status = 400;
+          throw err;
+        }
+
+        actualQty += rQty * rLen;
+        lineSubtotal += rQty * rPrice;
+        for (let copy = 0; copy < rQty; copy += 1) {
+          rollSeq += 1;
+          expandedRolls.push({
+            clientLineId: `ROLL-${lineNo}-${rollSeq}-${Date.now()}`,
+            supplierRollCode: `C-${String(rollSeq).padStart(2, '0')}`,
+            widthCm: Number(dbMat.widthCm) || 160,
+            lengthMeters: rLen,
+            rollPrice: rPrice,
+            note: String(r.note || '').trim().slice(0, 300),
+            quality: 'ACCEPTED',
+          });
+        }
+      }
+      unitCost = actualQty > 0 ? Math.round((lineSubtotal / actualQty) * 100) / 100 : 0;
+    } else {
+      const qty = Number(item.quantity ?? item.acceptedQty ?? item.actualQty);
+      const price = Math.round(Number(item.unitPrice ?? item.unitCost));
+      if (!Number.isFinite(qty) || qty <= 0) {
+        const err = new Error(`Dòng ${lineNo} (${dbMat.materialName}): Số lượng phụ liệu phải lớn hơn 0.`);
+        err.status = 400;
+        throw err;
+      }
+      if (!Number.isFinite(price) || price <= 0) {
+        const err = new Error(`Dòng ${lineNo} (${dbMat.materialName}): Đơn giá phụ liệu phải lớn hơn 0 đ.`);
+        err.status = 400;
+        throw err;
+      }
+      actualQty = qty;
+      unitCost = price;
+      lineSubtotal = Math.round(qty * price);
+    }
+
+    totalDirectAmount += lineSubtotal;
+
+    receiptLines.push({
+      clientLineId: `LINE-${lineNo}-${Date.now()}`,
+      rawMaterialId: dbMat._id,
+      supplierId: catalogSupplier?._id,
+      supplierNameSnapshot,
+      unitCost,
+      actualQty,
+      acceptedQty: actualQty,
+      rejectedQty: 0,
+      pendingQty: 0,
+      rolls: expandedRolls,
+      inspectedByUserId: user?._id,
+      inspectedAt: new Date(),
+      inspectionConclusion: 'NHẬP TRỰC TIẾP NGOÀI HỢP ĐỒNG',
+    });
+  }
+
   const ticketCode = await CounterSequence.getNextSequence('MATERIAL_INBOUND_TICKET', 'PNNL', 6);
-
-  const receiptLines = items.map((item, idx) => ({
-    clientLineId: `LINE-${idx + 1}-${Date.now()}`,
-    rawMaterialId: item.rawMaterialId,
-    // Lưu NCC theo từng dòng để Quản lý kho thấy được khi lập phiếu nhận theo yêu cầu.
-    supplierId: catalogSupplier?._id,
-    supplierNameSnapshot,
-    actualQty: Number(item.actualQty) || Number(item.acceptedQty) || 0,
-    acceptedQty: Number(item.acceptedQty) || 0,
-    rejectedQty: Number(item.rejectedQty) || 0,
-    pendingQty: 0,
-    defectReason: item.defectReason || '',
-    inspectedByUserId: user?._id,
-    inspectedAt: new Date(),
-    inspectionConclusion: (Number(item.rejectedQty) > 0) ? 'KCS XÁC NHẬN CÓ HÀNG LỖI' : 'ĐẠT CHUẨN KCS',
-  }));
-
   const uniqueDeliveryCode = supplierDeliveryCode?.trim()
     ? `${supplierDeliveryCode.trim()}-${Date.now().toString().slice(-4)}`
     : `DIRECT-${Date.now()}`;
@@ -688,13 +905,15 @@ export const createDirectInboundRequest = async (payload = {}, user) => {
     ticketType: 'INBOUND_FROM_PLAN',
     supplierId: catalogSupplier?._id,
     purchaseSourceName: catalogSupplier ? undefined : typedSupplierName,
-    // Hợp đồng chỉ áp dụng khi NCC thuộc danh mục.
-    contractId: catalogSupplier && contractId && mongoose.Types.ObjectId.isValid(contractId) ? contractId : undefined,
-    inboundPlanId: inboundPlanId && mongoose.Types.ObjectId.isValid(inboundPlanId) ? inboundPlanId : undefined,
+    contractId: undefined,
+    inboundPlanId: undefined,
     supplierDeliveryCode: uniqueDeliveryCode,
-    receiptSource: inboundPlanId ? 'PLAN' : 'DIRECT',
+    receiptSource: 'DIRECT',
     status: 'READY_TO_CONFIRM',
-    receiptNote: note || `Yêu cầu nhập kho nguyên phụ liệu gửi Quản lý kho bởi Kỹ thuật viên ${user?.fullName || user?.username || 'KCS'}`,
+    receiptNote: note?.trim() || `Yêu cầu nhập kho NPL trực tiếp ngoài hợp đồng gửi bởi ${user?.fullName || user?.username || 'Kỹ thuật viên'}`,
+    invoiceImages: normalizedInvoiceImages,
+    totalDirectAmount,
+    directPaymentStatus: 'PENDING_ACCOUNTANT',
     createdByUserId: user?._id,
     createdByManagerId: user?._id,
     receiptLines,
@@ -704,6 +923,24 @@ export const createDirectInboundRequest = async (payload = {}, user) => {
   await ticket.save();
   await attachLotsToMaterialTicket(ticket, user);
   notifyInboundRequestChanged(ticket, user);
+
+  // Gửi thông báo ưu tiên cao tới Kế toán để lập phiếu chi và đính kèm chứng từ
+  notifyWorkflow({
+    actor: user,
+    type: 'PAYMENT_DUE',
+    priority: 'HIGH',
+    roles: {
+      WAREHOUSE_ACCOUNTANT: `${ROLE_PAGES.WAREHOUSE_ACCOUNTANT.cashFlowVouchers}?tab=direct_inbound_payments&ticketId=${ticket._id}`,
+    },
+    title: `Yêu cầu lập phiếu chi nhập NPL ngoài HĐ: ${ticket.ticketCode}`,
+    message: `${user?.fullName || 'Kỹ thuật viên'} vừa tạo yêu cầu nhập NPL ngoài hợp đồng từ ${supplierNameSnapshot} (${receiptLines.length} loại NPL · Tổng ${totalDirectAmount.toLocaleString('vi-VN')} ₫). Vui lòng kiểm tra hóa đơn và lập phiếu chi.`,
+    metadata: {
+      ticketId: String(ticket._id),
+      ticketCode: ticket.ticketCode,
+      totalDirectAmount,
+      supplierName: supplierNameSnapshot,
+    },
+  });
 
   return ticket;
 };

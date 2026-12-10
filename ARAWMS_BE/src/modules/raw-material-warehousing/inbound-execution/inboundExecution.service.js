@@ -720,7 +720,7 @@ export async function confirmMaterialReceipt(receiptId, input, user) {
         const acceptedObjects = material.materialType === 'FABRIC' ? line.rolls.filter((roll) => roll.quality === 'ACCEPTED')
           : line.lots.filter((lot) => lot.quality === 'ACCEPTED');
         for (const roll of line.rolls) {
-          const barcode = await nextRawMaterialBarcode(session);
+          const barcode = await nextRawMaterialBarcode(session, { materialCode: material.materialCode, kind: 'ROLL' });
           const [createdRoll] = await FabricRoll.create([{ rollBarcode: barcode,
             rawMaterialId: material._id, supplierId: receipt.supplierId, contractId: receipt.contractId,
             inboundTicketId: receipt._id, clientLineId: roll.clientLineId, supplierRollCode: roll.supplierRollCode,
@@ -733,7 +733,7 @@ export async function confirmMaterialReceipt(receiptId, input, user) {
             inboundTicketId: receipt._id, rawMaterialId: material._id, supplierId: receipt.supplierId }, session);
         }
         for (const lot of line.lots) {
-          const barcode = await nextRawMaterialBarcode(session);
+          const barcode = await nextRawMaterialBarcode(session, { materialCode: material.materialCode, kind: 'LOT' });
           const [createdLot] = await MaterialStockLot.create([{ lotBarcode: barcode,
             rawMaterialId: material._id, supplierId: receipt.supplierId, inboundTicketId: receipt._id,
             clientLineId: lot.clientLineId, supplierLotCode: lot.supplierLotCode,

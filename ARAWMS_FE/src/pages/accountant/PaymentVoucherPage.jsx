@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import CurrencyInput from '../../components/common/CurrencyInput.jsx';
 import {
   FileText,
   Plus,
@@ -35,6 +36,7 @@ import {
 import accountantProcurementApi from '../../services/accountantProcurementApi.js';
 import { validatePaymentVoucherForm } from '../../utils/procurementValidation.js';
 import AccountantRefundRequestsPanel from '../../components/accountant/AccountantRefundRequestsPanel.jsx';
+import AccountantDirectInboundPaymentsPanel from '../../components/accountant/AccountantDirectInboundPaymentsPanel.jsx';
 import './paymentVoucher.css';
 
 // Trạng thái phiếu chi (Ngắn gọn, chuẩn nghiệp vụ, chống tràn chữ)
@@ -271,28 +273,38 @@ const PaymentVoucherPage = () => {
   const returnTo = searchParams.get('returnTo') || '';
   const tabParam = searchParams.get('tab') || '';
   const rmaIdParam = searchParams.get('rmaId') || '';
+  const ticketIdParam = searchParams.get('ticketId') || '';
   const shouldReturnToDebts = returnTo === 'debts' || Boolean(preselectedSupplierId);
 
-  // Tab: 'VOUCHER_LIST' | 'CREATE_VOUCHER' | 'REFUND_REQUESTS'
+  // Tab: 'VOUCHER_LIST' | 'CREATE_VOUCHER' | 'REFUND_REQUESTS' | 'DIRECT_INBOUND_PAYMENTS'
   const [activeTab, setActiveTab] = useState(
-    tabParam === 'refund_requests' || rmaIdParam
+    tabParam === 'direct_inbound_payments' || ticketIdParam
+      ? 'DIRECT_INBOUND_PAYMENTS'
+      : tabParam === 'refund_requests' || rmaIdParam
       ? 'REFUND_REQUESTS'
       : preselectedSupplierId || preselectedContractId || returnTo === 'debts'
       ? 'CREATE_VOUCHER'
       : 'VOUCHER_LIST'
   );
   const [pendingRefundCount, setPendingRefundCount] = useState(0);
+  const [pendingDirectInboundCount, setPendingDirectInboundCount] = useState(0);
 
   useEffect(() => {
-    if (tabParam === 'refund_requests' || rmaIdParam) {
+    if (tabParam === 'direct_inbound_payments' || ticketIdParam) {
+      setActiveTab('DIRECT_INBOUND_PAYMENTS');
+    } else if (tabParam === 'refund_requests' || rmaIdParam) {
       setActiveTab('REFUND_REQUESTS');
     }
-  }, [tabParam, rmaIdParam]);
+  }, [tabParam, rmaIdParam, ticketIdParam]);
 
   useEffect(() => {
     accountantProcurementApi
       .getRmaRefundRequests({ status: 'PENDING_ACCOUNTANT' })
       .then((list) => setPendingRefundCount(Array.isArray(list) ? list.length : 0))
+      .catch(() => {});
+    accountantProcurementApi
+      .getDirectInboundPaymentRequests({ status: 'PENDING_ACCOUNTANT' })
+      .then((list) => setPendingDirectInboundCount(Array.isArray(list) ? list.length : 0))
       .catch(() => {});
   }, []);
 
@@ -1361,7 +1373,33 @@ const PaymentVoucherPage = () => {
             {pendingRefundCount > 0 ? ` (${pendingRefundCount})` : ''}
           </span>
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'DIRECT_INBOUND_PAYMENTS'}
+          className={`wms-tab-btn ${activeTab === 'DIRECT_INBOUND_PAYMENTS' ? 'active' : ''}`}
+          onClick={() => setActiveTab('DIRECT_INBOUND_PAYMENTS')}
+        >
+          <Receipt size={16} color="#047857" />
+          <span>
+            Chi mua NPL ngoài HĐ
+            {pendingDirectInboundCount > 0 ? ` (${pendingDirectInboundCount})` : ''}
+          </span>
+        </button>
       </div>
+
+      {/* ========================================================================= */}
+      {/* TAB 4: YÊU CẦU CHI MUA NPL NGOÀI HỢP ĐỒNG TỪ GARMENT                     */}
+      {/* ========================================================================= */}
+      {activeTab === 'DIRECT_INBOUND_PAYMENTS' && (
+        <AccountantDirectInboundPaymentsPanel
+          initialTicketId={ticketIdParam}
+          onPendingCountChange={setPendingDirectInboundCount}
+          onPaymentApproved={() => {
+            loadData();
+          }}
+        />
+      )}
 
       {/* ========================================================================= */}
       {/* TAB 3: YÊU CẦU TẠO PHIẾU CHI HOÀN TIỀN TỪ SELLER (RMA)                   */}
@@ -2662,11 +2700,9 @@ const PaymentVoucherPage = () => {
                 <label htmlFor="pv-amount" className="wms-label required">
                   {voucherForm.flowType === 'CASH_IN' ? 'Số tiền thu vào quỹ / ngân hàng (VND)' : 'Số tiền chi trả (VND)'}
                 </label>
-                <input
+                <CurrencyInput
                   id="pv-amount"
-                  type="number"
                   min="1"
-                  step="1000"
                   className={`wms-input ${formErrors.amount ? 'wms-input-error' : ''}`}
                   placeholder={voucherForm.flowType === 'CASH_IN' ? 'Nhập số tiền thu vào...' : 'Nhập số tiền chi trả...'}
                   value={voucherForm.amount}

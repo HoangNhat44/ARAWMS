@@ -149,10 +149,7 @@ export default function LegacyMaterialReceiptForm({ id, options, onClose, onChan
               value={object.lengthMeters ?? ''} disabled={!canEdit}
               onChange={(event) => updateObject(lineIndex, kind, objectIndex, { lengthMeters: event.target.value })} /></label>
               <label>Khổ vải (cm)<input style={inputStyle} type="number" min="0" value={object.widthCm ?? ''} disabled={!canEdit}
-                onChange={(event) => updateObject(lineIndex, kind, objectIndex, { widthCm: event.target.value })} /></label>
-              {material?.requiresWeightKg && <label>Cân nặng (kg)<input style={inputStyle} type="number" min="0" step=".001"
-                value={object.weightKg ?? ''} disabled={!canEdit}
-                onChange={(event) => updateObject(lineIndex, kind, objectIndex, { weightKg: event.target.value })} /></label>}</> :
+                onChange={(event) => updateObject(lineIndex, kind, objectIndex, { widthCm: event.target.value })} /></label></> :
               <><label>Số bao gói<input style={inputStyle} type="number" min="1" value={object.packageCount ?? 1} disabled={!canEdit}
                 onChange={(event) => updateObject(lineIndex, kind, objectIndex, { packageCount: event.target.value })} /></label>
                 <label>Số lượng mỗi bao<input style={inputStyle} type="number" min="0" value={object.unitsPerPackage ?? ''} disabled={!canEdit}

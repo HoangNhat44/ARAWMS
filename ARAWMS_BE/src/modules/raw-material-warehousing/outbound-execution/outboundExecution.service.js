@@ -55,20 +55,22 @@ const notifyOutboundStep = (ticket, step, user, extra = '') => {
     ? [{ userId: ticket.createdByUserId, role: 'GARMENT_TECHNICIAN', url: ROLE_PAGES.GARMENT_TECHNICIAN.outboundRequest }] : [];
   const staff = ticket.assignedStaffId
     ? [{ userId: ticket.assignedStaffId, role: 'WAREHOUSE_STAFF', url: ROLE_PAGES.WAREHOUSE_STAFF.outbound }] : [];
+  const allStaffRoles = { WAREHOUSE_STAFF: ROLE_PAGES.WAREHOUSE_STAFF.outbound };
+  const staffTarget = staff.length > 0 ? { users: staff } : { roles: allStaffRoles };
   const manager = { WAREHOUSE_MANAGER: ROLE_PAGES.WAREHOUSE_MANAGER.outbound };
   const metadata = { ticketId: id(ticket._id), ticketCode: code, status: ticket.status };
   const messages = {
     ASSIGNED: [
-      { users: staff, title: `Nhiệm vụ lấy hàng mới: ${code}`,
-        message: `Quản lý kho đã giao cho bạn lấy hàng phiếu xuất ${code}.`, priority: 'HIGH' },
+      { ...staffTarget, title: `Lệnh xuất nguyên phụ liệu mới: ${code}`,
+        message: `Quản lý kho đã duyệt lệnh xuất nguyên phụ liệu ${code}. Nhân viên kho có thể nhận và bắt đầu lấy hàng.`, priority: 'HIGH' },
       { users: technician, title: `Yêu cầu xuất ${code} đã được duyệt`,
-        message: `Quản lý kho đã duyệt và giao ${ticket.assignedStaffName || 'nhân viên kho'} lấy hàng.` },
+        message: `Quản lý kho đã duyệt yêu cầu xuất nguyên phụ liệu ${code}, chuyển sang chờ nhân viên kho lấy hàng.` },
     ],
     SHORTAGE: [{ roles: manager, title: `Báo thiếu hàng: ${code}`, priority: 'HIGH',
       message: `${user?.fullName || 'Nhân viên kho'} báo thiếu hàng khi lấy phiếu ${code}.${extra ? ` Lý do: ${extra}` : ''}` }],
-    SHORTAGE_RESOLVED: [{ users: staff, title: `Đã xử lý sai lệch: ${code}`,
+    SHORTAGE_RESOLVED: [{ ...staffTarget, title: `Đã xử lý sai lệch: ${code}`,
       message: `Quản lý kho đã xử lý báo thiếu của phiếu ${code}. Bạn có thể tiếp tục lấy hàng.` }],
-    REALLOCATED: [{ users: staff, title: `Nguồn lấy hàng thay đổi: ${code}`,
+    REALLOCATED: [{ ...staffTarget, title: `Nguồn lấy hàng thay đổi: ${code}`,
       message: `Quản lý kho đã phân bổ lại nguồn lấy hàng cho phiếu ${code}. Vui lòng kiểm tra lại vị trí.` }],
     COMPLETED: [
       { users: technician, title: `Đã bàn giao NPL: ${code}`, priority: 'HIGH',
@@ -204,14 +206,24 @@ export async function getOutboundOptions(user) {
       available: round(Math.max(0, (onHandQty || 0) - (reservedQty || 0) - (pendingPutawayQty || 0))) })), sources };
 }
 
-/** Trả về danh sách phiếu trong phạm vi được phép; các đơn vị khác nhau nằm ở dòng riêng. */
+/** Trả về danh sách phiếu xuất kho (bao gồm cả xuất cắt may và xuất kho NPL). */
 export async function listOutbounds(query, user) {
   requireRule(permitted(user), 'Không có quyền xem phiếu xuất', 'FORBIDDEN', 403);
-  const filter = { isDeleted: { $ne: true } };
+  const filter = {
+    isDeleted: { $ne: true },
+    ticketType: { $in: ['OUTBOUND_WAREHOUSE', 'OUTBOUND_FOR_CUTTING'] },
+  };
   if (query.warehouseCode) filter.warehouseCode = String(query.warehouseCode);
   if (query.status) {
-    requireRule(['DRAFT', 'COMPLETED', 'CANCELLED'].includes(query.status), 'Trạng thái không hợp lệ', 'INVALID_STATUS');
-    filter.status = query.status;
+    requireRule(
+      ['DRAFT', 'COMPLETED', 'WAITING_REMNANT_RETURN', 'CANCELLED'].includes(query.status),
+      'Trạng thái không hợp lệ',
+      'INVALID_STATUS'
+    );
+    filter.status =
+      query.status === 'COMPLETED'
+        ? { $in: ['COMPLETED', 'WAITING_REMNANT_RETURN'] }
+        : query.status;
   }
   if (query.from || query.to) {
     filter.issueDate = {};
@@ -219,14 +231,23 @@ export async function listOutbounds(query, user) {
     if (query.to) filter.issueDate.$lte = new Date(`${query.to}T23:59:59Z`);
     requireRule(Object.values(filter.issueDate).every((date) => !Number.isNaN(date.getTime())), 'Ngày lọc không hợp lệ', 'INVALID_DATE');
   }
-  const tickets = await MaterialTicket.find({ ...filter, ...outboundTicketFilter }).populate('createdByUserId', 'fullName')
-    .populate('confirmedByUserId', 'fullName').sort({ createdAt: -1 }).limit(200).lean();
-  const allowed = hasWholeWarehouseAccess(user) ? null : await WarehouseLocation.find({ _id: { $in: user.warehouseIds } }).select('zoneCode').lean();
-  const zones = allowed && new Set(allowed.map((location) => location.zoneCode));
+  const tickets = await MaterialTicket.find(filter)
+    .populate('createdByUserId', 'fullName')
+    .populate('assignedStaffId', 'fullName')
+    .populate('confirmedByUserId', 'fullName')
+    .sort({ confirmedAt: -1, updatedAt: -1, createdAt: -1 })
+    .limit(200)
+    .lean();
   const search = String(query.search || '').trim().toLocaleLowerCase('vi');
-  return tickets.filter((ticket) => (!zones || zones.has(ticket.warehouseCode)) && (!query.department || ticket.department === query.department) &&
-    (!search || [ticket.ticketCode, ticket.recipient, ...(ticket.lines || []).map((line) => `${line.materialCode} ${line.materialName}`)]
-      .some((value) => String(value || '').toLocaleLowerCase('vi').includes(search)))).map((ticket) => safeTicket({ ...ticket, lines: ticket.lines || [] }));
+  return tickets
+    .filter(
+      (ticket) =>
+        (!query.department || ticket.department === query.department) &&
+        (!search ||
+          [ticket.ticketCode, ticket.recipient, ticket.department, ...(ticket.lines || []).map((line) => `${line.materialCode} ${line.materialName}`)]
+            .some((value) => String(value || '').toLocaleLowerCase('vi').includes(search)))
+    )
+    .map((ticket) => safeTicket({ ...ticket, lines: ticket.lines || [] }));
 }
 
 /** Chỉ đọc các phiếu thuộc kho mà người dùng được truy cập. */
@@ -884,18 +905,13 @@ export async function getOutboundRequestDetail(ticketId, user) {
  */
 export async function approveAndAssignRequest(ticketId, input, user) {
   requireRule(user?.roles?.some((role) => ['OWNER', 'ADMIN', 'WAREHOUSE_MANAGER'].includes(role)),
-    'Chỉ Quản lý kho mới có quyền duyệt và giao việc', 'FORBIDDEN', 403);
+    'Chỉ Quản lý kho mới có quyền duyệt lệnh xuất kho', 'FORBIDDEN', 403);
   requireRule(mongoose.isValidObjectId(ticketId), 'Mã yêu cầu không hợp lệ', 'INVALID_TICKET');
 
   const ticket = await MaterialTicket.findById(ticketId);
   requireRule(ticket, 'Không tìm thấy yêu cầu xuất kho', 'TICKET_NOT_FOUND', 404);
   requireRule(['WAITING_SCAN', 'DRAFT', 'WAITING_DISCREPANCY'].includes(ticket.status),
     'Yêu cầu không ở trạng thái chờ duyệt hoặc cần phân bổ lại', 'TICKET_LOCKED', 409);
-
-  requireRule(mongoose.isValidObjectId(input.assignedStaffId), 'Vui lòng chọn nhân viên kho thực hiện', 'STAFF_REQUIRED');
-  const staff = await User.findById(input.assignedStaffId).lean();
-  requireRule(staff && staff.status === 'ACTIVE' && staff.roleCode === 'WAREHOUSE_STAFF',
-    'Chỉ được giao cho nhân viên kho đang hoạt động', 'INVALID_STAFF');
 
   requireRule(Array.isArray(input.lines) && input.lines.length > 0, 'Dữ liệu duyệt không hợp lệ', 'INVALID_LINES');
 
@@ -962,8 +978,12 @@ export async function approveAndAssignRequest(ticketId, input, user) {
     }
   }
 
-  ticket.assignedStaffId = staff._id;
-  ticket.assignedStaffName = staff.fullName;
+  // Bỏ phân công đích danh: phiếu duyệt mới mở chung cho tất cả nhân viên kho;
+  // nếu là phiếu xử lý sai lệch đang có người lấy thì giữ nguyên người đang phụ trách.
+  if (ticket.status !== 'WAITING_DISCREPANCY') {
+    ticket.assignedStaffId = null;
+    ticket.assignedStaffName = '';
+  }
   ticket.assignedAt = new Date();
   ticket.status = 'WAITING_PICKING';
   ticket.version = (ticket.version || 0) + 1;
@@ -982,7 +1002,53 @@ export async function approveAndAssignRequest(ticketId, input, user) {
   return getOutboundRequestDetail(ticket._id, user);
 }
 
-/** UC-059 - Danh sách công việc của nhân viên kho: Chờ lấy hàng, Đang lấy hàng, Chờ xử lý sai lệch, Đã xuất. */
+/**
+ * Khóa nhận việc lấy hàng nguyên tử (atomic claim):
+ * - Nếu phiếu chưa có nhân viên nào lấy (`assignedStaffId == null`): tự động khóa cho `user`.
+ * - Nếu phiếu đã có nhân viên khác đang lấy (`assignedStaffId !== user._id`): chặn 409 Conflict.
+ */
+async function assertOrClaimPicker(ticketId, user, session = null) {
+  const staffId = user?._id;
+  const staffName = user?.fullName || user?.username || 'Nhân viên kho';
+  const query = {
+    _id: ticketId,
+    $or: [
+      { assignedStaffId: null },
+      { assignedStaffId: { $exists: false } },
+      { assignedStaffId: staffId },
+    ],
+  };
+  const opts = { new: true };
+  if (session) opts.session = session;
+  const claimed = await MaterialTicket.findOneAndUpdate(
+    query,
+    {
+      $set: {
+        assignedStaffId: staffId,
+        assignedStaffName: staffName,
+        updatedByUserId: staffId,
+      },
+    },
+    opts
+  );
+  if (!claimed) {
+    const existing = await MaterialTicket.findById(ticketId)
+      .select('ticketCode assignedStaffId assignedStaffName')
+      .session(session || null)
+      .lean();
+    if (!existing) {
+      throw error('Không tìm thấy yêu cầu xuất kho', 'TICKET_NOT_FOUND', 404);
+    }
+    throw error(
+      `Phiếu xuất ${existing.ticketCode} đang được nhân viên ${existing.assignedStaffName || 'khác'} thực hiện lấy hàng. Bạn không thể thao tác lấy hàng trên phiếu này.`,
+      'TICKET_CLAIMED_BY_OTHER_STAFF',
+      409
+    );
+  }
+  return claimed;
+}
+
+/** UC-059 - Danh sách công việc xuất NPL: tất cả nhân viên kho đều nhìn thấy toàn bộ lệnh đã duyệt. */
 export async function listStaffOutboundTasks(user) {
   requireRule(permitted(user), 'Không có quyền xem công việc kho', 'FORBIDDEN', 403);
 
@@ -991,11 +1057,6 @@ export async function listStaffOutboundTasks(user) {
     ticketType: { $in: ['OUTBOUND_FOR_CUTTING', 'OUTBOUND_WAREHOUSE'] },
     status: { $in: ['WAITING_PICKING', 'PICKING', 'WAITING_DISCREPANCY', 'WAITING_REMNANT_RETURN', 'COMPLETED'] },
   };
-
-  const isManager = user.roles?.some((r) => ['OWNER', 'ADMIN', 'WAREHOUSE_MANAGER'].includes(r));
-  if (!isManager && user.roleCode === 'WAREHOUSE_STAFF') {
-    filter.$or = [{ assignedStaffId: user._id }, { assignedStaffId: null }];
-  }
 
   const tasks = await MaterialTicket.find(filter)
     .populate('createdByUserId', 'fullName')
@@ -1011,7 +1072,8 @@ export async function listStaffOutboundTasks(user) {
     recipient: t.recipient,
     purpose: t.purpose,
     assignedAt: t.assignedAt || t.createdAt,
-    assignedStaffName: t.assignedStaffName || t.assignedStaffId?.fullName || 'Chưa phân công',
+    assignedStaffId: t.assignedStaffId?._id || t.assignedStaffId || null,
+    assignedStaffName: t.assignedStaffName || t.assignedStaffId?.fullName || '',
     linesCount: (t.lines || []).length,
     status: t.status,
     lines: (t.lines || []).map((l) => ({
@@ -1019,31 +1081,43 @@ export async function listStaffOutboundTasks(user) {
       materialName: l.materialName,
       unit: l.unit,
       approvedQuantity: l.approvedQuantity || l.quantity,
+      expectedUsageQty: l.expectedUsageQty,
+      expectedRemnantQty: l.expectedRemnantQty,
+      hasDesignatedSources: Boolean(l.hasDesignatedSources),
+      designatedSources: l.designatedSources || [],
+      pickedSources: l.pickedSources || [],
+      sources: l.sources || [],
       pickedTotal: (l.pickedSources || []).reduce((s, p) => s + (p.quantity || 0), 0),
     })),
   }));
 }
 
-/** UC-060 - Bước 2. Nhân viên bắt đầu lấy hàng: chuyển trạng thái từ WAITING_PICKING sang PICKING. */
+/** UC-060 - Bước 2. Nhân viên bắt đầu lấy hàng: khóa phiếu cho nhân viên này và chuyển sang PICKING. */
 export async function startPicking(ticketId, user) {
   requireRule(permitted(user), 'Không có quyền thực hiện lấy hàng', 'FORBIDDEN', 403);
-  const ticket = await MaterialTicket.findById(ticketId);
-  requireRule(ticket, 'Không tìm thấy yêu cầu xuất', 'TICKET_NOT_FOUND', 404);
-  requireRule(['WAITING_PICKING', 'PICKING', 'WAITING_DISCREPANCY'].includes(ticket.status),
+  requireRule(mongoose.isValidObjectId(ticketId), 'Mã yêu cầu không hợp lệ', 'INVALID_TICKET');
+
+  const existing = await MaterialTicket.findById(ticketId).select('status ticketCode assignedStaffId assignedStaffName').lean();
+  requireRule(existing, 'Không tìm thấy yêu cầu xuất', 'TICKET_NOT_FOUND', 404);
+  requireRule(['WAITING_PICKING', 'PICKING', 'WAITING_DISCREPANCY'].includes(existing.status),
     'Công việc không ở trạng thái có thể lấy hàng', 'INVALID_STATUS', 409);
 
-  if (ticket.status === 'WAITING_PICKING') {
+  const ticket = await assertOrClaimPicker(ticketId, user);
+  const needsStatusUpdate = ticket.status === 'WAITING_PICKING';
+  if (needsStatusUpdate) {
     ticket.status = 'PICKING';
     ticket.updatedByUserId = user._id;
     await ticket.save();
-
-    publishRealtime('material-outbound:changed', {
-      ticketId: ticket._id,
-      ticketCode: ticket.ticketCode,
-      status: ticket.status,
-      assignedStaffName: ticket.assignedStaffName,
-    });
   }
+
+  publishRealtime('material-outbound:changed', {
+    ticketId: ticket._id,
+    ticketCode: ticket.ticketCode,
+    status: ticket.status,
+    assignedStaffId: ticket.assignedStaffId,
+    assignedStaffName: ticket.assignedStaffName,
+  });
+
   return getOutboundRequestDetail(ticket._id, user);
 }
 
@@ -1055,8 +1129,7 @@ export async function scanOutboundBarcode(ticketId, input, user) {
   requireRule(permitted(user), 'Không có quyền quét barcode', 'FORBIDDEN', 403);
   requireRule(mongoose.isValidObjectId(ticketId), 'Mã yêu cầu không hợp lệ', 'INVALID_TICKET');
 
-  const ticket = await MaterialTicket.findById(ticketId);
-  requireRule(ticket, 'Không tìm thấy yêu cầu xuất kho', 'TICKET_NOT_FOUND', 404);
+  const ticket = await assertOrClaimPicker(ticketId, user);
   requireRule(['WAITING_PICKING', 'PICKING', 'WAITING_DISCREPANCY'].includes(ticket.status),
     'Công việc không ở trạng thái lấy hàng', 'TICKET_LOCKED', 409);
 
@@ -1214,8 +1287,7 @@ export async function recordPickedQuantity(ticketId, input, user) {
   requireRule(permitted(user), 'Không có quyền ghi nhận số lượng', 'FORBIDDEN', 403);
   requireRule(mongoose.isValidObjectId(ticketId), 'Mã yêu cầu không hợp lệ', 'INVALID_TICKET');
 
-  const ticket = await MaterialTicket.findById(ticketId);
-  requireRule(ticket, 'Không tìm thấy yêu cầu xuất kho', 'TICKET_NOT_FOUND', 404);
+  const ticket = await assertOrClaimPicker(ticketId, user);
   requireRule(['WAITING_PICKING', 'PICKING', 'WAITING_DISCREPANCY'].includes(ticket.status),
     'Công việc không ở trạng thái lấy hàng', 'TICKET_LOCKED', 409);
 
@@ -1229,9 +1301,6 @@ export async function recordPickedQuantity(ticketId, input, user) {
 
   const barcode = String(input.barcode || '').trim().toUpperCase();
   requireRule(barcode, 'Mã barcode không hợp lệ', 'INVALID_BARCODE');
-
-  const pickedQty = quantity(input.pickedQuantity, line.unit);
-  requireRule(pickedQty > 0, 'Số lượng thực lấy phải lớn hơn 0', 'INVALID_PICKED_QTY');
 
   const [roll, lot] = await Promise.all([
     FabricRoll.findOne({
@@ -1247,13 +1316,16 @@ export async function recordPickedQuantity(ticketId, input, user) {
   const designatedMatch = (line.designatedSources || []).find((d) => d.barcode.toUpperCase() === barcode);
   const physical = roll || lot || designatedMatch || { _id: new mongoose.Types.ObjectId() };
 
-  // UC-060 - (A) UC-047 - Phiếu xuất cắt may: cây vải luôn xuất nguyên cây (toàn bộ chiều dài còn khả dụng),
-  // kể cả khi kỹ thuật chỉ dự kiến dùng một phần; phần thừa sẽ được ghi nhận và nhập lại sau khi cắt
-  if (roll && ticket.ticketType === 'OUTBOUND_FOR_CUTTING') {
+  // Cây vải luôn tự động xuất nguyên cây (toàn bộ chiều dài còn khả dụng trong kho), không cho nhập lẻ mét.
+  // Lô phụ liệu vẫn ghi nhận theo số lượng thực lấy nhân viên nhập.
+  let pickedQty;
+  if (roll) {
     const wholeRoll = round(Math.max(0, (roll.currentLengthMeters || 0) - (roll.pendingReturnQty || 0)));
-    requireRule(equal(pickedQty, wholeRoll),
-      `Cây vải ${roll.rollBarcode} phải xuất nguyên cây: ${wholeRoll} ${materialUnitLabel(line.unit)} (đang nhập ${pickedQty}). Phần thừa sẽ nhập lại sau khi cắt.`,
-      'WHOLE_ROLL_REQUIRED');
+    requireRule(wholeRoll > 0, `Cây vải ${roll.rollBarcode} không còn mét khả dụng để xuất`, 'SOURCE_DEPLETED');
+    pickedQty = wholeRoll;
+  } else {
+    pickedQty = quantity(input.pickedQuantity, line.unit);
+    requireRule(pickedQty > 0, 'Số lượng thực lấy phải lớn hơn 0', 'INVALID_PICKED_QTY');
   }
 
   const rawLocId = input.locationId || designatedMatch?.locationId || (roll ? roll.locationId : lot?.allocations?.[0]?.locationId);
@@ -1361,8 +1433,7 @@ export async function removePickedSource(ticketId, input, user) {
   requireRule(permitted(user), 'Không có quyền xóa nguồn lấy', 'FORBIDDEN', 403);
   requireRule(mongoose.isValidObjectId(ticketId), 'Mã yêu cầu không hợp lệ', 'INVALID_TICKET');
 
-  const ticket = await MaterialTicket.findById(ticketId);
-  requireRule(ticket, 'Không tìm thấy yêu cầu xuất kho', 'TICKET_NOT_FOUND', 404);
+  const ticket = await assertOrClaimPicker(ticketId, user);
   requireRule(['WAITING_PICKING', 'PICKING', 'WAITING_DISCREPANCY'].includes(ticket.status),
     'Công việc không ở trạng thái lấy hàng', 'TICKET_LOCKED', 409);
 
@@ -1403,8 +1474,7 @@ export async function reportShortage(ticketId, input, user) {
   requireRule(permitted(user), 'Không có quyền báo thiếu', 'FORBIDDEN', 403);
   requireRule(mongoose.isValidObjectId(ticketId), 'Mã yêu cầu không hợp lệ', 'INVALID_TICKET');
 
-  const ticket = await MaterialTicket.findById(ticketId);
-  requireRule(ticket, 'Không tìm thấy yêu cầu xuất kho', 'TICKET_NOT_FOUND', 404);
+  const ticket = await assertOrClaimPicker(ticketId, user);
   requireRule(['WAITING_PICKING', 'PICKING', 'WAITING_DISCREPANCY'].includes(ticket.status),
     'Công việc không ở trạng thái lấy hàng', 'TICKET_LOCKED', 409);
 
@@ -1547,8 +1617,8 @@ export async function reallocateSources(ticketId, input, user) {
 /** UC-060 - Nhân viên tạm dừng lấy hàng: tiến độ được lưu vào DB, chưa trừ tồn kho. */
 export async function pausePicking(ticketId, user) {
   requireRule(permitted(user), 'Không có quyền tạm dừng', 'FORBIDDEN', 403);
-  const ticket = await MaterialTicket.findById(ticketId);
-  requireRule(ticket, 'Không tìm thấy yêu cầu xuất', 'TICKET_NOT_FOUND', 404);
+  requireRule(mongoose.isValidObjectId(ticketId), 'Mã yêu cầu không hợp lệ', 'INVALID_TICKET');
+  const ticket = await assertOrClaimPicker(ticketId, user);
   ticket.version = (ticket.version || 0) + 1;
   ticket.updatedByUserId = user._id;
   await ticket.save();
@@ -1577,16 +1647,18 @@ export async function confirmHandoverAndOutbound(ticketId, input, user) {
   let result;
   try {
     await session.withTransaction(async () => {
-      const ticket = await MaterialTicket.findById(ticketId).session(session);
-      requireRule(ticket, 'Không tìm thấy yêu cầu xuất kho', 'TICKET_NOT_FOUND', 404);
+      const existingCheck = await MaterialTicket.findById(ticketId).session(session);
+      requireRule(existingCheck, 'Không tìm thấy yêu cầu xuất kho', 'TICKET_NOT_FOUND', 404);
 
-      if (['COMPLETED', 'WAITING_REMNANT_RETURN'].includes(ticket.status)) {
-        result = ticket;
+      if (['COMPLETED', 'WAITING_REMNANT_RETURN'].includes(existingCheck.status)) {
+        result = existingCheck;
         return;
       }
 
-      requireRule(['PICKING', 'WAITING_PICKING', 'WAITING_DISCREPANCY'].includes(ticket.status),
+      requireRule(['PICKING', 'WAITING_PICKING', 'WAITING_DISCREPANCY'].includes(existingCheck.status),
         'Yêu cầu đã được xác nhận hoặc đã hủy', 'TICKET_LOCKED', 409);
+
+      const ticket = await assertOrClaimPicker(ticketId, user, session);
       await assertWarehouseUnlockedForStocktake('RAW_MATERIAL', 'xác nhận bàn giao xuất kho', session);
 
       const hasUnresolvedShortage = (ticket.lines || []).some(

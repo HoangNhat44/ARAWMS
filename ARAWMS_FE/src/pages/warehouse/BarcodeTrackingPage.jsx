@@ -84,7 +84,7 @@ export default function BarcodeTrackingPage({ isStaffMode = false }) {
 
     <section className="fg-stock-card bt-search-card" aria-label="Tìm barcode">
       <BarcodeScanner onScan={search} onError={setError} formats={['CODE_128']} busy={loading} refocusKey={result}
-        placeholder={canTraceMaterial ? 'Barcode thành phẩm hoặc cây vải / lô NPL (VD: ARA0188ADBC69C74782AA86, RM-ROLL-NISUA-A01)' : 'Nhập barcode, hoặc dùng máy quét cầm tay (VD: ARA0188ADBC69C74782AA86)'}
+        placeholder={canTraceMaterial ? 'Barcode thành phẩm hoặc cây vải / lô NPL (VD: ARA0188ADBC69C74782AA86, CV-VN-001-C001)' : 'Nhập barcode, hoặc dùng máy quét cầm tay (VD: ARA0188ADBC69C74782AA86)'}
         cameraHint='Camera chưa mở. Bấm "Mở camera" rồi hướng vào tem barcode sản phẩm.' />
     </section>
 

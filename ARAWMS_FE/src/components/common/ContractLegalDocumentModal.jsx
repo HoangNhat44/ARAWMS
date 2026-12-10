@@ -251,14 +251,17 @@ export default function ContractLegalDocumentModal({ contract, isOpen, onClose }
               </thead>
               <tbody>
                 {materials.map((m, idx) => {
-                  const lineTotal = (Number(m.contractedQty) || 0) * (Number(m.unitPrice) || 0);
+                  const hasRollPrice = Array.isArray(m.rollDetails) && m.rollDetails.some((r) => Number(r.rollPrice) > 0);
+                  const lineTotal = hasRollPrice
+                    ? Math.round(m.rollDetails.reduce((sum, r) => sum + (Number(r.rollQty ?? 1) || 1) * Number(r.rollPrice || 0), 0))
+                    : (Number(m.contractedQty) || 0) * (Number(m.unitPrice) || 0);
                   return (
                     <tr key={idx} style={{ border: '1px solid #CBD5E1' }}>
                       <td style={{ padding: '8px', border: '1px solid #CBD5E1', textAlign: 'center' }}>{idx + 1}</td>
                       <td style={{ padding: '8px', border: '1px solid #CBD5E1' }}>
                         <div style={{ fontWeight: 700 }}>{m.materialNameSnapshot || m.rawMaterialId?.materialName || 'Vải may mặc'}</div>
                         <div style={{ fontSize: '11px', color: '#64748B' }}>
-                          Mã: {m.materialCodeSnapshot || m.rawMaterialId?.materialCode || 'NVL'} • Khổ: {m.widthCm || 160}cm • GSM: {m.gsm || 200} • Màu: {m.colorSpec || 'Theo mẫu'} • Độ co: &le;{m.shrinkageTolerancePct || 2.5}%
+                          Mã: {m.materialCodeSnapshot || m.rawMaterialId?.materialCode || 'NVL'} • Khổ: {m.widthCm || 160}cm • GSM: {m.gsm || 200} • Màu: {m.colorSpec || 'Theo mẫu'}
                         </div>
                       </td>
                       <td style={{ padding: '8px', border: '1px solid #CBD5E1', textAlign: 'center' }}>{formatMaterialUnit(m.unitSnapshot, 'Mét')}</td>
@@ -369,7 +372,7 @@ export default function ContractLegalDocumentModal({ contract, isOpen, onClose }
               ĐIỀU 4: TIÊU CHUẨN NGHIỆM THU VÀ KIỂM ĐỊNH KCS
             </div>
             <p style={{ margin: 0 }}>
-              Áp dụng tiêu chuẩn <strong>{contract.qualityStandards?.inspectionStandard || 'Hệ thống 4 điểm (ASTM D5430 4-Point System) đối với vải cuộn; AQL 2.5 đối với phụ liệu may'}</strong>. Điểm lỗi tối đa cho phép: &le;{contract.qualityStandards?.maxDefectPointsPer100SqYards ?? 20} điểm / 100 yard vuông.
+              Áp dụng tiêu chuẩn <strong>{contract.qualityStandards?.inspectionStandard || 'Hệ thống 4 điểm (ASTM D5430 4-Point System) đối với vải cuộn; AQL 2.5 đối với phụ liệu may'}</strong>.
             </p>
           </div>
 

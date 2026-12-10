@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { materialInboundService as api } from '../../services/materialInboundService';
+import { extractInboundLineRolls } from '../../utils/fabricRollDisplay';
 import DirectMaterialReceiptModal from '../../components/warehouse/DirectMaterialReceiptModal';
 import LegacyMaterialReceiptForm from '../../components/warehouse/LegacyMaterialReceiptForm';
 import RemnantReturnReview from '../../components/warehouse/RemnantReturnReview';
@@ -151,19 +152,31 @@ export default function SupplierInboundPage() {
     }
   }, [requestedId, requests, receipts]);
 
+  // Thống kê yêu cầu nhập lại vải thừa từ RemnantReturnReview
+  const [remnantStats, setRemnantStats] = useState({ total: 0, pending: 0, completed: 0 });
+
   // Tính các chỉ số KPI
+  const waitingReceipt = requests.filter(r => ['WAITING_RECEIPT', 'PARTIALLY_RECEIVED', 'DRAFT', 'WAITING_QC',
+    'READY_TO_CONFIRM'].includes(r.status)).length;
+  const completedRequests = requests.filter(r => r.status === 'COMPLETED').length;
   const kpis = {
     totalRequests: requests.length,
-    waitingReceipt: requests.filter(r => ['WAITING_RECEIPT', 'PARTIALLY_RECEIVED', 'DRAFT', 'WAITING_QC',
-      'READY_TO_CONFIRM'].includes(r.status)).length,
-    completed: requests.filter(r => r.status === 'COMPLETED').length,
-    totalReceipts: receipts.length,
-    pendingConfirm: receipts.filter(r => ['DRAFT', 'WAITING_QC', 'READY_TO_CONFIRM'].includes(r.status)).length
+    waitingReceipt,
+    completed: completedRequests,
+    totalAll: requests.length + remnantStats.total,
+    waitingAll: waitingReceipt + remnantStats.pending,
+    completedAll: completedRequests + remnantStats.completed,
   };
 
   // Lọc danh sách yêu cầu
   const filteredRequests = requests.filter(request => {
-    if (filterStatus && request.status !== filterStatus) return false;
+    if (filterStatus === 'READY_TO_CONFIRM') {
+      if (!['WAITING_RECEIPT', 'PARTIALLY_RECEIVED', 'DRAFT', 'WAITING_QC', 'READY_TO_CONFIRM'].includes(request.status)) {
+        return false;
+      }
+    } else if (filterStatus && request.status !== filterStatus) {
+      return false;
+    }
     if (searchQuery) {
       const query = searchQuery.toLowerCase();
       return (
@@ -208,54 +221,61 @@ export default function SupplierInboundPage() {
         </section>
 
         {/* DẢI CHỈ SỐ KPI */}
-        <div className="wms-kpi-strip">
-          <div className="wms-kpi-card">
-            <div className="wms-kpi-icon" style={{ background: '#EFE6DA', color: '#8A6A46' }}>
+        <div
+          className="wms-kpi-strip"
+          style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '16px' }}
+        >
+          <div
+            className="wms-kpi-card"
+            style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '16px', padding: '18px 20px', textAlign: 'left' }}
+          >
+            <div className="wms-kpi-icon" style={{ background: '#EFE6DA', color: '#8A6A46', flexShrink: 0, margin: 0 }}>
               <FileText size={20} />
             </div>
-            <div className="wms-kpi-info">
+            <div className="wms-kpi-info" style={{ flex: 1, minWidth: 0, alignItems: 'flex-start', textAlign: 'left' }}>
               <span className="wms-kpi-label">Tổng Yêu Cầu</span>
-              <span className="wms-kpi-value">{kpis.totalRequests}</span>
+              <span className="wms-kpi-value">{kpis.totalAll}</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '4px', fontSize: '12px', color: '#574F46' }}>
+                <span>Nhập NPL: <strong style={{ color: '#141210' }}>{kpis.totalRequests}</strong></span>
+                <span style={{ color: '#C8B9A6' }}>|</span>
+                <span>Nhập lại vải thừa: <strong style={{ color: '#141210' }}>{remnantStats.total}</strong></span>
+              </div>
             </div>
           </div>
 
-          <div className="wms-kpi-card">
-            <div className="wms-kpi-icon" style={{ background: '#FEF0C7', color: '#9A5B06' }}>
+          <div
+            className="wms-kpi-card"
+            style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '16px', padding: '18px 20px', textAlign: 'left' }}
+          >
+            <div className="wms-kpi-icon" style={{ background: '#FEF0C7', color: '#9A5B06', flexShrink: 0, margin: 0 }}>
               <Clock size={20} />
             </div>
-            <div className="wms-kpi-info">
-              <span className="wms-kpi-label">Chờ Nhập Hàng</span>
-              <span className="wms-kpi-value" style={{ color: '#9A5B06' }}>{kpis.waitingReceipt}</span>
+            <div className="wms-kpi-info" style={{ flex: 1, minWidth: 0, alignItems: 'flex-start', textAlign: 'left' }}>
+              <span className="wms-kpi-label">Chờ Xác Nhận</span>
+              <span className="wms-kpi-value" style={{ color: '#9A5B06' }}>{kpis.waitingAll}</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '4px', fontSize: '12px', color: '#574F46' }}>
+                <span>Nhập NPL: <strong style={{ color: '#9A5B06' }}>{kpis.waitingReceipt}</strong></span>
+                <span style={{ color: '#C8B9A6' }}>|</span>
+                <span>Nhập lại vải thừa: <strong style={{ color: '#9A5B06' }}>{remnantStats.pending}</strong></span>
+              </div>
             </div>
           </div>
 
-          <div className="wms-kpi-card">
-            <div className="wms-kpi-icon" style={{ background: '#E3F5EC', color: '#1E6B47' }}>
+          <div
+            className="wms-kpi-card"
+            style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '16px', padding: '18px 20px', textAlign: 'left' }}
+          >
+            <div className="wms-kpi-icon" style={{ background: '#E3F5EC', color: '#1E6B47', flexShrink: 0, margin: 0 }}>
               <CheckCircle2 size={20} />
             </div>
-            <div className="wms-kpi-info">
+            <div className="wms-kpi-info" style={{ flex: 1, minWidth: 0, alignItems: 'flex-start', textAlign: 'left' }}>
               <span className="wms-kpi-label">Đã Hoàn Thiện</span>
-              <span className="wms-kpi-value" style={{ color: '#1E6B47' }}>{kpis.completed}</span>
-            </div>
-          </div>
-
-          <div className="wms-kpi-card">
-            <div className="wms-kpi-icon" style={{ background: '#EFE6DA', color: '#8A6A46' }}>
-              <Package size={20} />
-            </div>
-            <div className="wms-kpi-info">
-              <span className="wms-kpi-label">Tổng Phiếu Nhập</span>
-              <span className="wms-kpi-value">{kpis.totalReceipts}</span>
-            </div>
-          </div>
-
-          <div className="wms-kpi-card">
-            <div className="wms-kpi-icon" style={{ background: '#FEF0C7', color: '#9A5B06' }}>
-              <TrendingUp size={20} />
-            </div>
-            <div className="wms-kpi-info">
-              <span className="wms-kpi-label">Chờ Xác Nhận</span>
-              <span className="wms-kpi-value" style={{ color: '#9A5B06' }}>{kpis.pendingConfirm}</span>
+              <span className="wms-kpi-value" style={{ color: '#1E6B47' }}>{kpis.completedAll}</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '4px', fontSize: '12px', color: '#574F46' }}>
+                <span>Nhập NPL: <strong style={{ color: '#1E6B47' }}>{kpis.completed}</strong></span>
+                <span style={{ color: '#C8B9A6' }}>|</span>
+                <span>Nhập lại vải thừa: <strong style={{ color: '#1E6B47' }}>{remnantStats.completed}</strong></span>
+              </div>
             </div>
           </div>
         </div>
@@ -280,10 +300,7 @@ export default function SupplierInboundPage() {
           >
             <option value="">Tất cả trạng thái</option>
             <option value="READY_TO_CONFIRM">Chờ xác nhận</option>
-            <option value="WAITING_RECEIPT">Chờ nhập</option>
-            <option value="PARTIALLY_RECEIVED">Đã nhập một phần</option>
             <option value="COMPLETED">Đã hoàn thiện</option>
-            <option value="CANCELLED">Đã hủy</option>
           </select>
         </div>
 
@@ -298,7 +315,7 @@ export default function SupplierInboundPage() {
         {/* BẢNG YÊU CẦU NHẬP (UC-063) */}
         <div className="wms-card wms-table-card">
           <div className="wms-card-header">
-            <h2 className="wms-card-title">Danh Sách Yêu Cầu Nhập Kho</h2>
+            <h2 className="wms-card-title">Danh Sách Yêu Cầu Nhập Nguyên Phụ Liệu</h2>
           </div>
 
           <div className="wms-table-scroll no-horizontal-scroll" style={{ width: '100%', maxWidth: '100%', overflowX: 'auto' }}>
@@ -332,7 +349,7 @@ export default function SupplierInboundPage() {
                     <tr key={request._id}>
                       <td style={{ fontFamily: 'ui-monospace, Consolas, monospace', fontWeight: '700', color: '#141210', whiteSpace: 'nowrap' }}>
                         {request.ticketCode}
-                        {request.legacyCompleted && (
+                        {request.legacyCompleted && ['COMPLETED', 'CANCELLED'].includes(request.status) && (
                           <div style={{ fontSize: '11px', color: '#786E63', marginTop: '4px' }}>
                             Phiếu lịch sử
                           </div>
@@ -360,23 +377,41 @@ export default function SupplierInboundPage() {
                         </div>
                       </td>
                       <td style={{ wordWrap: 'break-word', overflowWrap: 'break-word', whiteSpace: 'normal' }}>
-                        {request.requestLines.map((line, idx) => (
-                          <div key={idx} style={{ marginBottom: '6px', fontSize: '12.5px', lineHeight: '1.4' }}>
-                            <strong style={{ color: '#141210' }}>
-                              {line.rawMaterialId?.materialName || 'Vật tư không còn'}
-                            </strong>
-                            <span style={{ color: '#574F46', marginLeft: '6px' }}>
-                              {amount(line.receivedQty)} / {amount(line.requestedQty)} {materialUnitLabel(line.rawMaterialId?.unit)}
-                            </span>
-                          </div>
-                        ))}
+                        {request.requestLines.map((line, idx) => {
+                          const rolls = extractInboundLineRolls(line);
+                          const unitLbl = materialUnitLabel(line.rawMaterialId?.unit);
+                          return (
+                            <div key={idx} style={{ marginBottom: '6px', fontSize: '12.5px', lineHeight: '1.4' }}>
+                              <strong style={{ color: '#141210' }}>
+                                {line.rawMaterialId?.materialName || 'Vật tư không còn'}
+                              </strong>
+                              <span style={{ color: '#574F46', marginLeft: '6px' }}>
+                                {amount(line.receivedQty)} / {amount(line.requestedQty)} {unitLbl}
+                              </span>
+                              {rolls.length > 0 && (
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '3px' }}>
+                                  {rolls.map((r, rIdx) => (
+                                    <span key={`${r.code}-${rIdx}`} style={{ fontSize: '11.5px', padding: '1px 6px', borderRadius: '4px', background: '#f5efe6', border: '1px solid #e2d5c3', color: '#473d33', fontFamily: 'ui-monospace, Consolas, monospace' }}>
+                                      {r.code}: <strong>{amount(r.qty)} {unitLbl}</strong>{r.locationCode ? ` · ${r.locationCode}` : ''}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <StatusBadge status={request.status} />
                       </td>
                       <td style={{ fontSize: '12px', color: '#574F46', whiteSpace: 'nowrap' }}>
-                        {request.ticketType === 'INBOUND_FROM_PLAN' ? 'Kế hoạch' :
-                         request.ticketType === 'INBOUND_FROM_REMNANT' ? 'Tồn vải' : 'Trực tiếp'}
+                        {request.receiptSource === 'DIRECT'
+                          ? 'Ngoài hợp đồng'
+                          : request.ticketType === 'INBOUND_FROM_PLAN'
+                          ? 'Kế hoạch'
+                          : request.ticketType === 'INBOUND_FROM_REMNANT'
+                          ? 'Tồn vải'
+                          : 'Trực tiếp'}
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'center' }}>
@@ -396,15 +431,13 @@ export default function SupplierInboundPage() {
                             <button
                               className="wms-btn wms-btn-sm wms-btn-secondary"
                               onClick={() => {
-                                if (request.legacyCompleted) {
-                                  // Phiếu cũ: mở form phiếu cũ
-                                  setTarget({ kind: 'legacy', id: request._id });
-                                } else if (linkedReceipts.length === 1) {
-                                  // Chỉ có một phiếu nhập: mở trực tiếp
+                                if (linkedReceipts.length === 1) {
+                                  // Ưu tiên mở đúng phiếu nhập kho thực tế đã xác nhận (có đủ vị trí nhận, cuộn vải, đơn giá)
                                   setTarget({ kind: 'receipt', id: linkedReceipts[0]._id });
                                 } else if (linkedReceipts.length > 1) {
-                                  // Nhiều phiếu nhập: mở / thu gọn danh sách
                                   setExpandedRequest(isExpanded ? null : request._id);
+                                } else if (request.legacyCompleted) {
+                                  setTarget({ kind: 'legacy', id: request._id });
                                 }
                               }}
                             >
@@ -491,79 +524,13 @@ export default function SupplierInboundPage() {
           )}
         </div>
 
-        {/* BẢNG PHIẾU NHẬP (UC-062, UC-063) */}
-        <div className="wms-card wms-table-card">
-          <div className="wms-card-header">
-            <h2 className="wms-card-title">Phiếu Nhập Nguyên Phụ Liệu</h2>
-          </div>
-
-          <div className="wms-table-scroll no-horizontal-scroll" style={{ width: '100%', maxWidth: '100%', overflowX: 'auto' }}>
-            <table className="wms-table wms-table-responsive-fit" style={{ width: '100%', tableLayout: 'fixed' }}>
-              <colgroup>
-                <col style={{ width: '15%' }} />
-                <col style={{ width: '40%' }} />
-                <col style={{ width: '15%' }} />
-                <col style={{ width: '15%' }} />
-                <col style={{ width: '15%' }} />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th>Mã Phiếu</th>
-                  <th>Nguyên Phụ Liệu</th>
-                  <th>Trạng Thái</th>
-                  <th>Ngày Tạo</th>
-                  <th style={{ textAlign: 'center' }}>Thao Tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {receipts.map((receipt) => (
-                  <tr key={receipt._id}>
-                    <td style={{ fontFamily: 'ui-monospace, Consolas, monospace', fontWeight: '700', color: '#141210', whiteSpace: 'nowrap' }}>
-                      {receipt.ticketCode}
-                    </td>
-                    <td style={{ wordWrap: 'break-word', overflowWrap: 'break-word', whiteSpace: 'normal' }}>
-                      {receipt.receiptLines?.map((line, idx) => (
-                        <div key={idx} style={{ marginBottom: '6px', fontSize: '12.5px', lineHeight: '1.4' }}>
-                          <strong style={{ color: '#141210' }}>
-                            {line.rawMaterialId?.materialName || 'Vật tư không còn'}
-                          </strong>
-                          <span style={{ color: '#574F46', marginLeft: '6px' }}>
-                            {amount(line.acceptedQty)} {materialUnitLabel(line.rawMaterialId?.unit)}
-                          </span>
-                        </div>
-                      ))}
-                    </td>
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      <StatusBadge status={receipt.status} />
-                    </td>
-                    <td style={{ fontSize: '12.5px', color: '#574F46', whiteSpace: 'nowrap' }}>
-                      {receipt.createdAt ? new Date(receipt.createdAt).toLocaleDateString('vi-VN') : '—'}
-                    </td>
-                    <td style={{ textAlign: 'center' }}>
-                      <button
-                        className="wms-btn wms-btn-sm wms-btn-secondary"
-                        onClick={() => setTarget({ kind: 'receipt', id: receipt._id })}
-                      >
-                        <FileText size={13} />
-                        {['COMPLETED', 'CANCELLED'].includes(receipt.status) ? 'Xem' : 'Tiếp tục'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {!busy && receipts.length === 0 && (
-            <div className="wms-empty-state">
-              <Package size={48} style={{ color: '#C8B9A6' }} />
-              <p>Chưa có phiếu nhập nào.</p>
-            </div>
-          )}
-        </div>
-
         {/* YÊU CẦU TRẢ VẢI THỪA (UC-051) */}
-        <RemnantReturnReview locations={options.locations} />
+        <RemnantReturnReview
+          locations={options.locations}
+          filterStatus={filterStatus}
+          searchQuery={searchQuery}
+          onStatsChange={setRemnantStats}
+        />
 
       </div>
 

@@ -141,9 +141,6 @@ export default function WarehouseRequestDialog({ request, kind, onClose, onRecei
         {request.receiptCode ? ` · Phiếu nhập ${request.receiptCode}` : ''}</p>}
       {!inbound && <p>{request.purpose || request.note || 'Yêu cầu xuất kho'}
         {request.recipient ? ` · Người nhận: ${request.recipient}` : ''}</p>}
-      {!inbound && request.sourceDiscrepancies?.some((item) => item.status === 'OPEN') &&
-        <div role="alert">Sai lệch nguồn cây vải: {request.sourceDiscrepancies.filter((item) =>
-          item.status === 'OPEN').map((item) => `${item.sourceBarcode || 'Tem hỏng'}: ${item.reason}`).join('; ')}</div>}
       <div className="product-table-scroll"><table className="product-table">
         <thead><tr><th>Mã</th><th>Sản phẩm / vật tư</th><th>Số lượng</th><th>Thông tin</th></tr></thead>
         <tbody>{lines.map((line, index) => <tr key={`${line.code}-${index}`}>

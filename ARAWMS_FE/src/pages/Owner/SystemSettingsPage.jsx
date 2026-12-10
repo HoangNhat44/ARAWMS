@@ -37,6 +37,7 @@ function SettingsForm({ section, data, onDone }) {
   const [form, setForm] = useState(initial); const [resetKeys, setResetKeys] = useState({}); const [error, setError] = useState(''); const [saving, setSaving] = useState(false);
   /** Tạo ô nhập số với ràng buộc riêng cho từng ngưỡng cấu hình. */
   const numeric = (key, title, min, max, step = '1') => <WmsField key={key}>{title}<WmsInput type="number" required min={min} max={max} step={step} disabled={saving} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></WmsField>;
+  const currency = (key, title, min, max) => <WmsField key={key}>{title}<WmsInput type="currency" required min={min} max={max} disabled={saving} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></WmsField>;
   const submit = async (event) => {
     event.preventDefault(); setError('');
     const body = { expectedVersion: data.revision };
@@ -66,11 +67,11 @@ function SettingsForm({ section, data, onDone }) {
         <WmsField className="owner-checkbox"><WmsInput type="checkbox" checked={Boolean(resetKeys[key])} disabled={saving} onChange={(e) => setResetKeys({ ...resetKeys, [key]: e.target.checked })} />Bỏ khóa đã lưu trong cơ sở dữ liệu, dùng khóa môi trường nếu có</WmsField></div>)}
     </>}
     {section === 'fabric' && <>{numeric('defaultFabricLeftoverThresholdMeters', 'Chiều dài tối thiểu thu hồi (mét)', 0.01, 10000, '0.01')}<p>Vải dư từ ngưỡng này trở lên phải thu hồi với mã cuộn mới; dưới ngưỡng được phân loại phế liệu. Mặc định 2 mét.</p></>}
-    {section === 'inventory' && <><div className="owner-form-grid">{numeric('defaultFifoAgingAlertDays', 'Ngày cảnh báo tồn lâu mặc định', 1, 3650)}{numeric('minorStocktakeVarianceLimitQty', 'Giới hạn chênh lệch nhỏ theo số lượng', 0, 1e9, 'any')}{numeric('minorStocktakeVarianceLimitValue', 'Giới hạn chênh lệch nhỏ theo giá trị (đồng)', 0, 1e12, 'any')}</div><p>Chủ cửa hàng duyệt khi vượt một trong hai ngưỡng hoặc có kế hoạch xử lý hàng tồn lâu.</p></>}
+    {section === 'inventory' && <><div className="owner-form-grid">{numeric('defaultFifoAgingAlertDays', 'Ngày cảnh báo tồn lâu mặc định', 1, 3650)}{numeric('minorStocktakeVarianceLimitQty', 'Giới hạn chênh lệch nhỏ theo số lượng', 0, 1e9, 'any')}{currency('minorStocktakeVarianceLimitValue', 'Giới hạn chênh lệch nhỏ theo giá trị (đồng)', 0, 1e12)}</div><p>Chủ cửa hàng duyệt khi vượt một trong hai ngưỡng hoặc có kế hoạch xử lý hàng tồn lâu.</p></>}
     {section === 'returns' && <><p>Lỗi khách chịu phụ phí 10% giá trị hàng và phí vận chuyển nếu có. Lỗi sản xuất/giao sai hoàn 100% giá trị hàng, không khấu trừ phụ phí hoặc phí vận chuyển.</p>
       <div className="owner-form-grid">
         <WmsField>Phụ phí lỗi khách (%)<WmsInput readOnly type="number" value={10} /></WmsField>
-        {numeric('returnInboundShippingFee', 'Phí vận chuyển ĐVVC thu của cửa hàng (đồng/đơn)', 0, 10000000, '1000')}
+        {currency('returnInboundShippingFee', 'Phí vận chuyển ĐVVC thu của cửa hàng (đồng/đơn)', 0, 10000000)}
       </div>
       <WmsField>Nội dung bổ sung chính sách<WmsTextArea maxLength={2000} disabled={saving} value={form.returnPolicyNotes} onChange={(e) => setForm({ ...form, returnPolicyNotes: e.target.value })} /></WmsField></>}
     <WmsButton className="btn-ara-primary" disabled={saving}>{saving ? 'Đang lưu…' : 'Lưu nhóm cấu hình'}</WmsButton></form>;

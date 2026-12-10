@@ -15,4 +15,5 @@ export const ARASTORE_CLOUDINARY_FOLDERS = Object.freeze({
   returnInspectionVideos: `${ARASTORE_CLOUDINARY_ROOT}/video-hang-hoan`,
   returnInspectionVideoAssetFolder: 'Arastore/video-hang-hoan',
   chatAttachments: `${ARASTORE_CLOUDINARY_ROOT}/tep-tin-chat`,
+  materialInvoices: `${ARASTORE_CLOUDINARY_ROOT}/hoa-don-nhap-nguyen-phu-lieu`,
 });

@@ -8,8 +8,11 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Printer, ZoomIn } from 'lucide-react';
 import { materialStockService } from '../../services/materialStockService';
 import { materialUnitLabel } from '../../utils/materialUnits';
+import { code128Svg } from '../../utils/barcodePrint';
+import { printMaterialLabels } from '../../utils/materialLabelPrint';
 import '../../styles/finishedGoods.css';
 import '../../styles/warehouseReport.css';
 import '../../styles/defectWarehouse.css';
@@ -86,6 +89,43 @@ async function exportExcel(items) {
   URL.revokeObjectURL(url);
 }
 
+/** Ảnh barcode Code128 thu nhỏ; nhấn vào để phóng to. */
+function BarcodeThumb({ value, sublabel, onZoom }) {
+  if (!value) return '—';
+  let src = '';
+  try {
+    src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(code128Svg(value))}`;
+  } catch {
+    return <code>{value}</code>;
+  }
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <code>{value}</code>
+        {sublabel && <small style={{ color: '#71675c', fontSize: 11 }}>· {sublabel}</small>}
+      </div>
+      <button
+        type="button"
+        onClick={onZoom}
+        title="Nhấn để phóng to barcode"
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 5,
+          padding: '3px 6px',
+          background: '#FFFFFF',
+          border: '1px solid #DFD5C8',
+          borderRadius: 6,
+          cursor: 'pointer',
+        }}
+      >
+        <img src={src} alt={value} style={{ height: 26, width: 'auto', maxWidth: 118, display: 'block' }} />
+        <ZoomIn size={12} style={{ color: '#8A6A46', flexShrink: 0 }} />
+      </button>
+    </div>
+  );
+}
+
 /** UC-043 - Ngăn chi tiết một mã: cuộn vải / lô phụ liệu, phân bổ theo ô kệ và lịch sử nhập – xuất. */
 function MaterialDrawer({ materialId, onClose }) {
   const [detail, setDetail] = useState(null);
@@ -94,11 +134,12 @@ function MaterialDrawer({ materialId, onClose }) {
   const [range, setRange] = useState({ from: '', to: '' });
   const [historyPage, setHistoryPage] = useState(1);
   const [error, setError] = useState('');
+  const [zoomed, setZoomed] = useState(null);
 
   // UC-043 - Tải chi tiết cuộn / lô và phân bổ vị trí khi mở ngăn
   useEffect(() => {
     let cancelled = false;
-    setDetail(null); setError(''); setTab('pieces'); setHistory(null); setHistoryPage(1);
+    setDetail(null); setError(''); setTab('pieces'); setHistory(null); setHistoryPage(1); setZoomed(null);
     materialStockService.detail(materialId)
       .then((response) => { if (!cancelled) setDetail(response.data); })
       .catch((requestError) => { if (!cancelled) setError(requestError.message); });
@@ -117,6 +158,30 @@ function MaterialDrawer({ materialId, onClose }) {
 
   const material = detail?.material;
   const isFabric = material?.materialType === 'FABRIC';
+  const buildLabel = (row, isRoll) => ({
+    barcode: isRoll ? row.rollBarcode : row.lotBarcode,
+    materialCode: material?.materialCode || '',
+    materialName: material?.materialName || '',
+    supplierName: row.supplierName || material?.supplierName || 'Chưa xác định',
+    color: material?.color || '',
+    widthCm: isRoll ? (row.widthCm || material?.widthCm) : material?.widthCm,
+    lotOrRollCode: isRoll
+      ? [row.supplierRollCode, row.supplierLotCode].filter(Boolean).join(' · ')
+      : (row.supplierLotCode || ''),
+    receivedAt: row.inboundAt,
+    locationCodes: isRoll
+      ? (row.locationCode ? [row.locationCode] : [])
+      : (row.locations || []).map((l) => l.locationCode).filter(Boolean),
+    quality: (isRoll ? row.status === 'DEFECTIVE' : row.quality === 'REJECTED') ? 'REJECTED' : 'ACCEPTED',
+  });
+  const printOne = (label) => {
+    try {
+      setError('');
+      printMaterialLabels([label]);
+    } catch (printError) {
+      setError(printError.message || 'Không mở được cửa sổ in tem.');
+    }
+  };
   const tabs = [
     { key: 'pieces', label: isFabric ? `Cuộn vải (${detail?.rolls.length ?? 0})` : `Lô phụ liệu (${detail?.lots.length ?? 0})` },
     { key: 'locations', label: `Theo vị trí (${detail?.byLocation.length ?? 0})` },
@@ -150,27 +215,71 @@ function MaterialDrawer({ materialId, onClose }) {
 
         {/* UC-043 - Cuộn vải theo FIFO: cuộn nhập trước đứng trên, cuộn quá hạn tồn được tô đỏ */}
         {tab === 'pieces' && isFabric && <Table rows={detail.rolls} empty="Không còn cuộn vải nào trong kho." columns={[
-          ['Mã cuộn', (row) => <code>{row.rollBarcode}</code>],
-          ['Cuộn / lô NCC', (row) => [row.supplierRollCode, row.supplierLotCode].filter(Boolean).join(' · ') || '—'],
-          ['Còn / ban đầu (m)', (row) => `${nf(row.remainingMeters)} / ${nf(row.initialMeters)}`, true],
-          ['Kg', (row) => (row.remainingKg != null ? nf(row.remainingKg) : '—'), true],
-          ['Khổ (cm)', (row) => (row.widthCm ? nf(row.widthCm) : '—'), true],
+          ['Cây vải & Barcode', (row) => {
+            const label = buildLabel(row, true);
+            const supplierCode = [row.supplierRollCode, row.supplierLotCode].filter(Boolean).join(' · ');
+            return <BarcodeThumb value={row.rollBarcode} sublabel={supplierCode} onZoom={() => setZoomed({ label, extra: `${nf(row.remainingMeters)} / ${nf(row.initialMeters)} m · Vị trí: ${row.locationCode || 'Chưa lên kệ'}` })} />;
+          }],
+          ['Còn / ban đầu', (row) => (
+            <div>
+              <strong>{nf(row.remainingMeters)} / {nf(row.initialMeters)} m</strong>
+              {row.widthCm && <small style={{ display: 'block', color: '#71675c', fontSize: 11 }}>Khổ {nf(row.widthCm)} cm</small>}
+            </div>
+          ), true],
           ['Vị trí', (row) => row.locationCode || 'Chưa lên kệ'],
-          ['Ngày nhập', (row) => date(row.inboundAt)],
-          ['Số ngày', (row) => <span className={row.isAging ? 'rms-aging' : ''}>{row.ageDays ?? '—'}</span>, true],
+          ['Ngày nhập', (row) => (
+            <div>
+              <div>{date(row.inboundAt)}</div>
+              <small className={row.isAging ? 'rms-aging' : ''} style={{ fontSize: 11, color: row.isAging ? undefined : '#71675c' }}>
+                {row.ageDays != null ? `${row.ageDays} ngày` : '—'}
+              </small>
+            </div>
+          )],
           ['Trạng thái', (row) => `${ROLL_STATUS[row.status] || row.status}${row.isRemnant ? ' · vải thừa' : ''}`],
+          ['Thao tác', (row) => (
+            <button
+              type="button"
+              className="btn-ara-secondary"
+              onClick={() => printOne(buildLabel(row, true))}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '5px 9px', fontSize: 12, whiteSpace: 'nowrap' }}
+            >
+              <Printer size={13} /> In tem
+            </button>
+          ), true],
         ]} />}
         {/* UC-043 - Lô phụ liệu theo FIFO kèm các ô kệ đang chứa lô và phần chưa lên kệ */}
         {tab === 'pieces' && !isFabric && <Table rows={detail.lots} empty="Không còn lô phụ liệu nào trong kho." columns={[
-          ['Mã lô', (row) => <code>{row.lotBarcode}</code>],
-          ['Lô NCC', (row) => row.supplierLotCode || '—'],
-          ['Còn / ban đầu', (row) => `${nf(row.remainingQty)} / ${qty(row.initialQty, material.unit)}`, true],
-          ['Chất lượng', (row) => QUALITY[row.quality] || row.quality || '—'],
+          ['Lô & Barcode', (row) => {
+            const label = buildLabel(row, false);
+            return <BarcodeThumb value={row.lotBarcode} sublabel={row.supplierLotCode || ''} onZoom={() => setZoomed({ label, extra: `${nf(row.remainingQty)} / ${qty(row.initialQty, material.unit)}` })} />;
+          }],
+          ['Còn / ban đầu', (row) => (
+            <div>
+              <strong>{nf(row.remainingQty)} / {qty(row.initialQty, material.unit)}</strong>
+              {row.quality && <small style={{ display: 'block', color: '#71675c', fontSize: 11 }}>{QUALITY[row.quality] || row.quality}</small>}
+            </div>
+          ), true],
           ['Vị trí', (row) => [...row.locations.map((item) => `${item.locationCode} (${nf(item.quantity)})`),
             ...(row.unplacedQty > 0 ? [`Chưa lên kệ (${nf(row.unplacedQty)})`] : [])].join(', ') || '—'],
-          ['Ngày nhập', (row) => date(row.inboundAt)],
-          ['Số ngày', (row) => <span className={row.isAging ? 'rms-aging' : ''}>{row.ageDays ?? '—'}</span>, true],
+          ['Ngày nhập', (row) => (
+            <div>
+              <div>{date(row.inboundAt)}</div>
+              <small className={row.isAging ? 'rms-aging' : ''} style={{ fontSize: 11, color: row.isAging ? undefined : '#71675c' }}>
+                {row.ageDays != null ? `${row.ageDays} ngày` : '—'}
+              </small>
+            </div>
+          )],
           ['Trạng thái', (row) => LOT_STATUS[row.status] || row.status],
+          ['Thao tác', (row) => (
+            <button
+              type="button"
+              className="btn-ara-secondary"
+              onClick={() => printOne(buildLabel(row, false))}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '5px 9px', fontSize: 12, whiteSpace: 'nowrap' }}
+            >
+              <Printer size={13} /> In tem
+            </button>
+          ), true],
         ]} />}
         {/* UC-043 - Tổng lượng của mã trên từng ô kệ */}
         {tab === 'locations' && <Table rows={detail.byLocation} empty="Mã này chưa nằm trên ô kệ nào." columns={[
@@ -201,6 +310,73 @@ function MaterialDrawer({ materialId, onClose }) {
         </>}
       </>}
     </aside>
+    {zoomed && (
+      <div
+        role="presentation"
+        onMouseDown={(event) => { if (event.target === event.currentTarget) setZoomed(null); }}
+        style={{
+          position: 'fixed',
+          inset: 0,
+          background: 'rgba(15, 23, 42, 0.55)',
+          zIndex: 10020,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 16,
+        }}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Phóng to barcode ${zoomed.label.barcode}`}
+          style={{
+            width: 'min(520px, 100%)',
+            background: '#FFFFFF',
+            borderRadius: 14,
+            padding: '1.25rem 1.4rem',
+            boxShadow: '0 24px 60px rgba(0,0,0,0.28)',
+            display: 'grid',
+            gap: 12,
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '1.05rem' }}>
+                {zoomed.label.materialCode} · {zoomed.label.materialName}
+              </h3>
+              <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: '#64748B' }}>
+                {zoomed.extra}
+              </p>
+            </div>
+            <button type="button" className="wr-close" aria-label="Đóng" onClick={() => setZoomed(null)}>×</button>
+          </div>
+          <div style={{
+            padding: '16px 14px',
+            borderRadius: 10,
+            border: '1px solid #E5DDD2',
+            background: '#FFFFFF',
+            textAlign: 'center',
+          }}>
+            <img
+              src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(code128Svg(zoomed.label.barcode))}`}
+              alt={zoomed.label.barcode}
+              style={{ width: '100%', maxWidth: 440, height: 'auto', display: 'block', margin: '0 auto' }}
+            />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button type="button" className="btn-ara-secondary" onClick={() => setZoomed(null)}>Đóng</button>
+            <button
+              type="button"
+              className="btn-ara-primary"
+              onClick={() => printOne(zoomed.label)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <Printer size={15} /> In tem
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
   </div>;
 }
 

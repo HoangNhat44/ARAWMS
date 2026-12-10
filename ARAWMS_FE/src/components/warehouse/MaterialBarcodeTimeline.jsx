@@ -53,14 +53,14 @@ export default function MaterialBarcodeTimeline() {
     }
   };
   const { videoRef, cameraOn, startCamera, stopCamera } = useBarcodeCamera({
-    onScan: (value) => lookup(value), onError: setError, stopAfterScan: true,
+    onScan: (value) => lookup(value), onError: setError, stopAfterScan: false, duplicateWindowMs: 2500,
   });
 
   return <section className="fg-stock-card rms-trace" aria-label="Tra cứu barcode nguyên phụ liệu">
     <div className="rms-trace-head">
       <div><h2>Truy vết barcode</h2><p>Quét hoặc nhập barcode cây vải / lô phụ liệu để xem hành trình trong kho.</p></div>
       <form className="rms-trace-form" onSubmit={(event) => { event.preventDefault(); lookup(); }}>
-        <input value={code} placeholder="VD: RM-ROLL-NISUA-A01" aria-label="Barcode"
+        <input value={code} placeholder="VD: CV-VN-001-C001" aria-label="Barcode"
           onChange={(event) => setCode(event.target.value.toUpperCase())} />
         <button type="submit" className="btn-ara-primary" disabled={busy || !code.trim()}><Search size={15} /> {busy ? 'Đang tra…' : 'Tra cứu'}</button>
         <button type="button" className="btn-ara-secondary" onClick={cameraOn ? stopCamera : startCamera}>
@@ -97,6 +97,9 @@ export function MaterialTimelineResult({ data, onLookup }) {
           <div><dt>Nhà cung cấp</dt><dd>{item.supplierName || '—'}</dd></div>
           <div><dt>Ngày nhập (FIFO)</dt><dd>{item.receivedAt ? dateTime(item.receivedAt) : '—'}</dd></div>
           {item.parentBarcode && <div><dt>Tách từ cây</dt><dd><button type="button" className="rms-trace-link" onClick={() => lookup(item.parentBarcode)}>{item.parentBarcode}</button></dd></div>}
+          {item.mergedIntoBarcode && <div><dt>Đã gộp vào cây</dt><dd><button type="button" className="rms-trace-link" onClick={() => lookup(item.mergedIntoBarcode)}>{item.mergedIntoBarcode}</button>{item.mergedIntoRequestCode ? ` (${item.mergedIntoRequestCode})` : ''}</dd></div>}
+          {item.mergedSourceBarcodes?.length > 0 && <div><dt>Gộp từ các cây</dt><dd style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{item.mergedSourceBarcodes.map((code) =>
+            <button key={code} type="button" className="rms-trace-link" onClick={() => lookup(code)}>{code}</button>)}</dd></div>}
           {item.children.length > 0 && <div><dt>Cây vải thừa tách ra</dt><dd>{item.children.map((c) =>
             <button key={c.barcode} type="button" className="rms-trace-link" onClick={() => lookup(c.barcode)}>{c.barcode}</button>)}</dd></div>}
         </dl>

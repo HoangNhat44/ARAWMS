@@ -14,9 +14,8 @@ import {
   listRemnantRecoveryHistory,
   getSystemThreshold,
 } from './remnantRecovery.service.js';
-import { lookupRemnantSources, submitRemnantReturn, listRemnantReturns,
-  confirmRemnantReturn, reportRemnantDiscrepancy, closeRemnantReturn,
-  reportUnidentifiedReturnSource } from './remnantReturn.service.js';
+import { lookupRemnantSources, submitRemnantReturn, submitMergedRemnantReturn, listRemnantReturns,
+  confirmRemnantReturn, reportRemnantDiscrepancy, closeRemnantReturn } from './remnantReturn.service.js';
 import {
   validateCreateOutboundRequest,
 } from './remnantRecovery.validation.js';
@@ -67,11 +66,14 @@ export const recordCutting = run('Đã ghi nhận cắt vải & xử lý thu h�
   return submitRemnantReturn(req.body, req.user);
 });
 
+// UC-050: Gom nhiều cây vải thừa cùng mã NPL thành 1 yêu cầu nhập lại với 1 barcode đại diện
+export const recordMergedCutting = run('Đã gom vải thừa & gửi yêu cầu thu hồi', async (req) => {
+  return submitMergedRemnantReturn(req.body, req.user);
+});
+
 // UC-049: Tra cứu nguồn cây vải từ mã vạch đã nhập/quét (FT-04)
 export const lookupReturnSource = run('Nguồn cây vải và các lần xuất', async (req) =>
   lookupRemnantSources(req.query.barcode, req.query.outboundTicketId));
-export const reportUnknownReturnSource = run('Đã báo sai lệch nguồn cây vải', async (req) =>
-  reportUnidentifiedReturnSource(req.params.id, req.body.barcode, req.body.reason, req.user));
 export const listReturnRequests = run('Yêu cầu nhập lại vải thừa', async (req) => listRemnantReturns(req.user));
 export const confirmReturnRequest = run('Đã xác nhận nhập lại vải thừa', async (req) =>
   confirmRemnantReturn(req.params.id, req.body, req.user));

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { formatMaterialUnit } from '../../utils/materialUnits';
+import { extractInboundLineRolls } from '../../utils/fabricRollDisplay';
 import {
   AlertCircle,
   AlertTriangle,
@@ -1879,7 +1880,7 @@ const InboundPlanningPage = () => {
                           )}
                         </td>
 
-                        {/* 4. Tổng quy mô & Chi tiết đợt */}
+                        {/* 4. Tổng quy mô & Chi tiết đợt / từng cây vải */}
                         <td>
                           <div style={{ fontWeight: 600 }}>
                             Tổng: {Number(totalQty).toLocaleString('vi-VN')} {primaryUnit}
@@ -1899,6 +1900,25 @@ const InboundPlanningPage = () => {
                               {plan.batchTitle || `${plan.expectedItems?.length || 0} loại nguyên phụ liệu`}
                             </div>
                           )}
+                          {(() => {
+                            const rollChips = (plan.expectedItems || []).flatMap((it, itIdx) => {
+                              const unitLbl = formatMaterialUnit(it.unitSnapshot || it.rawMaterialId?.unit || primaryUnit);
+                              return extractInboundLineRolls(it).map((r, rIdx) => ({
+                                key: `${itIdx}-${r.code}-${rIdx}`,
+                                label: `${r.code}: ${Number(r.qty || 0).toLocaleString('vi-VN')} ${unitLbl}`,
+                              }));
+                            });
+                            if (!rollChips.length) return null;
+                            return (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' }}>
+                                {rollChips.map((chip) => (
+                                  <span key={chip.key} style={{ fontSize: '11px', padding: '1px 6px', borderRadius: '4px', background: '#f5efe6', border: '1px solid #e2d5c3', color: '#473d33', fontFamily: 'ui-monospace, Consolas, monospace' }}>
+                                    {chip.label}
+                                  </span>
+                                ))}
+                              </div>
+                            );
+                          })()}
                         </td>
 
                         {/* 5. Trạng thái KCS */}

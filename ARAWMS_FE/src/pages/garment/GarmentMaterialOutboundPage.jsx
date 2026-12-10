@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { garmentTechnicalService } from '../../services/garmentTechnicalService';
 import { formatUnitVi, formatStatusVi, translateColorVi } from '../../utils/garmentDisplayVi';
+import { extractOutboundLineRolls } from '../../utils/fabricRollDisplay';
 
 // UC-047 - Dòng phụ liệu trống của phiếu yêu cầu xuất (phụ liệu nhập số lượng; vải chọn theo cây ở phần riêng).
 const emptyLine = () => ({ rawMaterialId: '', quantity: '', note: '' });
@@ -93,8 +94,6 @@ export default function GarmentMaterialOutboundPage() {
   const [fabricSearch, setFabricSearch] = useState('');
   // UC-047 - Số lượng xuất dự kiến (dùng để cắt) của từng cây vải đã chọn: { [rollId]: '12.5' }
   const [expectedQty, setExpectedQty] = useState({});
-  // UC-047 - Số lượng cần xuất theo từng loại vải, dùng để tự chọn cây theo FIFO: { [rawMaterialId]: '15' }
-  const [needQty, setNeedQty] = useState({});
 
   // Modal detail
   const [viewingTicket, setViewingTicket] = useState(null);
@@ -205,40 +204,6 @@ export default function GarmentMaterialOutboundPage() {
     });
   };
 
-  // UC-047 - Gợi ý FIFO theo số lượng cần xuất của một loại vải: lấy lần lượt từ cây nhập kho sớm nhất,
-  // cây nào dùng hết thì dự kiến = chiều dài cây, cây cuối chỉ dự kiến phần còn thiếu (ví dụ cần 15 m:
-  // cây cũ nhất 10 m dự kiến 10 m, cây cũ nhì 10 m dự kiến 5 m). Kỹ thuật viên vẫn sửa tay được sau đó.
-  const handleNeedQtyChange = (material, value) => {
-    const materialId = String(material._id);
-    setNeedQty((prev) => ({ ...prev, [materialId]: value }));
-    const need = Number(value);
-    const rolls = material.rolls || [];
-    const oldIds = rollSelection[materialId] || [];
-    if (value === '' || !Number.isFinite(need) || need <= 0) {
-      setRollSelection((prev) => ({ ...prev, [materialId]: [] }));
-      setExpectedQty((prev) => { const next = { ...prev }; oldIds.forEach((x) => delete next[x]); return next; });
-      return;
-    }
-    const fifo = [...rolls].sort((a, b) => new Date(a.fifoInboundTimestamp || 0) - new Date(b.fifoInboundTimestamp || 0));
-    let remaining = Math.round(need * 1000) / 1000;
-    const ids = [];
-    const estimates = {};
-    for (const roll of fifo) {
-      if (remaining <= 0) break;
-      const use = Math.round(Math.min(remaining, Number(roll.availableLength)) * 1000) / 1000;
-      if (use <= 0) continue;
-      ids.push(String(roll._id));
-      estimates[String(roll._id)] = String(use);
-      remaining = Math.round((remaining - use) * 1000) / 1000;
-    }
-    setRollSelection((prev) => ({ ...prev, [materialId]: ids }));
-    setExpectedQty((prev) => {
-      const next = { ...prev };
-      oldIds.forEach((x) => delete next[x]);
-      return { ...next, ...estimates };
-    });
-  };
-
   // UC-047 - Đóng form tạo yêu cầu và xóa các lựa chọn đang nhập
   const resetCreateForm = () => {
     setShowCreateModal(false);
@@ -247,7 +212,6 @@ export default function GarmentMaterialOutboundPage() {
     setRollSelection({});
     setFabricSearch('');
     setExpectedQty({});
-    setNeedQty({});
   };
 
   // UC-047 - Gửi phiếu yêu cầu xuất NPL tới Quản lý kho: mỗi loại vải có cây được chọn thành một dòng,
@@ -304,7 +268,7 @@ export default function GarmentMaterialOutboundPage() {
 
       const res = await garmentTechnicalService.remnant.createOutboundRequest(payload);
       const created = res.data?.data || res.data;
-      const rollCount = fabricLines.reduce((sum, l) => sum + l.rollIds.length, 0);
+      const rollCount = fabricLines.reduce((sum, l) => sum + (l.rolls?.length || 0), 0);
       setNotice(`✓ Đã tạo Phiếu yêu cầu xuất "${created.ticketCode}"${rollCount ? ` (${rollCount} cây vải)` : ''} gửi Quản lý kho!`);
       resetCreateForm();
       loadData();
@@ -345,7 +309,7 @@ export default function GarmentMaterialOutboundPage() {
 
   return (
     <div className="ara-page" style={{ padding: '1.5rem', maxWidth: '1400px', margin: '0 auto' }}>
-      {/* Toast Messages */}
+      {/* Toast Messages — luôn nổi lên trên popup/modal */}
       {notice && (
         <div style={{
           position: 'fixed',
@@ -355,11 +319,11 @@ export default function GarmentMaterialOutboundPage() {
           color: '#FFFFFF',
           padding: '12px 18px',
           borderRadius: '8px',
-          boxShadow: '0 8px 24px rgba(0,0,0,0.15)',
+          boxShadow: '0 8px 24px rgba(0,0,0,0.2)',
           display: 'flex',
           alignItems: 'center',
           gap: '10px',
-          zIndex: 9999,
+          zIndex: 10050,
           fontSize: '0.9rem',
           fontWeight: 600,
         }}>
@@ -369,7 +333,7 @@ export default function GarmentMaterialOutboundPage() {
       )}
 
       {error && (
-        <div style={{
+        <div role="alert" style={{
           position: 'fixed',
           bottom: '24px',
           right: '24px',
@@ -377,11 +341,11 @@ export default function GarmentMaterialOutboundPage() {
           color: '#FFFFFF',
           padding: '12px 18px',
           borderRadius: '8px',
-          boxShadow: '0 8px 24px rgba(0,0,0,0.15)',
+          boxShadow: '0 8px 24px rgba(0,0,0,0.2)',
           display: 'flex',
           alignItems: 'center',
           gap: '10px',
-          zIndex: 9999,
+          zIndex: 10050,
           fontSize: '0.9rem',
           fontWeight: 600,
         }}>
@@ -518,12 +482,28 @@ export default function GarmentMaterialOutboundPage() {
                       </div>
                     </td>
                     <td style={{ padding: '1rem' }}>
-                      <div>
-                        <strong>{t.lines?.length || 0} loại</strong> ({totalItems} mét/chiếc)
-                      </div>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--ara-text-muted)', marginTop: '0.2rem' }}>
-                        {t.lines?.slice(0, 2).map((l) => `${l.materialName || l.materialCode} (${l.quantity} ${formatUnitVi(l.unit)})`).join(', ')}
-                        {t.lines?.length > 2 && ' ...'}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                        {(t.lines || []).map((l, lIdx) => {
+                          const rolls = extractOutboundLineRolls(l);
+                          const unitLbl = formatUnitVi(l.unit);
+                          return (
+                            <div key={l.rawMaterialId || lIdx} style={{ fontSize: '0.82rem', lineHeight: 1.35 }}>
+                              <strong>{l.materialName || l.materialCode}</strong>
+                              {rolls.length > 0 ? (
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+                                  {rolls.map((r, rIdx) => (
+                                    <span key={`${r.code}-${rIdx}`} style={{ fontSize: '0.74rem', padding: '1px 6px', borderRadius: 4, background: '#f5efe6', border: '1px solid #e2d5c3', color: '#473d33', fontFamily: 'ui-monospace, Consolas, monospace' }}>
+                                      {r.code}: <strong>{r.qty} {unitLbl}</strong>
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span style={{ color: 'var(--ara-text-muted)', marginLeft: 4 }}>({l.quantity} {unitLbl})</span>
+                              )}
+                            </div>
+                          );
+                        })}
+                        {!(t.lines || []).length && <span>0 loại</span>}
                       </div>
                     </td>
                     <td style={{ padding: '1rem' }}>
@@ -823,39 +803,10 @@ export default function GarmentMaterialOutboundPage() {
                                   {selectedIds.length === rolls.length ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}
                                 </button>
                               )}
-                            </div>
-                          </div>
-
-                          {/* UC-047 - Nhập số lượng cần xuất: hệ thống tự chọn cây theo FIFO (cũ nhất trước) và chia số dự kiến cho từng cây */}
-                          {rolls.length > 0 && (() => {
-                            const rawNeed = needQty[matId] ?? '';
-                            const need = Number(rawNeed);
-                            const short = rawNeed !== '' && Number.isFinite(need) && need > Number(mat.availableRollLength || 0) + 0.0001;
-                            return (
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--ara-border)', fontSize: '0.82rem' }}>
-                                <label style={{ fontWeight: 600, color: 'var(--ara-noir)' }}>Số lượng cần xuất</label>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                                  <input
-                                    type="number"
-                                    min="0.1"
-                                    step="0.1"
-                                    placeholder="VD: 15"
-                                    value={rawNeed}
-                                    onChange={(e) => handleNeedQtyChange(mat, e.target.value)}
-                                    style={{ width: '120px', padding: '0.4rem 0.6rem', border: `1px solid ${short ? '#c5221f' : 'var(--ara-border)'}`, borderRadius: 'var(--radius-sm)', fontSize: '0.85rem' }}
-                                  />
-                                  <span style={{ color: 'var(--ara-text-muted)' }}>{formatUnitVi(mat.unit)}</span>
                                 </div>
-                                <span style={{ color: short ? '#c5221f' : 'var(--ara-text-muted)', fontSize: '0.76rem' }}>
-                                  {short
-                                    ? `Chỉ còn ${mat.availableRollLength} ${formatUnitVi(mat.unit)} khả dụng: đã chọn hết các cây`
-                                    : 'Tự chọn cây theo FIFO (nhập kho sớm nhất trước); có thể sửa tay bên dưới'}
-                                </span>
                               </div>
-                            );
-                          })()}
 
-                          {/* UC-047 - Tổng hợp các cây đã chọn: tổng chiều dài, tổng xuất dự kiến và tổng vải thừa dự kiến (cộng theo từng cây) */}
+                              {/* UC-047 - Tổng hợp các cây đã chọn: tổng chiều dài, tổng xuất dự kiến và tổng vải thừa dự kiến (cộng theo từng cây) */}
                           {selectedIds.length > 0 && (() => {
                             const selectedRolls = rolls.filter((r) => selectedIds.includes(String(r._id)));
                             const filled = selectedRolls.filter((r) => rollEstimate(r).remnant != null);

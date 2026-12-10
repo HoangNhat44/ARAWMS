@@ -5,6 +5,8 @@
  *              thực hiện nghiệm thu KCS từng đợt hoặc toàn bộ, đối soát số lượng và lập phiếu yêu cầu nhập kho gửi Quản lý kho duyệt.
  */
 import React, { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { extractInboundLineRolls } from '../../utils/fabricRollDisplay';
 import {
   ClipboardCheck,
   CheckCircle2,
@@ -37,9 +39,15 @@ import {
 import garmentTechnicalService from '../../services/garmentTechnicalService';
 import { formatStatusVi, formatUnitVi, translateColorVi } from '../../utils/garmentDisplayVi';
 import { useRealtimeRefresh } from '../../hooks/useRealtimeRefresh';
+import DirectMaterialInboundModal from '../../components/garment/DirectMaterialInboundModal';
 
 export default function MaterialInboundVerificationPage() {
-  const [activeTab, setActiveTab] = useState('PLANS'); // 'PLANS' | 'REQUESTS'
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTabParam = searchParams.get('tab');
+  const initialTicketIdParam = searchParams.get('ticketId') || '';
+  const handledTicketIdRef = React.useRef('');
+  const [activeTab, setActiveTab] = useState(initialTabParam === 'REQUESTS' ? 'REQUESTS' : 'PLANS'); // 'PLANS' | 'REQUESTS'
+  const [detailLightboxUrl, setDetailLightboxUrl] = useState(null);
   const [loading, setLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [plans, setPlans] = useState([]);
@@ -95,21 +103,15 @@ export default function MaterialInboundVerificationPage() {
 
   // Modal: Direct Request
   const [showDirectModal, setShowDirectModal] = useState(false);
-  const [directForm, setDirectForm] = useState({
-    supplierId: '',
-    supplierName: '',
-    contractId: '',
-    supplierDeliveryCode: '',
-    note: '',
-    items: [{ rawMaterialId: '', acceptedQty: 1, rejectedQty: 0, defectReason: '' }],
-  });
 
   // Notification message
   const [alertBanner, setAlertBanner] = useState(null);
+  const alertTimerRef = React.useRef(null);
 
   const showAlert = (type, message) => {
     setAlertBanner({ type, message });
-    setTimeout(() => setAlertBanner(null), 6000);
+    if (alertTimerRef.current) clearTimeout(alertTimerRef.current);
+    alertTimerRef.current = setTimeout(() => setAlertBanner(null), 6000);
   };
 
   const showModalAlert = (type, message) => {
@@ -160,6 +162,16 @@ export default function MaterialInboundVerificationPage() {
         });
         if (res?.data) {
           setRequests(res.data || []);
+          if (initialTicketIdParam && handledTicketIdRef.current !== initialTicketIdParam) {
+            const matched = (res.data || []).find((t) => String(t._id) === String(initialTicketIdParam));
+            if (matched) {
+              handledTicketIdRef.current = initialTicketIdParam;
+              setSelectedTicketForDetail(matched);
+              const nextParams = new URLSearchParams(searchParams);
+              nextParams.delete('ticketId');
+              setSearchParams(nextParams, { replace: true });
+            }
+          }
         }
       }
     } catch (err) {
@@ -168,6 +180,12 @@ export default function MaterialInboundVerificationPage() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (initialTabParam === 'REQUESTS' || initialTicketIdParam) {
+      setActiveTab('REQUESTS');
+    }
+  }, [initialTabParam, initialTicketIdParam]);
 
   useEffect(() => {
     fetchData();
@@ -643,50 +661,6 @@ export default function MaterialInboundVerificationPage() {
     }
   };
 
-  // Submit Direct Inbound Request
-  const submitDirectRequest = async () => {
-    const typedSupplierName = directForm.supplierName.trim();
-    if (!directForm.supplierId && !typedSupplierName) {
-      showAlert('error', 'Vui lòng nhập Nhà cung cấp (gõ tên mới hoặc chọn từ gợi ý)');
-      return;
-    }
-    const validItems = directForm.items.filter((it) => it.rawMaterialId && (Number(it.acceptedQty) > 0 || Number(it.rejectedQty) > 0));
-    if (!validItems.length) {
-      showAlert('error', 'Vui lòng chọn ít nhất một nguyên phụ liệu có số lượng');
-      return;
-    }
-
-    setActionLoading(true);
-    try {
-      const res = await garmentTechnicalService.inbound.createRequest({
-        // Chọn NCC trong danh mục thì gửi supplierId; nhập tên mới thì gửi supplierName (không kèm hợp đồng).
-        supplierId: directForm.supplierId || undefined,
-        supplierName: directForm.supplierId ? undefined : typedSupplierName,
-        contractId: directForm.supplierId ? directForm.contractId || undefined : undefined,
-        supplierDeliveryCode: directForm.supplierDeliveryCode,
-        note: directForm.note,
-        items: validItems,
-      });
-
-      showAlert('success', `Đã tạo phiếu yêu cầu nhập kho ${res?.data?.ticketCode} gửi Quản lý kho thành công!`);
-      setShowDirectModal(false);
-      setDirectForm({
-        supplierId: '',
-        supplierName: '',
-        contractId: '',
-        supplierDeliveryCode: '',
-        note: '',
-        items: [{ rawMaterialId: '', acceptedQty: 1, rejectedQty: 0, defectReason: '' }],
-      });
-      if (activeTab === 'REQUESTS') fetchData();
-      else setActiveTab('REQUESTS');
-    } catch (err) {
-      showAlert('error', err.message || 'Lỗi khi tạo yêu cầu nhập kho');
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
   // Status badge renderers
   const renderPlanStatusBadge = (plan) => {
     if (plan.status === 'RESOLVED_SUPERSEDED' || plan.contractId?.status === 'SUPERSEDED' || plan.contractId?.isLatestVersion === false) {
@@ -766,28 +740,36 @@ export default function MaterialInboundVerificationPage() {
 
   return (
     <div style={{ maxWidth: '1440px', margin: '0 auto', padding: '1.75rem 1.25rem', width: '100%', minHeight: '85vh' }}>
-      {/* Alert Notification */}
+      {/* Alert Notification — luôn nổi lên trên mọi popup/modal */}
       {alertBanner && (
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.75rem',
-          padding: '0.9rem 1.2rem',
-          borderRadius: 'var(--radius-md)',
-          marginBottom: '1.25rem',
-          background: alertBanner.type === 'error' ? '#FDF2F2' : '#F1F8F5',
-          border: `1px solid ${alertBanner.type === 'error' ? '#F87171' : '#34D399'}`,
-          color: alertBanner.type === 'error' ? '#991B1B' : '#065F46',
-          fontSize: '0.92rem',
-          fontWeight: 500,
-          boxShadow: 'var(--ara-shadow-sm)',
-        }}>
-          {alertBanner.type === 'error' ? <ShieldAlert size={20} /> : <CheckCircle2 size={20} />}
+        <div
+          role="alert"
+          style={{
+            position: 'fixed',
+            top: '1.25rem',
+            right: '1.25rem',
+            zIndex: 10050,
+            maxWidth: '520px',
+            width: 'calc(100vw - 2.5rem)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.75rem',
+            padding: '0.9rem 1.2rem',
+            borderRadius: 'var(--radius-md)',
+            background: alertBanner.type === 'error' ? '#FDF2F2' : '#F1F8F5',
+            border: `1px solid ${alertBanner.type === 'error' ? '#F87171' : '#34D399'}`,
+            color: alertBanner.type === 'error' ? '#991B1B' : '#065F46',
+            fontSize: '0.92rem',
+            fontWeight: 500,
+            boxShadow: '0 10px 30px rgba(0, 0, 0, 0.18)',
+          }}
+        >
+          {alertBanner.type === 'error' ? <ShieldAlert size={20} style={{ flexShrink: 0 }} /> : <CheckCircle2 size={20} style={{ flexShrink: 0 }} />}
           <div style={{ flex: 1 }}>{alertBanner.message}</div>
           <button
             type="button"
             onClick={() => setAlertBanner(null)}
-            style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'inherit' }}
+            style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'inherit', flexShrink: 0 }}
           >
             <X size={16} />
           </button>
@@ -1493,9 +1475,25 @@ export default function MaterialInboundVerificationPage() {
                                             </td>
                                             <td style={{ padding: '0.75rem 0.9rem' }}>
                                               <div style={{ fontWeight: 600 }}>{bItems.length} loại vật tư</div>
-                                              <div style={{ fontSize: '0.73rem', color: 'var(--ara-text-muted)' }}>
-                                                {bItems.slice(0, 2).map((it) => `${it.rawMaterialId?.materialName || 'Vật tư'}: ${it.plannedQty || 0} ${formatUnitVi(it.rawMaterialId?.unit)}`).join(', ')}
-                                                {bItems.length > 2 ? '...' : ''}
+                                              <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', marginTop: '3px' }}>
+                                                {bItems.map((it, itIdx) => {
+                                                  const rolls = extractInboundLineRolls(it);
+                                                  const unitLbl = formatUnitVi(it.rawMaterialId?.unit);
+                                                  return (
+                                                    <div key={itIdx} style={{ fontSize: '0.73rem', color: 'var(--ara-text-muted)' }}>
+                                                      <strong>{it.rawMaterialId?.materialName || 'Vật tư'}</strong>: {it.plannedQty || 0} {unitLbl}
+                                                      {rolls.length > 0 && (
+                                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '2px' }}>
+                                                          {rolls.map((r, rIdx) => (
+                                                            <span key={`${r.code}-${rIdx}`} style={{ fontSize: '0.7rem', padding: '1px 5px', borderRadius: '4px', background: '#f5efe6', border: '1px solid #e2d5c3', color: '#473d33', fontFamily: 'ui-monospace, Consolas, monospace' }}>
+                                                              {r.code}: <strong>{r.qty} {unitLbl}</strong>
+                                                            </span>
+                                                          ))}
+                                                        </div>
+                                                      )}
+                                                    </div>
+                                                  );
+                                                })}
                                               </div>
                                             </td>
                                             <td style={{ padding: '0.75rem 0.9rem' }}>
@@ -1525,10 +1523,14 @@ export default function MaterialInboundVerificationPage() {
                                                     padding: '0.35rem 0.7rem',
                                                     display: 'inline-flex',
                                                     alignItems: 'center',
-                                                    gap: '0.3rem',
+                                                    justifyContent: 'center',
+                                                    gap: '0.35rem',
+                                                    whiteSpace: 'nowrap',
+                                                    flexShrink: 0,
+                                                    minWidth: '148px',
                                                   }}
                                                 >
-                                                  <ClipboardCheck size={13} />
+                                                  <ClipboardCheck size={13} style={{ flexShrink: 0 }} />
                                                   {bPending ? `Nghiệm thu Đợt ${batch.batchNumber}` : `Cập nhật Đợt ${batch.batchNumber}`}
                                                 </button>
                                               ) : (
@@ -1578,30 +1580,29 @@ export default function MaterialInboundVerificationPage() {
         /* TAB 2: Submitted Inbound Requests (MaterialTickets) */
         <div style={{ background: '#FFFFFF', borderRadius: 'var(--radius-md)', border: '1px solid var(--ara-border)', overflow: 'hidden', boxShadow: 'var(--ara-shadow-sm)' }}>
           <div style={{ overflowX: 'auto' }}>
-            <table className="table-ara" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+            <table className="table-ara" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
               <thead>
-                <tr style={{ background: 'var(--ara-bg-surface)', borderBottom: '1px solid var(--ara-border)', color: 'var(--ara-text-muted)', fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  <th style={{ padding: '0.9rem 1.1rem' }}>Mã Phiếu Yêu Cầu</th>
-                  <th style={{ padding: '0.9rem 1.1rem' }}>Kế Hoạch Gốc</th>
-                  <th style={{ padding: '0.9rem 1.1rem' }}>Nhà Cung Cấp</th>
-                  <th style={{ padding: '0.9rem 1.1rem' }}>Nguyên Phụ Liệu &amp; Mã Lô</th>
-                  <th style={{ padding: '0.9rem 1.1rem' }}>Ngày Lập</th>
-                  <th style={{ padding: '0.9rem 1.1rem' }}>Trạng Thái Phê Duyệt Kho</th>
-                  <th style={{ padding: '0.9rem 1.1rem' }}>Ghi Chú Kiểm Định</th>
-                  <th style={{ padding: '0.9rem 1.1rem', textAlign: 'right' }}>Chi Tiết</th>
+                <tr style={{ background: 'var(--ara-bg-surface)', borderBottom: '1px solid var(--ara-border)', color: 'var(--ara-text-muted)', fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  <th style={{ padding: '0.85rem 1rem', width: '130px', whiteSpace: 'nowrap' }}>Mã Phiếu</th>
+                  <th style={{ padding: '0.85rem 1rem', width: '150px', whiteSpace: 'nowrap' }}>Nguồn / Kế Hoạch</th>
+                  <th style={{ padding: '0.85rem 1rem', width: '210px' }}>Nhà Cung Cấp</th>
+                  <th style={{ padding: '0.85rem 1rem' }}>Nguyên Phụ Liệu &amp; Mã Lô</th>
+                  <th style={{ padding: '0.85rem 1rem', width: '110px', whiteSpace: 'nowrap' }}>Ngày Lập</th>
+                  <th style={{ padding: '0.85rem 1rem', width: '235px', whiteSpace: 'nowrap' }}>Trạng Thái</th>
+                  <th style={{ padding: '0.85rem 1rem', width: '105px', textAlign: 'right', whiteSpace: 'nowrap' }}>Thao Tác</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', padding: '3rem', color: 'var(--ara-text-muted)' }}>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: '3rem', color: 'var(--ara-text-muted)' }}>
                       <RefreshCw size={24} className="spinning" style={{ margin: '0 auto 0.5rem' }} />
                       <div>Đang tải danh sách yêu cầu...</div>
                     </td>
                   </tr>
                 ) : requests.length === 0 ? (
                   <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', padding: '3rem', color: 'var(--ara-text-muted)' }}>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: '3rem', color: 'var(--ara-text-muted)' }}>
                       <Truck size={32} style={{ margin: '0 auto 0.5rem', opacity: 0.5 }} />
                       <div>Chưa có phiếu yêu cầu nhập kho nguyên phụ liệu nào</div>
                     </td>
@@ -1610,111 +1611,192 @@ export default function MaterialInboundVerificationPage() {
                   requests.map((ticket) => {
                     const ticketLines = ticket.receiptLines?.length ? ticket.receiptLines : (ticket.requestLines || []);
                     const lotCodes = ticketLines.map((l) => l.lotCode).filter(Boolean);
+                    const effectiveStatus = ticket.requestStatus || ticket.status;
                     return (
-                    <tr key={ticket._id} style={{ borderBottom: '1px solid var(--ara-border-subtle)' }}>
-                      <td style={{ padding: '1rem 1.1rem', fontWeight: 700, color: 'var(--ara-noir)' }}>
-                        <span style={{ fontFamily: 'monospace', fontSize: '0.95rem', color: 'var(--ara-gold)' }}>
+                    <tr key={ticket._id} style={{ borderBottom: '1px solid var(--ara-border-subtle)', verticalAlign: 'middle' }}>
+                      <td style={{ padding: '0.9rem 1rem', fontWeight: 700, color: 'var(--ara-noir)', whiteSpace: 'nowrap' }}>
+                        <span style={{ fontFamily: 'monospace', fontSize: '0.92rem', color: 'var(--ara-gold)' }}>
                           {ticket.ticketCode}
                         </span>
-                        {ticket.supplierDeliveryCode && (
-                          <div style={{ fontSize: '0.75rem', color: 'var(--ara-text-muted)', fontWeight: 400 }}>
-                            Vận đơn nhà cung cấp: {ticket.supplierDeliveryCode}
-                          </div>
-                        )}
                       </td>
-                      <td style={{ padding: '1rem 1.1rem' }}>
+                      <td style={{ padding: '0.9rem 1rem', whiteSpace: 'nowrap' }}>
                         {ticket.inboundPlanId?.planCode ? (
-                          <div>
-                            <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{ticket.inboundPlanId.planCode}</span>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <span style={{ fontFamily: 'monospace', fontWeight: 600, color: 'var(--ara-noir)' }}>{ticket.inboundPlanId.planCode}</span>
                             {ticket.deliveryBatchId && (
                               <span style={{
-                                marginLeft: '0.4rem',
-                                fontSize: '0.72rem',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                fontSize: '0.7rem',
                                 background: 'rgba(159, 131, 101, 0.15)',
                                 color: 'var(--ara-gold)',
-                                padding: '0.1rem 0.4rem',
-                                borderRadius: '3px',
+                                padding: '2px 6px',
+                                borderRadius: '4px',
                                 fontWeight: 700,
+                                whiteSpace: 'nowrap',
                               }}>
                                 Theo đợt
                               </span>
                             )}
                           </div>
                         ) : (
-                          <span style={{ color: 'var(--ara-text-light)' }}>
-                            {ticket.ticketType === 'INBOUND_REQUEST' ? 'Từ Quản lý Lô' : 'Tạo trực tiếp'}
+                          <span style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            padding: '2px 8px',
+                            borderRadius: '5px',
+                            fontSize: '0.75rem',
+                            fontWeight: 600,
+                            background:
+                              ticket.ticketType === 'INBOUND_FROM_REMNANT'
+                                ? '#FFF7ED'
+                                : ticket.receiptSource === 'DIRECT'
+                                ? '#F3F4F6'
+                                : '#FAF5FF',
+                            color:
+                              ticket.ticketType === 'INBOUND_FROM_REMNANT'
+                                ? '#C2410C'
+                                : ticket.receiptSource === 'DIRECT'
+                                ? '#475569'
+                                : '#6B21A8',
+                            border: `1px solid ${
+                              ticket.ticketType === 'INBOUND_FROM_REMNANT'
+                                ? '#FED7AA'
+                                : ticket.receiptSource === 'DIRECT'
+                                ? '#E2E8F0'
+                                : '#E9D5FF'
+                            }`,
+                            whiteSpace: 'nowrap',
+                          }}>
+                            {ticket.ticketType === 'INBOUND_FROM_REMNANT'
+                              ? 'Nhập lại vải thừa'
+                              : ticket.ticketType === 'INBOUND_REQUEST'
+                              ? 'Từ Quản lý Lô'
+                              : ticket.receiptSource === 'DIRECT'
+                              ? 'Ngoài hợp đồng'
+                              : 'Tạo trực tiếp'}
                           </span>
                         )}
                       </td>
-                      <td style={{ padding: '1rem 1.1rem' }}>
-                        <div style={{ fontWeight: 600 }}>{ticket.supplierId?.supplierName || ticket.purchaseSourceName || '—'}</div>
+                      <td style={{ padding: '0.9rem 1rem' }}>
+                        <div style={{ fontWeight: 600, color: 'var(--ara-noir)', lineHeight: 1.35 }}>
+                          {ticket.supplierId?.supplierName || ticket.purchaseSourceName || '—'}
+                        </div>
                       </td>
-                      <td style={{ padding: '1rem 1.1rem' }}>
-                        <div>
-                          <span style={{ fontWeight: 600 }}>{ticketLines.length}</span> loại nguyên phụ liệu
+                      <td style={{ padding: '0.9rem 1rem' }}>
+                        <div style={{ fontSize: '0.86rem', color: 'var(--ara-noir)' }}>
+                          <span style={{ fontWeight: 700 }}>{ticketLines.length}</span> loại nguyên phụ liệu
                         </div>
                         {lotCodes.length > 0 && (
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' }}>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '5px' }}>
                             {lotCodes.slice(0, 3).map((code) => (
                               <span
                                 key={code}
                                 style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
                                   fontFamily: 'monospace',
                                   fontSize: '0.72rem',
                                   fontWeight: 700,
                                   background: '#EFF6FF',
                                   color: '#1D4ED8',
-                                  padding: '1px 6px',
+                                  padding: '2px 6px',
                                   borderRadius: '4px',
                                   border: '1px solid #BFDBFE',
+                                  whiteSpace: 'nowrap',
                                 }}
                               >
                                 {code}
                               </span>
                             ))}
                             {lotCodes.length > 3 && (
-                              <span style={{ fontSize: '0.72rem', color: '#6B7280' }}>+{lotCodes.length - 3} lô</span>
+                              <span style={{ fontSize: '0.72rem', color: '#6B7280', alignSelf: 'center' }}>+{lotCodes.length - 3} lô</span>
                             )}
                           </div>
                         )}
+                        {ticketLines.some((l) => extractInboundLineRolls(l).length > 0) && (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '5px' }}>
+                            {ticketLines.flatMap((l, lIdx) => {
+                              const unitLbl = formatUnitVi(l.rawMaterialId?.unit);
+                              return extractInboundLineRolls(l).map((r, rIdx) => (
+                                <span
+                                  key={`${lIdx}-${r.code}-${rIdx}`}
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '3px',
+                                    fontSize: '0.72rem',
+                                    padding: '2px 6px',
+                                    borderRadius: '4px',
+                                    background: '#f5efe6',
+                                    border: '1px solid #e2d5c3',
+                                    color: '#473d33',
+                                    fontFamily: 'ui-monospace, Consolas, monospace',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  {r.code}: <strong>{r.qty} {unitLbl}</strong>{r.locationCode ? ` · ${r.locationCode}` : ''}
+                                </span>
+                              ));
+                            })}
+                          </div>
+                        )}
                       </td>
-                      <td style={{ padding: '1rem 1.1rem' }}>
+                      <td style={{ padding: '0.9rem 1rem', whiteSpace: 'nowrap', color: 'var(--ara-text-muted)', fontSize: '0.84rem' }}>
                         {ticket.createdAt ? new Date(ticket.createdAt).toLocaleDateString('vi-VN') : '—'}
                       </td>
-                      <td style={{ padding: '1rem 1.1rem' }}>
-                        {(ticket.status === 'READY_TO_CONFIRM' || ticket.status === 'WAITING_RECEIPT') && (
-                          <span style={{ padding: '0.25rem 0.6rem', borderRadius: '4px', background: '#FEF3C7', color: '#92400E', fontSize: '0.78rem', fontWeight: 700 }}>
-                            Chờ Quản lý kho duyệt &amp; xếp kệ
-                          </span>
-                        )}
-                        {ticket.status === 'PARTIALLY_RECEIVED' && (
-                          <span style={{ padding: '0.25rem 0.6rem', borderRadius: '4px', background: '#DBEAFE', color: '#1E40AF', fontSize: '0.78rem', fontWeight: 700 }}>
-                            Đang nhận một phần
-                          </span>
-                        )}
-                        {ticket.status === 'COMPLETED' && (
-                          <span style={{ padding: '0.25rem 0.6rem', borderRadius: '4px', background: '#D1FAE5', color: '#065F46', fontSize: '0.78rem', fontWeight: 700 }}>
-                            Đã nhập kho thành công
-                          </span>
-                        )}
-                        {ticket.status === 'CANCELLED' && (
-                          <span style={{ padding: '0.25rem 0.6rem', borderRadius: '4px', background: '#F3F4F6', color: '#6B7280', fontSize: '0.78rem', fontWeight: 700 }}>
-                            Đã hủy
-                          </span>
-                        )}
+                      <td style={{ padding: '0.9rem 1rem' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '5px' }}>
+                          {(effectiveStatus === 'READY_TO_CONFIRM' || effectiveStatus === 'WAITING_RECEIPT') && (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', padding: '0.26rem 0.65rem', borderRadius: '6px', background: '#FEF3C7', color: '#92400E', border: '1px solid #FDE68A', fontSize: '0.76rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                              Chờ Quản lý kho duyệt &amp; xếp kệ
+                            </span>
+                          )}
+                          {effectiveStatus === 'PARTIALLY_RECEIVED' && (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', padding: '0.26rem 0.65rem', borderRadius: '6px', background: '#DBEAFE', color: '#1E40AF', border: '1px solid #BFDBFE', fontSize: '0.76rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                              Đang nhận một phần
+                            </span>
+                          )}
+                          {effectiveStatus === 'COMPLETED' && (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', padding: '0.26rem 0.65rem', borderRadius: '6px', background: '#D1FAE5', color: '#065F46', border: '1px solid #A7F3D0', fontSize: '0.76rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                              Đã nhập kho thành công
+                            </span>
+                          )}
+                          {effectiveStatus === 'CANCELLED' && (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', padding: '0.26rem 0.65rem', borderRadius: '6px', background: '#F3F4F6', color: '#6B7280', border: '1px solid #E5E7EB', fontSize: '0.76rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                              Đã hủy
+                            </span>
+                          )}
+                          {ticket.receiptSource === 'DIRECT' && ticket.directPaymentStatus && (
+                            <>
+                              {ticket.directPaymentStatus === 'PENDING_ACCOUNTANT' && (
+                                <span style={{ display: 'inline-flex', alignItems: 'center', padding: '0.22rem 0.6rem', borderRadius: '6px', background: '#EFF6FF', color: '#1D4ED8', fontSize: '0.73rem', fontWeight: 700, border: '1px solid #BFDBFE', whiteSpace: 'nowrap' }}>
+                                  Chờ Kế toán chi tiền
+                                </span>
+                              )}
+                              {ticket.directPaymentStatus === 'PAID' && (
+                                <span style={{ display: 'inline-flex', alignItems: 'center', padding: '0.22rem 0.6rem', borderRadius: '6px', background: '#ECFDF5', color: '#047857', fontSize: '0.73rem', fontWeight: 700, border: '1px solid #A7F3D0', whiteSpace: 'nowrap' }}>
+                                  Đã chi tiền{ticket.paymentVoucherCode ? ` · ${ticket.paymentVoucherCode}` : ''}
+                                </span>
+                              )}
+                              {ticket.directPaymentStatus === 'REJECTED' && (
+                                <span style={{ display: 'inline-flex', alignItems: 'center', padding: '0.22rem 0.6rem', borderRadius: '6px', background: '#FEF2F2', color: '#B91C1C', fontSize: '0.73rem', fontWeight: 700, border: '1px solid #FECACA', whiteSpace: 'nowrap' }}>
+                                  Kế toán từ chối chi
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </div>
                       </td>
-                      <td style={{ padding: '1rem 1.1rem', fontSize: '0.85rem', color: 'var(--ara-text-muted)', maxWidth: '240px' }}>
-                        {ticket.receiptNote || ticket.requestNote || '—'}
-                      </td>
-                      <td style={{ padding: '1rem 1.1rem', textAlign: 'right' }}>
+                      <td style={{ padding: '0.9rem 1rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
                         <button
                           type="button"
                           onClick={() => setSelectedTicketForDetail(ticket)}
                           style={{
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '4px',
-                            padding: '0.35rem 0.7rem',
+                            gap: '5px',
+                            padding: '0.38rem 0.78rem',
                             borderRadius: '6px',
                             border: '1px solid var(--ara-border)',
                             background: '#FFFFFF',
@@ -1722,9 +1804,10 @@ export default function MaterialInboundVerificationPage() {
                             fontSize: '0.8rem',
                             fontWeight: 600,
                             cursor: 'pointer',
+                            whiteSpace: 'nowrap',
                           }}
                         >
-                          <Eye size={14} /> Xem lô
+                          <Eye size={14} /> Chi tiết
                         </button>
                       </td>
                     </tr>
@@ -1757,7 +1840,7 @@ export default function MaterialInboundVerificationPage() {
               background: '#FFFFFF',
               borderRadius: 'var(--radius-md)',
               width: '100%',
-              maxWidth: '780px',
+              maxWidth: '860px',
               maxHeight: '88vh',
               display: 'flex',
               flexDirection: 'column',
@@ -1792,9 +1875,15 @@ export default function MaterialInboundVerificationPage() {
             <div style={{ padding: '1.25rem 1.4rem', overflowY: 'auto', flex: 1 }}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', padding: '0.85rem', background: 'var(--ara-bg-surface)', borderRadius: '8px', marginBottom: '1rem', fontSize: '0.86rem' }}>
                 <div><strong>Nhà cung cấp:</strong> {selectedTicketForDetail.supplierId?.supplierName || selectedTicketForDetail.purchaseSourceName || '—'}</div>
-                <div><strong>Kế hoạch gốc:</strong> {selectedTicketForDetail.inboundPlanId?.planCode || 'Không theo kế hoạch'}</div>
+                <div><strong>Nguồn / Kế hoạch:</strong> {selectedTicketForDetail.inboundPlanId?.planCode || (selectedTicketForDetail.receiptSource === 'DIRECT' ? 'Nhập ngoài hợp đồng' : 'Không theo kế hoạch')}</div>
                 <div><strong>Ngày lập:</strong> {selectedTicketForDetail.createdAt ? new Date(selectedTicketForDetail.createdAt).toLocaleString('vi-VN') : '—'}</div>
-                <div><strong>Trạng thái:</strong> {formatStatusVi(selectedTicketForDetail.status)}</div>
+                <div><strong>Trạng thái kho:</strong> {formatStatusVi(selectedTicketForDetail.requestStatus || selectedTicketForDetail.status)}</div>
+                {selectedTicketForDetail.supplierDeliveryCode && (
+                  <div style={{ gridColumn: '1 / -1' }}>
+                    <strong>Vận đơn / Phiếu giao NCC:</strong>{' '}
+                    <span style={{ fontFamily: 'monospace' }}>{selectedTicketForDetail.supplierDeliveryCode}</span>
+                  </div>
+                )}
               </div>
 
               <div style={{ border: '1px solid var(--ara-border)', borderRadius: '8px', overflow: 'hidden' }}>
@@ -1803,18 +1892,41 @@ export default function MaterialInboundVerificationPage() {
                     <tr style={{ background: 'var(--ara-bg-surface)', borderBottom: '1px solid var(--ara-border)', textAlign: 'left' }}>
                       <th style={{ padding: '0.65rem 0.8rem' }}>Nguyên phụ liệu</th>
                       <th style={{ padding: '0.65rem 0.8rem' }}>Mã Lô &amp; Chuỗi QR</th>
-                      <th style={{ padding: '0.65rem 0.8rem', textAlign: 'right' }}>Số lượng đạt / Yêu cầu</th>
-                      <th style={{ padding: '0.65rem 0.8rem', textAlign: 'right' }}>Số lượng lỗi</th>
+                      <th style={{ padding: '0.65rem 0.8rem', textAlign: 'right', whiteSpace: 'nowrap' }}>Số lượng</th>
+                      <th style={{ padding: '0.65rem 0.8rem', textAlign: 'right', whiteSpace: 'nowrap' }}>Đơn giá &amp; Thành tiền</th>
+                      {selectedTicketForDetail.receiptSource !== 'DIRECT' && (
+                        <th style={{ padding: '0.65rem 0.8rem', textAlign: 'right', whiteSpace: 'nowrap' }}>Số lượng lỗi</th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
-                    {(selectedTicketForDetail.receiptLines?.length ? selectedTicketForDetail.receiptLines : (selectedTicketForDetail.requestLines || [])).map((line, idx) => (
+                    {(selectedTicketForDetail.receiptLines?.length ? selectedTicketForDetail.receiptLines : (selectedTicketForDetail.requestLines || [])).map((line, idx) => {
+                      const rolls = Array.isArray(line.rolls) ? line.rolls : [];
+                      const hasRollPrice = rolls.length > 0 && rolls.some((r) => Number(r.rollPrice) > 0);
+                      const qtyVal = Number(line.acceptedQty ?? line.requestedQty ?? 0);
+                      const unitCostVal = Number(line.unitCost || 0);
+                      const lineTotal = hasRollPrice
+                        ? Math.round(rolls.reduce((s, r) => s + Number(r.rollPrice || 0), 0))
+                        : unitCostVal > 0
+                        ? Math.round(qtyVal * unitCostVal)
+                        : 0;
+                      const firstRollPrice = hasRollPrice ? Number(rolls.find((r) => Number(r.rollPrice) > 0)?.rollPrice || 0) : 0;
+                      return (
                       <tr key={line.clientLineId || idx} style={{ borderTop: '1px solid var(--ara-border-subtle)' }}>
                         <td style={{ padding: '0.65rem 0.8rem' }}>
                           <div style={{ fontWeight: 600 }}>{line.rawMaterialId?.materialName || 'Nguyên phụ liệu'}</div>
                           <div style={{ fontSize: '0.75rem', color: 'var(--ara-text-muted)' }}>
                             {line.rawMaterialId?.materialCode || ''} {line.rawMaterialId?.color ? `· ${translateColorVi(line.rawMaterialId.color)}` : ''}
                           </div>
+                          {extractInboundLineRolls(line).length > 0 && (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' }}>
+                              {extractInboundLineRolls(line).map((r, rIdx) => (
+                                <span key={`${r.code}-${rIdx}`} style={{ fontSize: '0.72rem', padding: '1px 6px', borderRadius: '4px', background: '#f5efe6', border: '1px solid #e2d5c3', color: '#473d33', fontFamily: 'ui-monospace, Consolas, monospace' }}>
+                                  {r.code}: <strong>{r.qty} {formatUnitVi(line.rawMaterialId?.unit)}</strong>{r.locationCode ? ` · ${r.locationCode}` : ''}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </td>
                         <td style={{ padding: '0.65rem 0.8rem' }}>
                           {line.lotCode ? (
@@ -1841,14 +1953,33 @@ export default function MaterialInboundVerificationPage() {
                             <span style={{ color: 'var(--ara-text-muted)', fontSize: '0.78rem' }}>Chưa gán mã lô</span>
                           )}
                         </td>
-                        <td style={{ padding: '0.65rem 0.8rem', textAlign: 'right', fontWeight: 700, color: '#047857' }}>
+                        <td style={{ padding: '0.65rem 0.8rem', textAlign: 'right', fontWeight: 700, color: '#047857', whiteSpace: 'nowrap' }}>
                           {line.acceptedQty ?? line.requestedQty ?? 0} {formatUnitVi(line.rawMaterialId?.unit)}
                         </td>
-                        <td style={{ padding: '0.65rem 0.8rem', textAlign: 'right', fontWeight: 600, color: (line.rejectedQty || 0) > 0 ? '#B91C1C' : 'var(--ara-text-muted)' }}>
-                          {line.rejectedQty || 0}
+                        <td style={{ padding: '0.65rem 0.8rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          {lineTotal > 0 ? (
+                            <div>
+                              <div style={{ fontWeight: 700, color: '#047857' }}>
+                                {lineTotal.toLocaleString('vi-VN')} ₫
+                              </div>
+                              <div style={{ fontSize: '0.73rem', color: 'var(--ara-text-muted)', marginTop: '2px' }}>
+                                {hasRollPrice
+                                  ? `${firstRollPrice.toLocaleString('vi-VN')} ₫/cuộn × ${rolls.length} cuộn`
+                                  : `${Math.round(unitCostVal).toLocaleString('vi-VN')} ₫/${formatUnitVi(line.rawMaterialId?.unit)}`}
+                              </div>
+                            </div>
+                          ) : (
+                            <span style={{ color: 'var(--ara-text-muted)' }}>—</span>
+                          )}
                         </td>
+                        {selectedTicketForDetail.receiptSource !== 'DIRECT' && (
+                          <td style={{ padding: '0.65rem 0.8rem', textAlign: 'right', fontWeight: 600, color: (line.rejectedQty || 0) > 0 ? '#B91C1C' : 'var(--ara-text-muted)' }}>
+                            {line.rejectedQty || 0}
+                          </td>
+                        )}
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1856,6 +1987,88 @@ export default function MaterialInboundVerificationPage() {
               {(selectedTicketForDetail.receiptNote || selectedTicketForDetail.requestNote) && (
                 <div style={{ marginTop: '1rem', padding: '0.75rem', background: 'var(--ara-bg-surface)', borderRadius: '8px', fontSize: '0.84rem' }}>
                   <strong>Ghi chú:</strong> {selectedTicketForDetail.receiptNote || selectedTicketForDetail.requestNote}
+                </div>
+              )}
+
+              {/* Thông tin thanh toán ngoài hợp đồng & Ảnh hóa đơn / Ảnh phiếu chi từ Kế toán */}
+              {selectedTicketForDetail.receiptSource === 'DIRECT' && (
+                <div style={{ marginTop: '1rem', padding: '0.9rem', background: '#F8FAFC', border: '1px solid #CBD5E1', borderRadius: '8px', fontSize: '0.84rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '0.6rem' }}>
+                    <div style={{ fontWeight: 700, color: '#0F172A' }}>
+                      Thanh toán ngoài hợp đồng:{' '}
+                      <span style={{ color: '#047857' }}>
+                        {Math.round(Number(selectedTicketForDetail.totalDirectAmount || 0)).toLocaleString('vi-VN')} ₫
+                      </span>
+                    </div>
+                    <div>
+                      {selectedTicketForDetail.directPaymentStatus === 'PENDING_ACCOUNTANT' && (
+                        <span style={{ padding: '0.2rem 0.55rem', borderRadius: '4px', background: '#EFF6FF', color: '#1D4ED8', fontSize: '0.76rem', fontWeight: 700 }}>
+                          Chờ Kế toán lập phiếu chi
+                        </span>
+                      )}
+                      {selectedTicketForDetail.directPaymentStatus === 'PAID' && (
+                        <span style={{ padding: '0.2rem 0.55rem', borderRadius: '4px', background: '#ECFDF5', color: '#047857', fontSize: '0.76rem', fontWeight: 700 }}>
+                          Đã chi tiền · {selectedTicketForDetail.paymentVoucherCode || 'Phiếu chi'}
+                        </span>
+                      )}
+                      {selectedTicketForDetail.directPaymentStatus === 'REJECTED' && (
+                        <span style={{ padding: '0.2rem 0.55rem', borderRadius: '4px', background: '#FEF2F2', color: '#B91C1C', fontSize: '0.76rem', fontWeight: 700 }}>
+                          Kế toán từ chối chi
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {selectedTicketForDetail.paymentRejectedReason && (
+                    <div style={{ padding: '0.5rem 0.7rem', borderRadius: '6px', background: '#FEF2F2', color: '#B91C1C', marginBottom: '0.6rem' }}>
+                      <strong>Lý do từ chối:</strong> {selectedTicketForDetail.paymentRejectedReason}
+                    </div>
+                  )}
+
+                  {selectedTicketForDetail.paymentNote && (
+                    <div style={{ marginBottom: '0.6rem', color: '#334155' }}>
+                      <strong>Ghi chú Kế toán:</strong> {selectedTicketForDetail.paymentNote}
+                      {selectedTicketForDetail.paymentTransactionReference ? ` (Mã GD: ${selectedTicketForDetail.paymentTransactionReference})` : ''}
+                    </div>
+                  )}
+
+                  {Array.isArray(selectedTicketForDetail.invoiceImages) && selectedTicketForDetail.invoiceImages.length > 0 && (
+                    <div style={{ marginBottom: '0.75rem' }}>
+                      <div style={{ fontWeight: 700, fontSize: '0.8rem', color: '#475569', marginBottom: '6px' }}>
+                        Ảnh hóa đơn mua hàng ({selectedTicketForDetail.invoiceImages.length}):
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                        {selectedTicketForDetail.invoiceImages.map((img, i) => (
+                          <img
+                            key={`${img.url}-${i}`}
+                            src={img.url}
+                            alt={img.fileName || `Hóa đơn ${i + 1}`}
+                            onClick={() => setDetailLightboxUrl(img.url)}
+                            style={{ width: '80px', height: '80px', objectFit: 'cover', borderRadius: '6px', border: '1px solid #CBD5E1', cursor: 'pointer' }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {Array.isArray(selectedTicketForDetail.paymentProofImages) && selectedTicketForDetail.paymentProofImages.length > 0 && (
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: '0.8rem', color: '#047857', marginBottom: '6px' }}>
+                        Ảnh chứng từ phiếu chi từ Kế toán ({selectedTicketForDetail.paymentProofImages.length}):
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                        {selectedTicketForDetail.paymentProofImages.map((img, i) => (
+                          <img
+                            key={`${img.url}-${i}`}
+                            src={img.url}
+                            alt={img.fileName || `Phiếu chi ${i + 1}`}
+                            onClick={() => setDetailLightboxUrl(img.url)}
+                            style={{ width: '80px', height: '80px', objectFit: 'cover', borderRadius: '6px', border: '2px solid #10B981', cursor: 'pointer' }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -2209,10 +2422,13 @@ export default function MaterialInboundVerificationPage() {
                                     padding: '0.35rem 0.75rem',
                                     display: 'inline-flex',
                                     alignItems: 'center',
+                                    justifyContent: 'center',
                                     gap: '0.35rem',
+                                    whiteSpace: 'nowrap',
+                                    flexShrink: 0,
                                   }}
                                 >
-                                  <ClipboardCheck size={14} />
+                                  <ClipboardCheck size={14} style={{ flexShrink: 0 }} />
                                   {bPending ? `Nghiệm thu Đợt ${batch.batchNumber}` : `Xem / Cập nhật Đợt ${batch.batchNumber}`}
                                 </button>
                               ) : (
@@ -2400,20 +2616,33 @@ export default function MaterialInboundVerificationPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {(selectedPlanForDetail.expectedItems || []).map((item, idx) => (
+                      {(selectedPlanForDetail.expectedItems || []).map((item, idx) => {
+                        const rolls = extractInboundLineRolls(item);
+                        const unitLbl = formatUnitVi(item.rawMaterialId?.unit, '—');
+                        return (
                         <tr key={idx} style={{ borderBottom: '1px solid var(--ara-border-subtle)' }}>
                           <td style={{ padding: '0.65rem 0.8rem' }}>
                             <div style={{ fontWeight: 600 }}>{item.rawMaterialId?.materialName || 'Vật tư'}</div>
                             <div style={{ fontSize: '0.74rem', color: 'var(--ara-text-muted)' }}>Mã: {item.rawMaterialId?.materialCode}</div>
+                            {rolls.length > 0 && (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' }}>
+                                {rolls.map((r, rIdx) => (
+                                  <span key={`${r.code}-${rIdx}`} style={{ fontSize: '0.72rem', padding: '1px 6px', borderRadius: '4px', background: '#f5efe6', border: '1px solid #e2d5c3', color: '#473d33', fontFamily: 'ui-monospace, Consolas, monospace' }}>
+                                    {r.code}: <strong>{r.qty} {unitLbl}</strong>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </td>
-                          <td style={{ padding: '0.65rem 0.8rem' }}>{formatUnitVi(item.rawMaterialId?.unit, '—')}</td>
+                          <td style={{ padding: '0.65rem 0.8rem' }}>{unitLbl}</td>
                           <td style={{ padding: '0.65rem 0.8rem', fontWeight: 700 }}>{item.plannedQty || 0}</td>
                           <td style={{ padding: '0.65rem 0.8rem', fontWeight: 700, color: '#047857' }}>{item.actualVerifiedPassedQty || 0}</td>
                           <td style={{ padding: '0.65rem 0.8rem', fontWeight: 700, color: Number(item.actualDefectiveOrShortQty) > 0 ? '#B91C1C' : '#6B7280' }}>
                             {item.actualDefectiveOrShortQty || 0}
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -2884,278 +3113,44 @@ export default function MaterialInboundVerificationPage() {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 3: CREATE DIRECT MATERIAL INBOUND REQUEST                          */}
       {/* ========================================================================= */}
-      {showDirectModal && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(0,0,0,0.5)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 9999,
-          padding: '1rem',
-        }}>
-          <div style={{
-            background: '#FFFFFF',
-            borderRadius: 'var(--radius-md)',
-            width: '100%',
-            maxWidth: '840px',
-            maxHeight: '90vh',
+      {/* MODAL 3: CREATE DIRECT MATERIAL INBOUND REQUEST (NON-CONTRACT)            */}
+      {/* ========================================================================= */}
+      <DirectMaterialInboundModal
+        open={showDirectModal}
+        onClose={() => setShowDirectModal(false)}
+        options={options}
+        onSuccess={(created) => {
+          showAlert(
+            'success',
+            `Đã tạo phiếu yêu cầu nhập kho ngoài hợp đồng ${created?.ticketCode || ''} gửi Quản lý kho và thông báo Kế toán lập phiếu chi!`
+          );
+          setShowDirectModal(false);
+          if (activeTab === 'REQUESTS') fetchData();
+          else setActiveTab('REQUESTS');
+        }}
+      />
+
+      {detailLightboxUrl && (
+        <div
+          onClick={() => setDetailLightboxUrl(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.82)',
+            zIndex: 10050,
             display: 'flex',
-            flexDirection: 'column',
-            boxShadow: 'var(--ara-shadow-lg)',
-            overflow: 'hidden',
-          }}>
-            <div style={{
-              padding: '1.25rem 1.5rem',
-              borderBottom: '1px solid var(--ara-border)',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              background: 'var(--ara-bg-surface)',
-            }}>
-              <h2 style={{ fontSize: '1.3rem', fontWeight: 700, color: 'var(--ara-noir)', margin: 0 }}>
-                Tạo Yêu Cầu Nhập Kho Nguyên Phụ Liệu (Gửi Quản Lý Kho)
-              </h2>
-              <button
-                type="button"
-                onClick={() => setShowDirectModal(false)}
-                style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--ara-text-muted)' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div style={{ padding: '1.5rem', overflowY: 'auto', flex: 1 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>
-                    Nhà cung cấp <span style={{ color: '#DC2626' }}>*</span>
-                  </label>
-                  {/* Chọn NCC có sẵn trong danh mục hoặc gõ tên NCC mới (chỉ lưu tên trên phiếu). */}
-                  <input
-                    type="text"
-                    list="direct-request-supplier-options"
-                    maxLength={160}
-                    placeholder="Chọn hoặc nhập tên nhà cung cấp..."
-                    value={directForm.supplierName}
-                    onChange={(e) => {
-                      const text = e.target.value;
-                      const key = text.trim().toLocaleLowerCase('vi');
-                      const match = key ? options.suppliers?.find((s) =>
-                        `${s.supplierName} (${s.supplierCode})`.toLocaleLowerCase('vi') === key ||
-                        String(s.supplierName || '').toLocaleLowerCase('vi') === key ||
-                        String(s.supplierCode || '').toLocaleLowerCase('vi') === key) : null;
-                      setDirectForm({
-                        ...directForm,
-                        supplierName: text,
-                        supplierId: match?._id || '',
-                        contractId: match ? directForm.contractId : '',
-                      });
-                    }}
-                    style={{ width: '100%', padding: '0.55rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)', fontSize: '0.9rem' }}
-                  />
-                  <datalist id="direct-request-supplier-options">
-                    {options.suppliers?.map((s) => (
-                      <option key={s._id} value={`${s.supplierName} (${s.supplierCode})`} />
-                    ))}
-                  </datalist>
-                  {directForm.supplierName.trim() && (
-                    <div style={{ fontSize: '0.75rem', marginTop: '0.3rem', color: 'var(--ara-text-muted)' }}>
-                      {directForm.supplierId ? 'Nhà cung cấp trong danh mục' : 'Nhà cung cấp mới — chỉ lưu tên trên phiếu'}
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>
-                    Hợp đồng kinh tế (tùy chọn)
-                  </label>
-                  <select
-                    value={directForm.contractId}
-                    disabled={!directForm.supplierId}
-                    title={directForm.supplierId ? undefined : 'Hợp đồng chỉ áp dụng cho nhà cung cấp trong danh mục'}
-                    onChange={(e) => setDirectForm({ ...directForm, contractId: e.target.value })}
-                    style={{ width: '100%', padding: '0.55rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)', fontSize: '0.9rem' }}
-                  >
-                    <option value="">-- Không theo hợp đồng / Trực tiếp --</option>
-                    {options.contracts?.map((c) => (
-                      <option key={c._id} value={c._id}>
-                        {c.contractCode} - {c.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>
-                    Số phiếu giao hàng nhà cung cấp (nếu có)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Mã phiếu giao nhà cung cấp..."
-                    value={directForm.supplierDeliveryCode}
-                    onChange={(e) => setDirectForm({ ...directForm, supplierDeliveryCode: e.target.value })}
-                    style={{ width: '100%', padding: '0.55rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)', fontSize: '0.9rem' }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>
-                    Ghi chú / Biên bản bàn giao kiểm định
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ghi chú giao nhận..."
-                    value={directForm.note}
-                    onChange={(e) => setDirectForm({ ...directForm, note: e.target.value })}
-                    style={{ width: '100%', padding: '0.55rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)', fontSize: '0.9rem' }}
-                  />
-                </div>
-              </div>
-
-              {/* Items */}
-              <div style={{ marginBottom: '1.25rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                  <h3 style={{ fontSize: '0.95rem', fontWeight: 700, margin: 0 }}>Danh sách nguyên phụ liệu nghiệm thu</h3>
-                  <button
-                    type="button"
-                    className="btn-ara-secondary"
-                    onClick={() => setDirectForm({
-                      ...directForm,
-                      items: [...directForm.items, { rawMaterialId: '', acceptedQty: 1, rejectedQty: 0, defectReason: '' }],
-                    })}
-                    style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}
-                  >
-                    + Thêm dòng
-                  </button>
-                </div>
-
-                <div style={{ border: '1px solid var(--ara-border)', borderRadius: 'var(--radius-sm)', overflow: 'hidden' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
-                    <thead>
-                      <tr style={{ background: 'var(--ara-bg-surface)', borderBottom: '1px solid var(--ara-border)' }}>
-                        <th style={{ padding: '0.6rem 0.8rem', textAlign: 'left' }}>Nguyên phụ liệu</th>
-                        <th style={{ padding: '0.6rem 0.8rem', width: '110px' }}>Số lượng ĐẠT</th>
-                        <th style={{ padding: '0.6rem 0.8rem', width: '110px' }}>Số lượng LỖI</th>
-                        <th style={{ padding: '0.6rem 0.8rem' }}>Lý do lỗi</th>
-                        <th style={{ padding: '0.6rem 0.8rem', width: '50px' }}></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {directForm.items.map((row, idx) => (
-                        <tr key={idx} style={{ borderBottom: '1px solid var(--ara-border-subtle)' }}>
-                          <td style={{ padding: '0.6rem 0.8rem' }}>
-                            <select
-                              value={row.rawMaterialId}
-                              onChange={(e) => {
-                                const items = [...directForm.items];
-                                items[idx].rawMaterialId = e.target.value;
-                                setDirectForm({ ...directForm, items });
-                              }}
-                              style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--ara-border)', fontSize: '0.85rem' }}
-                            >
-                              <option value="">-- Chọn vật tư --</option>
-                              {options.materials?.map((m) => (
-                                <option key={m._id} value={m._id}>
-                                  {m.materialName} ({m.materialCode}) - Đơn vị: {formatUnitVi(m.unit)}
-                                </option>
-                              ))}
-                            </select>
-                          </td>
-                          <td style={{ padding: '0.6rem 0.8rem' }}>
-                            <input
-                              type="number"
-                              min="0"
-                              value={row.acceptedQty}
-                              onChange={(e) => {
-                                const items = [...directForm.items];
-                                items[idx].acceptedQty = e.target.value;
-                                setDirectForm({ ...directForm, items });
-                              }}
-                              style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid #10B981', color: '#047857', fontWeight: 600 }}
-                            />
-                          </td>
-                          <td style={{ padding: '0.6rem 0.8rem' }}>
-                            <input
-                              type="number"
-                              min="0"
-                              value={row.rejectedQty}
-                              onChange={(e) => {
-                                const items = [...directForm.items];
-                                items[idx].rejectedQty = e.target.value;
-                                setDirectForm({ ...directForm, items });
-                              }}
-                              style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid #EF4444', color: '#B91C1C', fontWeight: 600 }}
-                            />
-                          </td>
-                          <td style={{ padding: '0.6rem 0.8rem' }}>
-                            <input
-                              type="text"
-                              placeholder="Lý do lỗi..."
-                              value={row.defectReason}
-                              onChange={(e) => {
-                                const items = [...directForm.items];
-                                items[idx].defectReason = e.target.value;
-                                setDirectForm({ ...directForm, items });
-                              }}
-                              style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--ara-border)', fontSize: '0.85rem' }}
-                            />
-                          </td>
-                          <td style={{ padding: '0.6rem 0.8rem', textAlign: 'center' }}>
-                            {directForm.items.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const items = directForm.items.filter((_, i) => i !== idx);
-                                  setDirectForm({ ...directForm, items });
-                                }}
-                                style={{ background: 'none', border: 'none', color: '#EF4444', cursor: 'pointer' }}
-                              >
-                                <X size={16} />
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-
-            <div style={{
-              padding: '1rem 1.5rem',
-              borderTop: '1px solid var(--ara-border)',
-              display: 'flex',
-              justifyContent: 'flex-end',
-              gap: '0.75rem',
-              background: 'var(--ara-bg-surface)',
-            }}>
-              <button
-                type="button"
-                className="btn-ara-secondary"
-                onClick={() => setShowDirectModal(false)}
-                disabled={actionLoading}
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                className="btn-ara-primary"
-                onClick={submitDirectRequest}
-                disabled={actionLoading}
-                style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}
-              >
-                {actionLoading ? <RefreshCw size={15} className="spinning" /> : <Send size={15} />}
-                Gửi Yêu Cầu Nhập Kho Tới Quản Lý Kho
-              </button>
-            </div>
-          </div>
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1.5rem',
+            cursor: 'zoom-out',
+          }}
+        >
+          <img
+            src={detailLightboxUrl}
+            alt="Xem phóng to"
+            style={{ maxWidth: '92vw', maxHeight: '88vh', borderRadius: '8px' }}
+          />
         </div>
       )}
     </div>

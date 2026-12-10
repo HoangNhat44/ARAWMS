@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { materialInboundService as api } from '../../services/materialInboundService';
 import { getDirectLocalDrafts } from './DirectMaterialReceiptModal';
 import { materialUnitLabel } from '../../utils/materialUnits';
+import { extractInboundLineRolls } from '../../utils/fabricRollDisplay';
 
 const statusName = { WAITING_RECEIPT: 'Chờ nhập', PARTIALLY_RECEIVED: 'Đã nhập một phần',
   DISCREPANCY_REPORTED: 'Đã báo sai lệch',
@@ -57,9 +58,22 @@ export default function TechnicianInboundRequestList({ onReceive, onOpenReceipt,
           return <tr key={request._id}>
             <td><strong>{request.ticketCode}</strong>{request.legacyCompleted && <div><small>Phiếu lịch sử</small></div>}</td>
             <td>{request.requestedByTechnicianId?.fullName || (request.legacyCompleted ? 'Chưa lưu người yêu cầu' : '—')}</td>
-            <td>{request.requestLines.map((line) => <div key={line.clientLineId || line.rawMaterialId?._id || String(line.rawMaterialId)}>
-              {line.rawMaterialId?.materialName || 'Vật tư không còn trong danh mục'} · {line.supplierNameSnapshot || line.supplierId?.supplierName || 'Chưa rõ nhà cung cấp'}: đã nhận {amount(line.receivedQty)} / {amount(line.acceptedQty ?? line.requestedQty)} {materialUnitLabel(line.rawMaterialId?.unit)}
-            </div>)}</td>
+            <td>{request.requestLines.map((line) => {
+              const rolls = extractInboundLineRolls(line);
+              const unitLbl = materialUnitLabel(line.rawMaterialId?.unit);
+              return <div key={line.clientLineId || line.rawMaterialId?._id || String(line.rawMaterialId)} style={{ marginBottom: 4 }}>
+                {line.rawMaterialId?.materialName || 'Vật tư không còn trong danh mục'} · {line.supplierNameSnapshot || line.supplierId?.supplierName || 'Chưa rõ nhà cung cấp'}: đã nhận {amount(line.receivedQty)} / {amount(line.acceptedQty ?? line.requestedQty)} {unitLbl}
+                {rolls.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+                    {rolls.map((r, rIdx) => (
+                      <span key={`${r.code}-${rIdx}`} style={{ fontSize: 11.5, padding: '1px 6px', borderRadius: 4, background: '#f5efe6', border: '1px solid #e2d5c3', fontFamily: 'ui-monospace, Consolas, monospace' }}>
+                        {r.code}: <strong>{amount(r.qty)} {unitLbl}</strong>{r.locationCode ? ` · ${r.locationCode}` : ''}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>;
+            })}</td>
             <td>{statusName[request.status] || request.status}</td>
             <td>{request.ticketType === 'INBOUND_FROM_PLAN' &&
               ['DRAFT', 'WAITING_QC', 'READY_TO_CONFIRM', 'PARTIALLY_RECEIVED'].includes(request.status) &&
@@ -107,9 +121,22 @@ export default function TechnicianInboundRequestList({ onReceive, onOpenReceipt,
         <th>Nguyên phụ liệu</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>
         {allReceipts.map((receipt) => <tr key={receipt._id}>
           <td><strong>{receipt.ticketCode}</strong></td>
-          <td>{receipt.receiptLines?.map((line, index) => <div key={line.clientLineId || index}>
-            {line.rawMaterialId?.materialName || 'Vật tư không còn trong danh mục'}: {amount(line.acceptedQty)} {materialUnitLabel(line.rawMaterialId?.unit)}
-          </div>)}</td>
+          <td>{receipt.receiptLines?.map((line, index) => {
+            const rolls = extractInboundLineRolls(line);
+            const unitLbl = materialUnitLabel(line.rawMaterialId?.unit);
+            return <div key={line.clientLineId || index} style={{ marginBottom: 4 }}>
+              {line.rawMaterialId?.materialName || 'Vật tư không còn trong danh mục'}: {amount(line.acceptedQty)} {unitLbl}
+              {rolls.length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+                  {rolls.map((r, rIdx) => (
+                    <span key={`${r.code}-${rIdx}`} style={{ fontSize: 11.5, padding: '1px 6px', borderRadius: 4, background: '#f5efe6', border: '1px solid #e2d5c3', fontFamily: 'ui-monospace, Consolas, monospace' }}>
+                      {r.code}: <strong>{amount(r.qty)} {unitLbl}</strong>{r.locationCode ? ` · ${r.locationCode}` : ''}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>;
+          })}</td>
           <td>{statusName[receipt.status] || receipt.status}</td>
           <td><button type="button" onClick={() => onOpenReceipt({ kind: 'receipt', id: receipt._id })}>
             {receipt.status === 'COMPLETED' || receipt.status === 'CANCELLED' ? 'Xem phiếu' : 'Kiểm tra / tiếp tục nhập'}

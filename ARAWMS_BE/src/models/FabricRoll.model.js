@@ -33,6 +33,8 @@ const fabricRollSchema = new Schema(
     putawayConfirmedAt: Date,
     isRemnantRoll: { type: Boolean, default: false, index: true },
     parentRollId: { type: Schema.Types.ObjectId, ref: 'FabricRoll', default: null },
+    mergedIntoRollId: { type: Schema.Types.ObjectId, ref: 'FabricRoll', default: null },
+    mergedSourceBarcodes: [{ type: String }],
     initialLengthMeters: { type: Number, required: true, min: 0 },
     currentLengthMeters: { type: Number, required: true, min: 0, index: true },
     initialWeightKg: { type: Number, min: 0 },

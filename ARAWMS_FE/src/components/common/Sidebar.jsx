@@ -306,9 +306,6 @@ const Sidebar = ({ collapsed, mobileOpen, onCloseMobile, onToggle, user, onLogou
                 <div className="user-name" title={user.fullName || user.username}>
                   {user.fullName || user.username || user.employeeCode}
                 </div>
-                <div className="user-role-badge">
-                  {user.roleCode || (user.roles && user.roles[0]) || 'SELLER'}
-                </div>
               </div>
             )}
 

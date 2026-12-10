@@ -52,6 +52,20 @@ const statusConfig = {
     border: '#DDD2C4',
     icon: AlertCircle,
   },
+  NO_RETURN_DAMAGED: {
+    label: 'Không nhập lại (vải hỏng)',
+    color: '#B42318',
+    bg: '#FEF3F2',
+    border: '#FECDCA',
+    icon: XCircle,
+  },
+  FULLY_CONSUMED: {
+    label: 'Đã sản xuất hết',
+    color: '#1E6B47',
+    bg: '#E3F5EC',
+    border: '#86CFA8',
+    icon: CheckCircle2,
+  },
   REJECTED: {
     label: 'Đã từ chối',
     color: '#A62626',
@@ -101,7 +115,7 @@ function StatusBadge({ status }) {
 }
 
 /** UC-051 - Quản lý xác nhận phiếu xuất gốc và việc bàn giao thực tế trước khi cộng lại tồn kho. */
-export default function RemnantReturnReview({ locations = [] }) {
+export default function RemnantReturnReview({ locations = [], filterStatus = '', searchQuery = '', onStatsChange }) {
   const [requests, setRequests] = useState([]);
   const [selected, setSelected] = useState(null);
   const [barcode, setBarcode] = useState('');
@@ -120,13 +134,51 @@ export default function RemnantReturnReview({ locations = [] }) {
     setLoading(true);
     try {
       const response = await garmentTechnicalService.remnant.getReturnRequests();
-      setRequests(response.data || []);
+      const list = response.data || [];
+      setRequests(list);
+      if (onStatsChange) {
+        const pending = list.filter((r) => ['WAITING_WAREHOUSE_CONFIRMATION', 'WAITING_PUTAWAY_SCAN'].includes(r.status)).length;
+        const completed = list.filter((r) => ['RESTOCKED', 'SCRAPPED_BELOW_THRESHOLD', 'NO_RETURN_DAMAGED', 'FULLY_CONSUMED'].includes(r.status)).length;
+        onStatsChange({ total: list.length, pending, completed });
+      }
     } catch (failure) {
       setError(failure.response?.data?.message || failure.message);
     } finally {
       setLoading(false);
     }
   };
+
+  const filteredRequests = requests.filter((request) => {
+    if (filterStatus === 'READY_TO_CONFIRM') {
+      if (!['WAITING_WAREHOUSE_CONFIRMATION', 'WAITING_PUTAWAY_SCAN'].includes(request.status)) {
+        return false;
+      }
+    } else if (filterStatus === 'COMPLETED') {
+      if (!['RESTOCKED', 'SCRAPPED_BELOW_THRESHOLD', 'NO_RETURN_DAMAGED', 'FULLY_CONSUMED'].includes(request.status)) {
+        return false;
+      }
+    }
+    if (searchQuery && searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      const rollCode = (request.originalRollId?.rollBarcode || request.sourceBarcode || '').toLowerCase();
+      const matName = (request.rawMaterialId?.materialName || '').toLowerCase();
+      const matCode = (request.rawMaterialId?.materialCode || '').toLowerCase();
+      const ticketCode = (request.outboundTicketId?.ticketCode || request.outboundTicketCodeSnapshot || '').toLowerCase();
+      const techName = (request.technicianId?.fullName || '').toLowerCase();
+      const reqCode = (request.requestCode || '').toLowerCase();
+      if (
+        !reqCode.includes(q) &&
+        !rollCode.includes(q) &&
+        !matName.includes(q) &&
+        !matCode.includes(q) &&
+        !ticketCode.includes(q) &&
+        !techName.includes(q)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  });
 
   useEffect(() => {
     load();
@@ -244,7 +296,7 @@ export default function RemnantReturnReview({ locations = [] }) {
       )}
 
       {/* BẢNG DANH SÁCH */}
-      {requests.length > 0 ? (
+      {filteredRequests.length > 0 ? (
         <div className="remnant-table-wrapper">
           <table className="remnant-table">
             <thead>
@@ -258,7 +310,7 @@ export default function RemnantReturnReview({ locations = [] }) {
               </tr>
             </thead>
             <tbody>
-              {requests.map((request) => {
+              {filteredRequests.map((request) => {
                 const rollCode = request.originalRollId?.rollBarcode || request.sourceBarcode || '—';
                 const matName = request.rawMaterialId?.materialName || request.rawMaterialId?.materialCode;
                 const ticketCode = request.outboundTicketId?.ticketCode || request.outboundTicketCodeSnapshot || id(request.outboundTicketId) || '—';
@@ -277,8 +329,21 @@ export default function RemnantReturnReview({ locations = [] }) {
                         <div className="remnant-barcode-line">
                           <Barcode size={13} style={{ color: '#8A6A46' }} />
                           <span>{rollCode}</span>
+                          {request.isMergedReturn && (
+                            <span style={{
+                              fontSize: 10.5, fontWeight: 700, padding: '1px 6px', borderRadius: 999,
+                              background: '#EFE6DA', color: '#6E5233', border: '1px solid #D4B48C', marginLeft: 4
+                            }}>
+                              Gộp {request.mergedSources?.length || 0} cây
+                            </span>
+                          )}
                         </div>
                         {matName && <span className="remnant-roll-sub">{matName}</span>}
+                        {request.isMergedReturn && request.mergedSources?.length > 0 && (
+                          <span className="remnant-roll-sub" style={{ color: '#6E5233', fontSize: 11 }}>
+                            Nguồn: {request.mergedSources.map((s) => `${s.rollBarcode} (${amount(s.measuredRemnantLengthMeters)}m)`).join(' + ')}
+                          </span>
+                        )}
                       </div>
                     </td>
 
@@ -301,17 +366,38 @@ export default function RemnantReturnReview({ locations = [] }) {
                           <span className="remnant-qty-main">{amount(request.measuredRemnantLengthMeters)}</span>
                           <span className="remnant-qty-unit">mét</span>
                         </div>
-                        <span className={`remnant-kind-pill ${request.returnKind === 'SEPARATE_PIECES' ? 'pieces' : 'roll'}`}>
-                          {request.returnKind === 'SEPARATE_PIECES'
-                            ? `${request.pieces?.length || 0} khúc rời`
-                            : 'Cây gốc'}
-                        </span>
+                        {request.status === 'NO_RETURN_DAMAGED' ? (
+                          <span
+                            className="remnant-kind-pill"
+                            style={{ background: '#FEF3F2', color: '#B42318', border: '1px solid #FECDCA' }}
+                          >
+                            Không nhập lại
+                          </span>
+                        ) : request.isMergedReturn ? (
+                          <span
+                            className="remnant-kind-pill"
+                            style={{ background: '#EFE6DA', color: '#6E5233', border: '1px solid #D4B48C' }}
+                          >
+                            Gộp {request.mergedSources?.length || 0} cây
+                          </span>
+                        ) : (
+                          <span className={`remnant-kind-pill ${request.returnKind === 'SEPARATE_PIECES' ? 'pieces' : 'roll'}`}>
+                            {request.returnKind === 'SEPARATE_PIECES'
+                              ? `${request.pieces?.length || 0} khúc rời`
+                              : 'Cây gốc'}
+                          </span>
+                        )}
                       </div>
                     </td>
 
                     {/* Trạng thái */}
                     <td>
                       <StatusBadge status={request.status} />
+                      {request.status === 'NO_RETURN_DAMAGED' && request.conditionNote && (
+                        <div style={{ fontSize: 12, color: '#7A271A', marginTop: 4, maxWidth: 260, lineHeight: 1.35 }}>
+                          <strong>Lý do:</strong> {request.conditionNote}
+                        </div>
+                      )}
                     </td>
 
                     {/* Thao tác */}
@@ -455,12 +541,16 @@ export default function RemnantReturnReview({ locations = [] }) {
                   <div className="remnant-info-row">
                     <span className="remnant-info-label">Hình thức:</span>
                     <span className="remnant-info-val">
-                      {selected.returnKind === 'SEPARATE_PIECES'
-                        ? `Khúc rời (${(selected.pieces || []).length} khúc: ${(selected.pieces || []).map((p) => `${amount(p.lengthMeters)} mét`).join(', ')})`
-                        : 'Phần dư trên cây gốc (giữ barcode cũ)'}
+                      {selected.status === 'NO_RETURN_DAMAGED'
+                        ? 'Không nhập lại kho (vải thừa bị hỏng / không tái sử dụng)'
+                        : selected.isMergedReturn
+                          ? `Gộp ${selected.mergedSources?.length || 0} cây cùng mã NPL về mã đại diện ${selected.sourceBarcode}`
+                          : selected.returnKind === 'SEPARATE_PIECES'
+                            ? `Khúc rời (${(selected.pieces || []).length} khúc: ${(selected.pieces || []).map((p) => `${amount(p.lengthMeters)} mét`).join(', ')})`
+                            : 'Phần dư trên cây gốc (giữ barcode cũ)'}
                     </span>
                   </div>
-                  {selected.conditionNote && (
+                  {selected.conditionNote && selected.status !== 'NO_RETURN_DAMAGED' && (
                     <div className="remnant-info-row">
                       <span className="remnant-info-label">Tình trạng:</span>
                       <span className="remnant-info-val">{selected.conditionNote}</span>
@@ -468,6 +558,53 @@ export default function RemnantReturnReview({ locations = [] }) {
                   )}
                 </div>
               </div>
+
+              {/* Danh sách các cây vải nguồn đã gộp */}
+              {selected.isMergedReturn && selected.mergedSources?.length > 0 && (
+                <div style={{
+                  background: '#FAF7F2', border: '1px solid #E3D9CD', borderRadius: 10, padding: '12px 14px',
+                }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: '#8A6A46', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 8 }}>
+                    Danh sách {selected.mergedSources.length} cây vải nguồn đã gộp (Tổng: {amount(selected.measuredRemnantLengthMeters)} mét)
+                  </div>
+                  <div style={{ display: 'grid', gap: 6 }}>
+                    {selected.mergedSources.map((src, sIdx) => (
+                      <div key={`${src.rollBarcode}-${sIdx}`} style={{
+                        display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8,
+                        background: src.isPrimaryTarget ? '#FFFBEB' : '#FFFFFF',
+                        border: `1px solid ${src.isPrimaryTarget ? '#D4B48C' : '#E3D9CD'}`,
+                        borderRadius: 8, padding: '7px 10px', fontSize: 12.5,
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <strong style={{ fontFamily: 'monospace', color: '#141210' }}>{src.rollBarcode}</strong>
+                          <span style={{ color: '#786E63', fontSize: 12 }}>
+                            Phiếu xuất: {src.outboundTicketCodeSnapshot || '—'}
+                          </span>
+                          <span style={{
+                            fontSize: 11, fontWeight: 700, padding: '1px 7px', borderRadius: 999,
+                            background: src.isPrimaryTarget ? '#E3F5EC' : '#F3EDE4',
+                            color: src.isPrimaryTarget ? '#1E6B47' : '#574F46',
+                          }}>
+                            {src.isPrimaryTarget ? 'Mã đại diện nhập lại' : 'Gộp vào · coi như dùng hết'}
+                          </span>
+                        </div>
+                        <strong style={{ color: '#8A6A46' }}>{amount(src.measuredRemnantLengthMeters)} mét</strong>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Lý do không nhập lại vải thừa (vải hỏng) */}
+              {selected.status === 'NO_RETURN_DAMAGED' && (
+                <div className="remnant-alert-banner error" style={{ margin: 0 }}>
+                  <AlertCircle size={16} />
+                  <span>
+                    <strong>Lý do không nhập lại vải thừa (Kỹ thuật viên ghi chú):</strong>{' '}
+                    {selected.conditionNote || 'Không có ghi chú'}
+                  </span>
+                </div>
+              )}
 
               {/* Ghi chú sai lệch */}
               {selected.discrepancyReason && (
@@ -503,9 +640,11 @@ export default function RemnantReturnReview({ locations = [] }) {
                     <Box size={16} style={{ color: '#8A6A46' }} />
                     Đối chiếu vật lý & Xác nhận nhập lại
                   </h4>
-                  <div className="remnant-form-grid">
+                  <div className="remnant-form-grid" style={{ alignItems: 'end' }}>
                     <div className="remnant-form-field">
-                      <label>Barcode cây gốc * <small style={{ fontWeight: 400, color: '#8A6A46' }}>(tự điền theo yêu cầu, quét lại để đối chiếu)</small></label>
+                      <label title="Tự điền theo yêu cầu, chỉ cần đối chiếu 1 mã">
+                        {selected.isMergedReturn ? 'Barcode đại diện sau gộp *' : 'Barcode cây gốc *'}
+                      </label>
                       <input
                         type="text"
                         className="remnant-form-input"
@@ -536,11 +675,16 @@ export default function RemnantReturnReview({ locations = [] }) {
                         onChange={(event) => setLocationId(event.target.value)}
                       >
                         <option value="">Vị trí hiện có / khu nhận mặc định</option>
-                        {rawLocations.map((item) => (
-                          <option key={id(item)} value={id(item)}>
-                            {item.locationCode} · {item.rackName || item.rackCode || ''}
-                          </option>
-                        ))}
+                        {rawLocations.map((item) => {
+                          const maxCap = Number(item.maxCapacity || 0);
+                          const remaining = Math.max(0, Math.round(((maxCap - Number(item.currentOccupancy || 0) - Number(item.plannedReservedQty || 0)) + Number.EPSILON) * 1000) / 1000);
+                          const capText = maxCap > 0 ? ` · Trống ${remaining.toLocaleString('vi-VN')}/${maxCap.toLocaleString('vi-VN')} m` : '';
+                          return (
+                            <option key={id(item)} value={id(item)}>
+                              {item.locationCode}{capText}
+                            </option>
+                          );
+                        })}
                       </select>
                     </div>
 
