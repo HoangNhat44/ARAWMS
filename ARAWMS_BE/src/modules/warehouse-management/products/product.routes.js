@@ -12,7 +12,7 @@ import bulkStockRoutes from './bulkStock.routes.js';
 import productConfigurationRoutes from './productConfiguration.routes.js';
 import {
   locations, createLocation, products, issueStock, uploadMedia, barcodeTimeline, productDetail, shelfStock,
-  productReceipts, receiptUnits, productLabels,
+  productReceipts, receiptUnits, productLabels, toggleStatus,
 } from './product.controller.js';
 import { defectUnits, defectOutbound, defectOutboundTickets } from './defectWarehouse.controller.js';
 
@@ -53,6 +53,8 @@ router.post('/:id/labels', productLabels);
 
 // Nhập / xuất tồn thành phẩm cho một sản phẩm (chỉ quản lý)
 router.post('/:id/stock', manageProducts, issueStock);
+// Chuyển trạng thái hoạt động (Active / Inactive) của sản phẩm (chỉ quản lý / chủ cửa hàng)
+router.patch('/:id/toggle-status', manageProducts, toggleStatus);
 // UC-029, UC-031 - Tải ảnh đại diện / video (PUT) và ảnh phụ (POST) của sản phẩm từ máy lên Cloudinary và lưu URL
 // vào sản phẩm (chỉ chủ cửa hàng và quản lý kho); body là tệp thô, xử lý ở uploadMedia → saveProductMedia
 router.put('/:id/:kind(image|video)', manageProducts, uploadMedia);

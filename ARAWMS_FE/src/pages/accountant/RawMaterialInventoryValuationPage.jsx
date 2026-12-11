@@ -11,6 +11,7 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
+import MaterialImageThumb from '../../components/common/MaterialImageThumb';
 import {
   Layers,
   Scissors,
@@ -729,16 +730,21 @@ export default function RawMaterialInventoryValuationPage() {
 
                       {/* Tên nguyên phụ liệu */}
                       <td data-label="Tên nguyên phụ liệu">
-                        <div className="ara-rmv-mat-name" title={item.materialName}>
-                          {item.materialName}
-                        </div>
-                        {(item.color || item.gsm || item.widthCm) && (
-                          <div className="ara-rmv-mat-meta">
-                            {item.color && <span>Màu: <strong>{item.color}</strong></span>}
-                            {item.gsm && <span>| {item.gsm} gsm</span>}
-                            {item.widthCm && <span>| Khổ {item.widthCm}cm</span>}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <MaterialImageThumb material={item} size={36} />
+                          <div style={{ minWidth: 0 }}>
+                            <div className="ara-rmv-mat-name" title={item.materialName}>
+                              {item.materialName}
+                            </div>
+                            {(item.color || item.gsm || item.widthCm) && (
+                              <div className="ara-rmv-mat-meta">
+                                {item.color && <span>Màu: <strong>{item.color}</strong></span>}
+                                {item.gsm && <span>| {item.gsm} gsm</span>}
+                                {item.widthCm && <span>| Khổ {item.widthCm}cm</span>}
+                              </div>
+                            )}
                           </div>
-                        )}
+                        </div>
                       </td>
 
                       {/* Danh mục */}
@@ -886,25 +892,54 @@ export default function RawMaterialInventoryValuationPage() {
 
             <div className="ara-rmv-modal-body">
               {/* Header Box */}
-              <div style={{ background: '#f8fafc', padding: '12px 16px', borderRadius: 8, border: '1px solid #e2e8f0' }}>
-                <div style={{ fontSize: 16, fontWeight: 700, color: '#0f172a' }}>
-                  {selectedMaterial.materialName}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 4, flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: 13, color: '#4f46e5', fontFamily: 'monospace', fontWeight: 700 }}>
-                    Mã: {selectedMaterial.materialCode}
-                  </span>
-                  <span className={`ara-rmv-badge ${selectedMaterial.materialType === 'FABRIC' ? 'ara-rmv-badge-fabric' : 'ara-rmv-badge-aux'}`}>
-                    {selectedMaterial.materialType === 'FABRIC' ? 'Vải cuộn' : 'Phụ liệu'}
-                  </span>
-                  <span style={{ fontSize: 12, color: '#64748b' }}>
-                    Danh mục: <strong>{CATEGORY_LABELS[selectedMaterial.category] || selectedMaterial.category}</strong>
-                  </span>
-                  <span style={{ fontSize: 12, color: '#64748b' }}>
-                    Đơn vị: <strong>{UNIT_LABELS[selectedMaterial.unit] || selectedMaterial.unit}</strong>
-                  </span>
-                </div>
-              </div>
+              {(() => {
+                const matImages = Array.isArray(selectedMaterial.images) && selectedMaterial.images.length > 0
+                  ? selectedMaterial.images
+                  : (selectedMaterial.imageUrl ? [{ url: selectedMaterial.imageUrl }] : []);
+                return (
+                  <div style={{ background: '#f8fafc', padding: '12px 16px', borderRadius: 8, border: '1px solid #e2e8f0', display: 'grid', gap: 10 }}>
+                    <div>
+                      <div style={{ fontSize: 16, fontWeight: 700, color: '#0f172a' }}>
+                        {selectedMaterial.materialName}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 4, flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: 13, color: '#4f46e5', fontFamily: 'monospace', fontWeight: 700 }}>
+                          Mã: {selectedMaterial.materialCode}
+                        </span>
+                        <span className={`ara-rmv-badge ${selectedMaterial.materialType === 'FABRIC' ? 'ara-rmv-badge-fabric' : 'ara-rmv-badge-aux'}`}>
+                          {selectedMaterial.materialType === 'FABRIC' ? 'Vải cuộn' : 'Phụ liệu'}
+                        </span>
+                        <span style={{ fontSize: 12, color: '#64748b' }}>
+                          Danh mục: <strong>{CATEGORY_LABELS[selectedMaterial.category] || selectedMaterial.category}</strong>
+                        </span>
+                        <span style={{ fontSize: 12, color: '#64748b' }}>
+                          Đơn vị: <strong>{UNIT_LABELS[selectedMaterial.unit] || selectedMaterial.unit}</strong>
+                        </span>
+                      </div>
+                    </div>
+                    {matImages.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, paddingTop: 8, borderTop: '1px solid #e2e8f0' }}>
+                        {matImages.map((img, idx) => (
+                          <a
+                            key={`${img.url}-${idx}`}
+                            href={img.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Xem ảnh kích thước đầy đủ"
+                            style={{
+                              width: 64, height: 64, borderRadius: 8,
+                              border: idx === 0 ? '2px solid #8A6A46' : '1px solid #e2e8f0',
+                              background: '#ffffff', overflow: 'hidden', display: 'block', flexShrink: 0,
+                            }}
+                          >
+                            <img src={img.url} alt={`${selectedMaterial.materialName} #${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Grid 4 Box Định giá tài sản */}
               <div className="ara-rmv-modal-grid">

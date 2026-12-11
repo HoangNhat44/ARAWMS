@@ -93,12 +93,13 @@ async function materialContentsByBin(binIds) {
   }
   const materialIds = [...new Set([...result.values()].flatMap((rows) => [...rows.keys()]))];
   const materials = await RawMaterial.find({ _id: { $in: materialIds } })
-    .select('materialCode materialName unit color').lean();
+    .select('materialCode materialName unit color imageUrl images').lean();
   const materialById = new Map(materials.map((item) => [id(item._id), item]));
   for (const rows of result.values()) for (const row of rows.values()) {
     const material = materialById.get(id(row.rawMaterialId));
     Object.assign(row, { materialCode: material?.materialCode, materialName: material?.materialName,
-      unit: material?.unit || '', color: material?.color });
+      unit: material?.unit || '', color: material?.color,
+      imageUrl: material?.imageUrl || '', images: Array.isArray(material?.images) ? material.images : [] });
   }
   return result;
 }
@@ -630,16 +631,18 @@ async function binMaterialBarcodes(bin, page, limit) {
     FabricRoll.find({ locationId: bin._id, isDeleted: { $ne: true },
       status: { $in: [...SHELVED_ROLL_STATUSES, ...PENDING_ROLL_STATUSES] } })
       .select('rollBarcode rawMaterialId status currentLengthMeters fifoInboundTimestamp')
-      .populate('rawMaterialId', 'materialCode materialName unit').sort({ fifoInboundTimestamp: 1 }).lean(),
+      .populate('rawMaterialId', 'materialCode materialName unit imageUrl images').sort({ fifoInboundTimestamp: 1 }).lean(),
     MaterialStockLot.find({ 'allocations.locationId': bin._id, isDeleted: { $ne: true },
       status: { $in: OPEN_LOT_STATUSES } })
       .select('lotBarcode rawMaterialId status currentQty allocations fifoInboundTimestamp')
-      .populate('rawMaterialId', 'materialCode materialName unit').sort({ fifoInboundTimestamp: 1 }).lean(),
+      .populate('rawMaterialId', 'materialCode materialName unit imageUrl images').sort({ fifoInboundTimestamp: 1 }).lean(),
   ]);
   const rows = [
     ...rolls.filter((roll) => Number(roll.currentLengthMeters || 0) > 0).map((roll) => ({
       barcode: roll.rollBarcode, kind: 'ROLL', materialName: roll.rawMaterialId?.materialName,
-      materialCode: roll.rawMaterialId?.materialCode, quantity: roundQty(roll.currentLengthMeters),
+      materialCode: roll.rawMaterialId?.materialCode,
+      imageUrl: roll.rawMaterialId?.imageUrl || '', images: Array.isArray(roll.rawMaterialId?.images) ? roll.rawMaterialId.images : [],
+      quantity: roundQty(roll.currentLengthMeters),
       unit: roll.rawMaterialId?.unit || 'METER', pending: PENDING_ROLL_STATUSES.includes(roll.status),
       placedAt: roll.fifoInboundTimestamp || null })),
     ...lots.flatMap((lot) => lotPlacements(lot).filter((placement) => id(placement.locationId) === id(bin._id))
@@ -648,6 +651,7 @@ async function binMaterialBarcodes(bin, page, limit) {
         placement.pending > 0 && { quantity: placement.pending, pending: true },
       ].filter(Boolean).map((part) => ({ barcode: lot.lotBarcode, kind: 'LOT',
         materialName: lot.rawMaterialId?.materialName, materialCode: lot.rawMaterialId?.materialCode,
+        imageUrl: lot.rawMaterialId?.imageUrl || '', images: Array.isArray(lot.rawMaterialId?.images) ? lot.rawMaterialId.images : [],
         quantity: part.quantity, unit: lot.rawMaterialId?.unit || '', pending: part.pending,
         placedAt: lot.fifoInboundTimestamp || null })))),
   ];

@@ -55,7 +55,7 @@ export async function stocktakeReport(id) {
     StocktakeRecord.find({ sessionId: id, ...active })
       .populate('locationId', 'locationCode zoneCode rackCode')
       .populate('skuId', 'skuCode productName color size')
-      .populate('rawMaterialId', 'materialCode materialName color unit')
+      .populate('rawMaterialId', 'materialCode materialName color unit imageUrl images')
       .populate('fabricRollId', 'rollBarcode')
       .lean(),
   ]);

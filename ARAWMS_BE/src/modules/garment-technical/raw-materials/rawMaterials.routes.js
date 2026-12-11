@@ -19,8 +19,8 @@ import {
   getMaterial,
   createMaterial,
   updateMaterial,
-  deleteMaterial,
   toggleStatus,
+  uploadMaterialImage,
   getMeta,
   previewMaterialCode,
   listCategories,
@@ -28,6 +28,7 @@ import {
   updateCategory,
   deleteCategory,
 } from './rawMaterials.controller.js';
+import { materialImageUpload } from '../../../common/services/materialImageStorage.js';
 
 const router = express.Router();
 
@@ -43,11 +44,18 @@ router.put('/categories/:id', updateCategory);
 router.delete('/categories/:id', deleteCategory);
 
 // 2. Raw Materials
+router.post(
+  '/upload-image',
+  materialImageUpload.fields([
+    { name: 'images', maxCount: 10 },
+    { name: 'image', maxCount: 1 },
+  ]),
+  uploadMaterialImage
+);
 router.get('/', listMaterials);
 router.get('/:id', getMaterial);
 router.post('/', createMaterial);
 router.put('/:id', updateMaterial);
-router.delete('/:id', deleteMaterial);
 router.patch('/:id/toggle-status', toggleStatus);
 
 export default router;

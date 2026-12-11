@@ -10,6 +10,7 @@
  *     và bấm "Xác nhận đã chi & Lập phiếu chi" để gửi ngược lại cho Garment.
  */
 import React, { useCallback, useEffect, useState } from 'react';
+import MaterialImageThumb from '../common/MaterialImageThumb';
 import {
   CheckCircle2,
   XCircle,
@@ -491,8 +492,13 @@ export default function AccountantDirectInboundPaymentsPanel({
                       return (
                         <tr key={idx} style={{ borderTop: '1px solid #F1F5F9' }}>
                           <td style={{ padding: '8px 10px' }}>
-                            <strong>{line.rawMaterialId?.materialName || 'NPL'}</strong>
-                            <div style={{ fontSize: '11.5px', color: '#64748B' }}>{line.rawMaterialId?.materialCode || ''}</div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <MaterialImageThumb material={line.rawMaterialId} size={34} />
+                              <div>
+                                <strong>{line.rawMaterialId?.materialName || 'NPL'}</strong>
+                                <div style={{ fontSize: '11.5px', color: '#64748B' }}>{line.rawMaterialId?.materialCode || ''}</div>
+                              </div>
+                            </div>
                           </td>
                           <td style={{ padding: '8px 10px' }}>
                             {isFabric && rolls.length > 0 ? (

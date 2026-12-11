@@ -173,8 +173,9 @@
 .fg-status { display: inline-flex; padding: .3rem .5rem; border-radius: 6px; background: #dcfaed; color: #006c4a; font-size: .7rem; font-weight: 700; white-space: nowrap; }
 .fg-status.empty { background: #fff0df; color: #904d00; }
 .fg-status.muted { background: #f0eded; color: #665a4e; }
-.fg-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: .35rem; }
-.fg-row-actions button { min-height: 36px; }
+.fg-row-actions { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: .35rem; white-space: nowrap; }
+.fg-row-actions button { min-height: 36px; white-space: nowrap; flex-shrink: 0; }
+.fg-row-actions button.fg-toggle-icon-btn { width: 36px; height: 36px; padding: 0; }
 .fg-pagination { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding: 1rem 0 .2rem; color: #71675c; font-size: .75rem; }
 .fg-pagination > div { display: flex; align-items: center; gap: .6rem; }
 .fg-pagination button { min-height: 34px; }

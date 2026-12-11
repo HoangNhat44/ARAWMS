@@ -313,6 +313,8 @@ export const getRawMaterialValuationList = async (query = {}) => {
       color: 1,
       gsm: 1,
       widthCm: 1,
+      imageUrl: 1,
+      images: 1,
       unitCost: 1,
       onHandQty: 1,
       pendingPutawayQty: 1,

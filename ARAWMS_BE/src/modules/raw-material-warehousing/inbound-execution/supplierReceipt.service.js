@@ -180,7 +180,7 @@ export async function listSupplierReceipts(query, user) {
     .populate('supplierId', 'supplierName supplierCode')
     .populate('receivingLocationId', 'locationCode')
     .populate('createdByManagerId', 'fullName')
-    .populate('receiptLines.rawMaterialId', 'materialCode materialName color unit')
+    .populate('receiptLines.rawMaterialId', 'materialCode materialName color unit imageUrl images')
     .sort({ createdAt: -1, _id: -1 }).skip((page - 1) * 100).limit(100).lean();
 
   if (receipts.length > 0) {
@@ -221,7 +221,7 @@ export async function getSupplierReceipt(receiptId, user) {
   fail(receipt, 'Không tìm thấy phiếu nhập', 'RECEIPT_NOT_FOUND', 404);
   fail(accessible({ _id: receipt.receivingLocationId?._id || receipt.receivingLocationId }, user), 'Bạn không có quyền xem phiếu này', 'RECEIPT_FORBIDDEN', 403);
   const materials = await RawMaterial.find({ _id: { $in: receipt.receiptLines.map((line) => line.rawMaterialId) } })
-    .select('materialCode materialName materialType category color widthCm gsm unit').lean();
+    .select('materialCode materialName materialType category color widthCm gsm unit imageUrl images').lean();
   return { receipt, materials };
 }
 

@@ -78,6 +78,10 @@ function materialRow(material, names, ageing) {
     supplierId: material.supplierId ? id(material.supplierId) : null,
     supplierName: names.supplierName.get(id(material.supplierId)) || '',
     unit: material.unit, color: material.color || '', gsm: material.gsm ?? null, widthCm: material.widthCm ?? null,
+    imageUrl: material.images?.[0]?.url || material.imageUrl || '',
+    images: Array.isArray(material.images) && material.images.length > 0
+      ? material.images
+      : (material.imageUrl ? [{ url: material.imageUrl, publicId: material.imagePublicId || '' }] : []),
     onHand, reserved, available, pendingPutaway: round(material.pendingPutawayQty),
     safetyStockThreshold: num(material.safetyStockThreshold), agingLimitDays: agingLimitOf(material),
     isActive: material.isActive !== false,
@@ -121,7 +125,7 @@ export async function listMaterialStock(query = {}) {
   const filters = parseListQuery(query);
   const now = Date.now();
   const materials = await RawMaterial.find(live)
-    .select('materialCode materialName materialType category unit color gsm widthCm onHandQty reservedQty pendingPutawayQty safetyStockThreshold fifoAgingThresholdDays supplierId isActive')
+    .select('materialCode materialName materialType category unit color gsm widthCm imageUrl images onHandQty reservedQty pendingPutawayQty safetyStockThreshold fifoAgingThresholdDays supplierId isActive')
     .sort({ materialCode: 1 }).lean();
   const materialById = new Map(materials.map((material) => [id(material), material]));
   const [ageing, names] = await Promise.all([

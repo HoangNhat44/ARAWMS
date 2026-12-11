@@ -138,7 +138,7 @@ async function getIssuableRollsByMaterial(materialIds) {
 export async function getOutboundOptions(user) {
   const [materials, thresholdInfo] = await Promise.all([
     RawMaterial.find({ isActive: true, isDeleted: { $ne: true } })
-      .select('materialCode materialName materialType category unit color gsm widthCm onHandQty reservedQty pendingPutawayQty')
+      .select('materialCode materialName materialType category unit color gsm widthCm onHandQty reservedQty pendingPutawayQty imageUrl images')
       .sort({ materialName: 1 })
       .lean(),
     getSystemThreshold(),
@@ -317,7 +317,7 @@ export async function listGarmentOutboundRequests(user, query = {}) {
     .populate('createdByUserId', 'fullName employeeCode roleCode')
     .populate('assignedStaffId', 'fullName employeeCode roleCode')
     .populate('confirmedByUserId', 'fullName employeeCode roleCode')
-    .populate('lines.rawMaterialId', 'materialCode materialName unit color materialType')
+    .populate('lines.rawMaterialId', 'materialCode materialName unit color materialType imageUrl images')
     .sort({ createdAt: -1 })
     .lean();
 
@@ -349,7 +349,7 @@ export async function getOutboundRequestDetail(ticketId) {
     .populate('createdByUserId', 'fullName employeeCode roleCode')
     .populate('assignedStaffId', 'fullName employeeCode roleCode')
     .populate('confirmedByUserId', 'fullName employeeCode roleCode')
-    .populate('lines.rawMaterialId', 'materialCode materialName unit color materialType')
+    .populate('lines.rawMaterialId', 'materialCode materialName unit color materialType imageUrl images')
     .lean();
 
   fail(ticket, 'Không tìm thấy phiếu xuất', 'TICKET_NOT_FOUND', 404);
@@ -368,8 +368,8 @@ export async function listIssuedRollsForCutting(user, query = {}) {
     isDeleted: { $ne: true },
   })
     .sort({ confirmedAt: -1, updatedAt: -1, createdAt: -1 })
-    .populate('lines.rawMaterialId', 'materialCode materialName unit color widthCm gsm materialType')
-    .populate('items.rawMaterialId', 'materialCode materialName unit color widthCm gsm materialType')
+    .populate('lines.rawMaterialId', 'materialCode materialName unit color widthCm gsm materialType imageUrl images')
+    .populate('items.rawMaterialId', 'materialCode materialName unit color widthCm gsm materialType imageUrl images')
     .lean();
 
   // Chỉ coi một cây trong phiếu xuất đã ghi nhận vải thừa khi có yêu cầu hợp lệ (không bị hủy/từ chối) gắn đúng phiếu xuất + dòng + cây đó (kể cả trong yêu cầu gom nhiều cây)
@@ -438,6 +438,8 @@ export async function listIssuedRollsForCutting(user, query = {}) {
             rawMaterialId: line.rawMaterialId?._id || line.rawMaterialId,
             materialCode: line.materialCode || line.rawMaterialId?.materialCode,
             materialName: line.materialName || line.rawMaterialId?.materialName,
+            imageUrl: line.rawMaterialId?.imageUrl || '',
+            images: Array.isArray(line.rawMaterialId?.images) ? line.rawMaterialId.images : [],
             color: line.color || line.rawMaterialId?.color,
             widthCm: line.rawMaterialId?.widthCm ?? null,
             gsm: line.rawMaterialId?.gsm ?? null,
@@ -636,7 +638,7 @@ export async function listRemnantRecoveryHistory(user, query = {}) {
   const recoveries = await RemnantRecoveryRequest.find(filter)
     .populate('outboundTicketId', 'ticketCode department recipient purpose')
     .populate('originalRollId', 'rollBarcode initialLengthMeters')
-    .populate('rawMaterialId', 'materialCode materialName unit color widthCm gsm')
+    .populate('rawMaterialId', 'materialCode materialName unit color widthCm gsm imageUrl images')
     .populate('technicianId', 'fullName employeeCode')
     .populate('generatedRemnantRollId', 'rollBarcode currentLengthMeters status')
     .populate('generatedInboundTicketId', 'ticketCode status')

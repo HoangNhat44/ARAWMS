@@ -68,7 +68,7 @@ export const listDirectInboundPaymentRequests = async ({ status = 'PENDING_ACCOU
 
   const tickets = await MaterialTicket.find(filter)
     .populate('supplierId', 'supplierCode supplierName phone address bankInfo')
-    .populate('receiptLines.rawMaterialId', 'materialCode materialName materialType unit category color widthCm')
+    .populate('receiptLines.rawMaterialId', 'materialCode materialName materialType unit category color widthCm imageUrl images')
     .populate('createdByUserId', 'fullName username')
     .populate('paidByUserId', 'fullName username')
     .populate('paymentVoucherId', 'voucherCode amount status paymentMethod paidAt')

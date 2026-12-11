@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { productService } from '../../services/productService';
+import MaterialImageThumb from '../../components/common/MaterialImageThumb';
 import {
   Package,
   Layers,
@@ -404,6 +405,8 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
             rawMaterialId: line.rawMaterialId,
             materialCode: line.materialCode,
             materialName: line.materialName,
+            imageUrl: line.imageUrl || line.rawMaterialId?.imageUrl || '',
+            images: line.images || line.rawMaterialId?.images || [],
             color: line.color,
             unit: line.unit,
             specification: line.specification,
@@ -1736,7 +1739,12 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                     <tbody>
                       {approvalLines.map((line, index) => (
                         <tr key={id(line.rawMaterialId)}>
-                          <td><strong>{line.materialName}</strong><small>{line.materialCode}</small></td>
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                              <MaterialImageThumb material={line} size={36} />
+                              <div><strong>{line.materialName}</strong><small>{line.materialCode}</small></div>
+                            </div>
+                          </td>
                           <td>{line.specification || line.color || '—'}</td>
                           <td>{materialUnitLabel(line.unit)}</td>
                           <td>
@@ -2048,8 +2056,13 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                         >
                           <td>{idx + 1}</td>
                           <td>
-                            <strong>{line.materialName}</strong>
-                            <small>{line.materialCode} · {line.specification || line.color || '—'}</small>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                              <MaterialImageThumb material={line} size={36} />
+                              <div>
+                                <strong>{line.materialName}</strong>
+                                <small>{line.materialCode} · {line.specification || line.color || '—'}</small>
+                              </div>
+                            </div>
                           </td>
                           <td><strong>{display(line.approvedQuantity)}</strong> {materialUnitLabel(line.unit)}</td>
                           <td>
@@ -2352,7 +2365,12 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                       {(pickingTask.lines || []).flatMap((line) =>
                         (line.pickedSources || []).map((source) => (
                           <tr key={`${line.rawMaterialId}-${source.barcode}-${source.locationId || ''}-${source.scanId || ''}`}>
-                            <td><strong>{line.materialName}</strong></td>
+                            <td>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <MaterialImageThumb material={line} size={32} />
+                                <strong>{line.materialName}</strong>
+                              </div>
+                            </td>
                             <td><code>{source.barcode}</code></td>
                             <td>
                               <strong>{source.locationCode}</strong>
@@ -2437,7 +2455,12 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
                     <tbody>
                       {(viewingTicket.lines || []).map((line) => (
                         <tr key={id(line.rawMaterialId)}>
-                          <td><strong>{line.materialName}</strong><small>{line.materialCode}</small></td>
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                              <MaterialImageThumb material={line} size={36} />
+                              <div><strong>{line.materialName}</strong><small>{line.materialCode}</small></div>
+                            </div>
+                          </td>
                           <td>{line.specification || line.color || '—'}</td>
                           <td>{materialUnitLabel(line.unit)}</td>
                           <td><strong>{display(line.quantity || line.issuedQuantity)}</strong></td>

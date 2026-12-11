@@ -4,6 +4,7 @@ import { materialInboundService as api } from '../../services/materialInboundSer
 import { getDirectLocalDrafts } from './DirectMaterialReceiptModal';
 import { materialUnitLabel } from '../../utils/materialUnits';
 import { extractInboundLineRolls } from '../../utils/fabricRollDisplay';
+import MaterialImageThumb from '../common/MaterialImageThumb';
 
 const statusName = { WAITING_RECEIPT: 'Chờ nhập', PARTIALLY_RECEIVED: 'Đã nhập một phần',
   DISCREPANCY_REPORTED: 'Đã báo sai lệch',
@@ -61,17 +62,20 @@ export default function TechnicianInboundRequestList({ onReceive, onOpenReceipt,
             <td>{request.requestLines.map((line) => {
               const rolls = extractInboundLineRolls(line);
               const unitLbl = materialUnitLabel(line.rawMaterialId?.unit);
-              return <div key={line.clientLineId || line.rawMaterialId?._id || String(line.rawMaterialId)} style={{ marginBottom: 4 }}>
-                {line.rawMaterialId?.materialName || 'Vật tư không còn trong danh mục'} · {line.supplierNameSnapshot || line.supplierId?.supplierName || 'Chưa rõ nhà cung cấp'}: đã nhận {amount(line.receivedQty)} / {amount(line.acceptedQty ?? line.requestedQty)} {unitLbl}
-                {rolls.length > 0 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
-                    {rolls.map((r, rIdx) => (
-                      <span key={`${r.code}-${rIdx}`} style={{ fontSize: 11.5, padding: '1px 6px', borderRadius: 4, background: '#f5efe6', border: '1px solid #e2d5c3', fontFamily: 'ui-monospace, Consolas, monospace' }}>
-                        {r.code}: <strong>{amount(r.qty)} {unitLbl}</strong>{r.locationCode ? ` · ${r.locationCode}` : ''}
-                      </span>
-                    ))}
-                  </div>
-                )}
+              return <div key={line.clientLineId || line.rawMaterialId?._id || String(line.rawMaterialId)} style={{ marginBottom: 4, display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                <MaterialImageThumb material={line.rawMaterialId} size={30} />
+                <div>
+                  {line.rawMaterialId?.materialName || 'Vật tư không còn trong danh mục'} · {line.supplierNameSnapshot || line.supplierId?.supplierName || 'Chưa rõ nhà cung cấp'}: đã nhận {amount(line.receivedQty)} / {amount(line.acceptedQty ?? line.requestedQty)} {unitLbl}
+                  {rolls.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+                      {rolls.map((r, rIdx) => (
+                        <span key={`${r.code}-${rIdx}`} style={{ fontSize: 11.5, padding: '1px 6px', borderRadius: 4, background: '#f5efe6', border: '1px solid #e2d5c3', fontFamily: 'ui-monospace, Consolas, monospace' }}>
+                          {r.code}: <strong>{amount(r.qty)} {unitLbl}</strong>{r.locationCode ? ` · ${r.locationCode}` : ''}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>;
             })}</td>
             <td>{statusName[request.status] || request.status}</td>

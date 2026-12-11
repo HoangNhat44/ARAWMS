@@ -481,34 +481,35 @@ const SupplierManagementPage = () => {
                           <Edit3 size={13} />
                           <span>Sửa</span>
                         </button>
-                        {Number(sup.activeContractsCount || 0) === 0 ? (
+                        {Number(sup.activeContractsCount || 0) > 0 && (
+                          <button
+                            type="button"
+                            className="wms-btn wms-btn-default wms-btn-sm"
+                            onClick={() => navigate('/accountant/contracts')}
+                            title={`NCC đang có ${sup.activeContractsCount} hợp đồng đang hiệu lực - Xem danh sách hợp đồng`}
+                          >
+                            <FileText size={13} />
+                            <span>HĐ ({sup.activeContractsCount})</span>
+                          </button>
+                        )}
+                        {sup.isActive !== false && (
                           <button
                             type="button"
                             className="wms-btn wms-btn-primary wms-btn-sm"
                             style={{
-                              backgroundColor: '#16a34a',
-                              borderColor: '#15803d',
                               fontWeight: 600,
                             }}
                             onClick={() =>
                               navigate(`/accountant/contracts?supplierId=${sup._id || sup.id}`)
                             }
-                            title="Nhà cung ứng chưa có hợp đồng hiệu lực - Bấm để lập và ký kết hợp đồng mới"
+                            title={
+                              Number(sup.activeContractsCount || 0) > 0
+                                ? `NCC đang có ${sup.activeContractsCount} HĐ hiệu lực - Bấm để ký thêm hợp đồng mới`
+                                : 'Nhà cung ứng chưa có hợp đồng hiệu lực - Bấm để lập và ký kết hợp đồng mới'
+                            }
                           >
                             <FileSignature size={13} />
                             <span>Ký HĐ</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="wms-btn wms-btn-default wms-btn-sm"
-                            onClick={() =>
-                              navigate(`/accountant/contracts?supplierId=${sup._id || sup.id}`)
-                            }
-                            title={`NCC đang có ${sup.activeContractsCount} hợp đồng đang hiệu lực - Xem hoặc lập thêm HĐ`}
-                          >
-                            <FileText size={13} />
-                            <span>HĐ ({sup.activeContractsCount})</span>
                           </button>
                         )}
                       </div>

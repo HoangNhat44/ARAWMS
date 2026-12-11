@@ -11,6 +11,7 @@
  */
 
 import * as rawMaterialsService from './rawMaterials.service.js';
+import { uploadMaterialImageFiles } from '../../../common/services/materialImageStorage.js';
 
 // ============================================================================
 // CATEGORY CONTROLLERS
@@ -105,6 +106,42 @@ export const deleteCategory = async (req, res, next) => {
 // ============================================================================
 
 /**
+ * Tải ảnh nguyên phụ liệu lên Cloudinary (thư mục ARASTORE/anh-nguyen-phu-lieu).
+ * @route POST /api/garment-technical/raw-materials/upload-image
+ */
+export const uploadMaterialImage = async (req, res, next) => {
+  try {
+    const files = [
+      ...(Array.isArray(req.files?.images) ? req.files.images : []),
+      ...(Array.isArray(req.files?.image) ? req.files.image : []),
+      ...(req.file ? [req.file] : []),
+    ];
+    if (files.length === 0) {
+      const error = new Error('Vui lòng chọn ít nhất một tệp ảnh nguyên phụ liệu để tải lên.');
+      error.status = 400;
+      throw error;
+    }
+    if (files.length > 10) {
+      const error = new Error('Mỗi lần tải lên tối đa 10 ảnh nguyên phụ liệu.');
+      error.status = 400;
+      throw error;
+    }
+    const uploaded = await uploadMaterialImageFiles(files, 'NPL');
+    return res.status(200).json({
+      success: true,
+      message: `Đã tải lên ${uploaded.length} ảnh nguyên phụ liệu thành công.`,
+      data: {
+        images: uploaded,
+        imageUrl: uploaded[0]?.url || '',
+        imagePublicId: uploaded[0]?.publicId || '',
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+/**
  * Lấy danh sách nguyên phụ liệu kèm bộ lọc và phân trang.
  * @route GET /api/garment-technical/raw-materials
  */
@@ -167,19 +204,6 @@ export const updateMaterial = async (req, res, next) => {
       message: `Đã cập nhật thông tin nguyên phụ liệu "${result.materialName}" (${result.materialCode}) thành công!`,
       data: result,
     });
-  } catch (err) {
-    return next(err);
-  }
-};
-
-/**
- * Xóa nguyên phụ liệu và cascade dọn dẹp cấu hình kho & lệnh xuất.
- * @route DELETE /api/garment-technical/raw-materials/:id
- */
-export const deleteMaterial = async (req, res, next) => {
-  try {
-    const result = await rawMaterialsService.deleteRawMaterial(req.params.id, req.user);
-    return res.status(200).json(result);
   } catch (err) {
     return next(err);
   }

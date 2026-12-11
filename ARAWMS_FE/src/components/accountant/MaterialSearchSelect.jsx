@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Search, X } from 'lucide-react';
+import MaterialImageThumb from '../common/MaterialImageThumb';
 
 const isFabricMaterial = (mat) =>
   String(mat?.materialType || '').toUpperCase() === 'FABRIC' ||
@@ -128,30 +129,35 @@ export default function MaterialSearchSelect({ materials = [], value = '', onCha
               borderBottom: '1px solid #F1EAE0',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', width: '100%' }}>
-              <strong style={{ fontWeight: active ? 700 : 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {mat.materialName}
-              </strong>
-              {mat.materialCode && (
-                <code
-                  style={{
-                    fontSize: '11px',
-                    padding: '1px 6px',
-                    borderRadius: '4px',
-                    background: active ? '#DBEAFE' : '#F3EDE4',
-                    color: active ? '#1E40AF' : '#574F46',
-                    flexShrink: 0,
-                  }}
-                >
-                  {mat.materialCode}
-                </code>
-              )}
-            </div>
-            {specs.length > 0 && (
-              <div style={{ fontSize: '11.5px', color: active ? '#3B82F6' : '#64748B', lineHeight: 1.35 }}>
-                {specs.join(' · ')}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', width: '100%' }}>
+              <MaterialImageThumb material={mat} size={28} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', width: '100%' }}>
+                  <strong style={{ fontWeight: active ? 700 : 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {mat.materialName}
+                  </strong>
+                  {mat.materialCode && (
+                    <code
+                      style={{
+                        fontSize: '11px',
+                        padding: '1px 6px',
+                        borderRadius: '4px',
+                        background: active ? '#DBEAFE' : '#F3EDE4',
+                        color: active ? '#1E40AF' : '#574F46',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {mat.materialCode}
+                    </code>
+                  )}
+                </div>
+                {specs.length > 0 && (
+                  <div style={{ fontSize: '11.5px', color: active ? '#3B82F6' : '#64748B', lineHeight: 1.35 }}>
+                    {specs.join(' · ')}
+                  </div>
+                )}
               </div>
-            )}
+            </div>
           </button>
         );
       })}

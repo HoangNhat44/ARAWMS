@@ -45,7 +45,7 @@ export async function listMaterialPutawayTasks(user) {
       .select('ticketCode receivingLocationId usesPlannedLocationReservation').lean(),
     WarehouseLocation.find({ _id: { $in: locationIds }, warehouseType: 'RAW_MATERIAL',
       isDeleted: { $ne: true } }).select('locationCode barcode rackName rackCode displayName').lean(),
-    RawMaterial.find({ _id: { $in: materialIds } }).select('materialCode materialName color unit').lean(),
+    RawMaterial.find({ _id: { $in: materialIds } }).select('materialCode materialName color unit imageUrl images').lean(),
   ]);
   const receiptById = new Map(receipts.map((item) => [id(item._id), item]));
   const receivingLocations = await WarehouseLocation.find({ _id: {
@@ -67,6 +67,7 @@ export async function listMaterialPutawayTasks(user) {
       objectBarcode: barcode, imageUrl: code128DataUrl(barcode),
       lotOrRollCode: object.supplierRollCode || object.supplierLotCode || barcode,
       materialCode: material?.materialCode || '', materialName: material?.materialName || '',
+      materialImageUrl: material?.imageUrl || '', materialImages: Array.isArray(material?.images) ? material.images : [],
       color: material?.color || '', // Cuộn vải được tính theo đơn vị của nguyên phụ liệu (ví dụ KG), khớp với kiểm tra sức chứa kệ.
       unit: material?.unit || (kind === 'ROLL' ? 'METER' : ''),
       locationId: id(location?._id), locationCode: location?.locationCode || '',

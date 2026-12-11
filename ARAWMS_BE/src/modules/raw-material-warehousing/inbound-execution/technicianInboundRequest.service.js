@@ -49,7 +49,7 @@ export async function listTechnicianInboundRequests() {
     MaterialTicket.find({ ticketType: 'INBOUND_REQUEST', isDeleted: { $ne: true } })
       .select('ticketCode status requestedByTechnicianId requestedAt inspectionCompletedAt requestVersion requestNote receivingLocationId requestLines createdAt')
       .populate('requestedByTechnicianId', 'fullName employeeCode')
-      .populate('requestLines.rawMaterialId', 'materialCode materialName color unit materialType widthCm gsm')
+      .populate('requestLines.rawMaterialId', 'materialCode materialName color unit materialType widthCm gsm imageUrl images')
       .populate('requestLines.supplierId', 'supplierCode supplierName')
       .sort({ createdAt: -1 }).lean(),
     // Phiếu nhập từ kế hoạch hoặc trực tiếp ngoài hợp đồng do Garment gửi lên (tách riêng vải thừa sang RemnantReturnReview).
@@ -61,9 +61,9 @@ export async function listTechnicianInboundRequests() {
       .populate('receivingLocationId', 'locationCode rackCode shelfCode rackName')
       .populate('supplierId', 'supplierName supplierCode')
       .populate('createdByUserId', 'fullName employeeCode')
-      .populate('requestLines.rawMaterialId', 'materialCode materialName color unit materialType widthCm gsm')
-      .populate('items.rawMaterialId', 'materialCode materialName color unit materialType widthCm')
-      .populate('receiptLines.rawMaterialId', 'materialCode materialName color unit materialType widthCm')
+      .populate('requestLines.rawMaterialId', 'materialCode materialName color unit materialType widthCm gsm imageUrl images')
+      .populate('items.rawMaterialId', 'materialCode materialName color unit materialType widthCm imageUrl images')
+      .populate('receiptLines.rawMaterialId', 'materialCode materialName color unit materialType widthCm imageUrl images')
       .sort({ createdAt: -1 }).lean(),
   ]);
   const current = requests.map((request) => ({ ...request, requestLines: requestLinesFor(request).map((line) => ({

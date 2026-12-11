@@ -85,10 +85,26 @@ export function MaterialTimelineResult({ data, onLookup }) {
   return <>
       {/* Hiện trạng của cây / lô */}
       <div className="rms-trace-summary">
-        <div className="rms-trace-id">
-          <code>{item.barcode}</code>
-          <strong>{item.materialName}{item.color ? ` · ${item.color}` : ''}</strong>
-          <span>{item.materialCode}{item.widthCm ? ` · Khổ ${item.widthCm} cm` : ''} · {item.kind === 'ROLL' ? 'Cây vải' : 'Lô phụ liệu'}</span>
+        <div className="rms-trace-id" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          {(() => {
+            const imgs = Array.isArray(item.images) && item.images.length > 0 ? item.images : (item.imageUrl ? [{ url: item.imageUrl }] : []);
+            return imgs.length > 0 ? (
+              <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                {imgs.slice(0, 3).map((img, idx) => (
+                  <a key={`${img.url}-${idx}`} href={img.url} target="_blank" rel="noreferrer" title="Xem ảnh nguyên phụ liệu" style={{
+                    width: 52, height: 52, borderRadius: 8, border: idx === 0 ? '2px solid #8A6A46' : '1px solid #E3D9CD', overflow: 'hidden', display: 'block',
+                  }}>
+                    <img src={img.url} alt={`${item.materialName} #${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                  </a>
+                ))}
+              </div>
+            ) : null;
+          })()}
+          <div style={{ minWidth: 0 }}>
+            <code>{item.barcode}</code>
+            <strong>{item.materialName}{item.color ? ` · ${item.color}` : ''}</strong>
+            <span>{item.materialCode}{item.widthCm ? ` · Khổ ${item.widthCm} cm` : ''}{item.gsm ? ` · ${item.gsm} g/m²` : ''} · {item.kind === 'ROLL' ? 'Cây vải' : 'Lô phụ liệu'}</span>
+          </div>
         </div>
         <dl>
           <div><dt>Trạng thái</dt><dd><span className={`rms-trace-status s-${String(item.status).toLowerCase()}`}>{item.statusLabel}</span></dd></div>

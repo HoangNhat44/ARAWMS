@@ -38,6 +38,16 @@ const rawMaterialSchema = new Schema(
     color: { type: String },
     gsm: { type: Number },
     widthCm: { type: Number },
+    imageUrl: { type: String, trim: true, default: '' },
+    imagePublicId: { type: String, trim: true, default: '' },
+    images: [
+      {
+        url: { type: String, required: true, trim: true },
+        publicId: { type: String, trim: true, default: '' },
+        fileName: { type: String, trim: true, default: '' },
+        uploadedAt: { type: Date, default: Date.now },
+      },
+    ],
     unitCost: { type: Number, required: true, min: 0 },
     onHandQty: { type: Number, default: 0, min: 0 },
     pendingPutawayQty: { type: Number, default: 0, min: 0 },

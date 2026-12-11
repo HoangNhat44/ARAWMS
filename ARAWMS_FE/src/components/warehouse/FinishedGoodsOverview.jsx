@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowDownToLine, Box, Filter, Search } from 'lucide-react';
+import { ArrowDownToLine, Box, Filter, Search, ToggleLeft, ToggleRight } from 'lucide-react';
 import { formatNumber as number } from '../../utils/warehouseFormat';
 
 
@@ -11,6 +11,8 @@ export default function FinishedGoodsOverview({
   recentDocuments,
   loading,
   onIssue,
+  onToggleStatus,
+  togglingProductId = '',
   canIssue = true,
   canConfigure = true,
   detailBasePath = '/warehouse/finished-goods',
@@ -19,6 +21,7 @@ export default function FinishedGoodsOverview({
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [availability, setAvailability] = useState('');
+  const [activeStatus, setActiveStatus] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [page, setPage] = useState(1);
   // Danh sách danh mục sản phẩm (không trùng, đã sắp xếp) cho bộ lọc
@@ -32,7 +35,8 @@ export default function FinishedGoodsOverview({
     const text = [product.productCode, product.productName, product.sampleCode, product.category, sku?.skuCode, sku?.color, sku?.size].join(' ').toLocaleLowerCase('vi');
     const available = sku ? Number(sku.pickableQty ?? 0) : 0;
     const matchesAvailability = !availability || (availability === 'available' ? available > 0 : available === 0);
-    return (!query || text.includes(query)) && (!category || product.category === category) && matchesAvailability;
+    const matchesActive = !activeStatus || (activeStatus === 'active' ? Boolean(product.isActive) : !product.isActive);
+    return (!query || text.includes(query)) && (!category || product.category === category) && matchesAvailability && matchesActive;
   });
   const pageSize = 8;
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -70,14 +74,14 @@ export default function FinishedGoodsOverview({
       <div className="fg-stock-card">
         <div className="fg-stock-heading"><div><h2>Tồn kho theo SKU</h2><p>{filtered.length} SKU và sản phẩm phù hợp</p></div><div className="fg-stock-tools"><button type="button" onClick={() => setFiltersOpen((value) => !value)} aria-expanded={filtersOpen}><Filter size={17} /> Bộ lọc</button><button type="button" onClick={exportCsv} disabled={!filtered.length || loading} title="Tải tệp CSV mở bằng Excel"><ArrowDownToLine size={17} /> Xuất CSV</button></div></div>
         <label className="fg-search"><Search size={19} /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Tìm tên sản phẩm, mã mẫu hoặc SKU" aria-label="Tìm tồn kho theo SKU" /></label>
-        {filtersOpen && <div className="fg-filters"><label>Danh mục<select value={category} onChange={(event) => { setCategory(event.target.value); setPage(1); }}><option value="">Tất cả danh mục</option>{categories.map((name) => <option key={name} value={name}>{name}</option>)}</select></label><label>Khả dụng<select value={availability} onChange={(event) => { setAvailability(event.target.value); setPage(1); }}><option value="">Tất cả</option><option value="available">Còn khả dụng</option><option value="empty">Hết khả dụng</option></select></label><button type="button" onClick={() => { setSearch(''); setCategory(''); setAvailability(''); setPage(1); }}>Xóa bộ lọc</button></div>}
+        {filtersOpen && <div className="fg-filters"><label>Danh mục<select value={category} onChange={(event) => { setCategory(event.target.value); setPage(1); }}><option value="">Tất cả danh mục</option>{categories.map((name) => <option key={name} value={name}>{name}</option>)}</select></label><label>Khả dụng<select value={availability} onChange={(event) => { setAvailability(event.target.value); setPage(1); }}><option value="">Tất cả</option><option value="available">Còn khả dụng</option><option value="empty">Hết khả dụng</option></select></label><label>Hoạt động<select value={activeStatus} onChange={(event) => { setActiveStatus(event.target.value); setPage(1); }}><option value="">Tất cả</option><option value="active">Đang hoạt động</option><option value="inactive">Ngừng hoạt động</option></select></label><button type="button" onClick={() => { setSearch(''); setCategory(''); setAvailability(''); setActiveStatus(''); setPage(1); }}>Xóa bộ lọc</button></div>}
         {loading ? <p className="fg-empty">Đang tải tồn kho...</p> : filtered.length === 0 ? <p className="fg-empty">Không có SKU phù hợp. {canConfigure && <Link to="/warehouse/products/new">Cấu hình sản phẩm</Link>}</p> : <div className="fg-table-scroll"><table className="fg-stock-table"><thead><tr><th>Sản phẩm / SKU</th><th>Tồn thực tế</th><th>Tạm giữ</th><th>Khả dụng</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>{visible.map(({ product, sku }) => {
           const availableQty = sku ? Number(sku.pickableQty || 0) : 0;
           return <tr key={`${product.id}:${sku?.id || 'no-sku'}`}>
             <td data-label="Sản phẩm / SKU"><div className="fg-product-cell">{product.thumbnailUrl ? <img src={product.thumbnailUrl} alt="" /> : <span className="fg-product-placeholder"><Box size={20} /></span>}<div><strong>{product.productName}</strong><small>{product.productCode} · {sku ? `${sku.skuCode} · ${sku.color || '—'} / ${sku.size || '—'}` : 'Chưa có SKU'}</small></div></div></td>
             <td data-label="Tồn thực tế" className="fg-number">{number(sku?.onHandQty)}</td><td data-label="Tạm giữ" className="fg-number">{number(sku?.reservedQty)}</td><td data-label="Khả dụng" className="fg-number fg-available-number">{number(availableQty)}</td>
             <td data-label="Trạng thái"><span className={`fg-status ${!product.isActive || !sku?.isActive ? 'muted' : availableQty ? 'ready' : 'empty'}`}>{!sku ? 'Chưa có SKU' : !product.isActive || !sku.isActive ? 'Ngừng sử dụng' : availableQty ? 'Còn hàng' : 'Hết khả dụng'}</span></td>
-            <td data-label="Thao tác"><div className="fg-row-actions"><button type="button" onClick={() => openDetail(product, sku)}>Chi tiết</button>{canIssue && sku && <button type="button" disabled={!product.isActive || !sku.isActive || availableQty === 0} onClick={() => onIssue(product, sku)}>Xuất kho</button>}</div></td>
+            <td data-label="Thao tác"><div className="fg-row-actions"><button type="button" onClick={() => openDetail(product, sku)}>Chi tiết</button>{canIssue && sku && <button type="button" disabled={!product.isActive || !sku.isActive || availableQty === 0} onClick={() => onIssue(product, sku)}>Xuất kho</button>}{canConfigure && onToggleStatus && <button type="button" className="fg-toggle-icon-btn" disabled={String(togglingProductId) === String(product.id)} onClick={() => onToggleStatus(product)} title={product.isActive ? 'Chuyển sản phẩm sang Ngừng hoạt động' : 'Kích hoạt lại sản phẩm'} aria-label={product.isActive ? 'Chuyển sản phẩm sang Ngừng hoạt động' : 'Kích hoạt lại sản phẩm'} style={{ color: product.isActive ? '#059669' : '#9CA3AF', borderColor: product.isActive ? '#A7F3D0' : '#D5C4B0', background: product.isActive ? '#ECFDF5' : '#FFFFFF' }}>{product.isActive ? <ToggleRight size={18} /> : <ToggleLeft size={18} />}</button>}</div></td>
           </tr>;
         })}</tbody></table></div>}
         <div className="fg-pagination"><span>Hiển thị {visible.length ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, filtered.length)} / {filtered.length} dòng</span>{pageCount > 1 && <div><button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Trước</button><span>Trang {currentPage}/{pageCount}</span><button type="button" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>Sau</button></div>}</div>

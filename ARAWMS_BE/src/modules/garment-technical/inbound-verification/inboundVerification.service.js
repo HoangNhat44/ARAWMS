@@ -111,7 +111,7 @@ const HIDDEN_CONTRACT_STATUSES = [
 export const getInboundVerificationOptions = async () => {
   const [suppliers, materials, contracts, locations] = await Promise.all([
     Supplier.find({ isActive: true }).select('supplierCode supplierName phone contactName address').lean(),
-    RawMaterial.find({ isActive: true }).select('materialCode materialName materialType category unit color unitCost gsm widthCm').lean(),
+    RawMaterial.find({ isActive: true }).select('materialCode materialName materialType category unit color unitCost gsm widthCm imageUrl images').lean(),
     SupplierContract.find({ status: 'ACTIVE' }).select('contractCode title supplierId status').lean(),
     WarehouseLocation.find({ warehouseType: 'RAW_MATERIAL', status: 'ACTIVE' }).select('locationCode barcode zoneCode rackCode shelfCode').lean(),
   ]);
@@ -166,8 +166,8 @@ export const listInboundPlans = async (query = {}, user) => {
   const rawPlans = await MaterialInboundPlan.find(dbFilter)
     .populate('supplierId', 'supplierCode supplierName phone contactName')
     .populate('contractId', 'contractCode title status versionNumber isLatestVersion amendmentReason')
-    .populate('expectedItems.rawMaterialId', 'materialCode materialName category unit color gsm widthCm unitCost')
-    .populate('batches.expectedItems.rawMaterialId', 'materialCode materialName category unit color gsm widthCm unitCost')
+    .populate('expectedItems.rawMaterialId', 'materialCode materialName category unit color gsm widthCm unitCost imageUrl images')
+    .populate('batches.expectedItems.rawMaterialId', 'materialCode materialName category unit color gsm widthCm unitCost imageUrl images')
     .populate('createdByAccountantId', 'fullName username email')
     .populate('technicianVerification.verifiedByTechId', 'fullName username')
     .populate('batches.technicianVerification.verifiedByTechId', 'fullName username')
@@ -224,9 +224,9 @@ export const getInboundPlanDetails = async (planId) => {
   const plan = await MaterialInboundPlan.findById(actualPlanId)
     .populate('supplierId', 'supplierCode supplierName phone contactName address')
     .populate('contractId', 'contractCode title status signedAt versionNumber isLatestVersion amendmentReason')
-    .populate('expectedItems.rawMaterialId', 'materialCode materialName materialType category unit color gsm widthCm unitCost')
-    .populate('batches.expectedItems.rawMaterialId', 'materialCode materialName materialType category unit color gsm widthCm unitCost')
-    .populate('deliveryBatches.items.rawMaterialId', 'materialCode materialName unit')
+    .populate('expectedItems.rawMaterialId', 'materialCode materialName materialType category unit color gsm widthCm unitCost imageUrl images')
+    .populate('batches.expectedItems.rawMaterialId', 'materialCode materialName materialType category unit color gsm widthCm unitCost imageUrl images')
+    .populate('deliveryBatches.items.rawMaterialId', 'materialCode materialName unit imageUrl images')
     .populate('createdByAccountantId', 'fullName username email')
     .populate('technicianVerification.verifiedByTechId', 'fullName username')
     .populate('batches.technicianVerification.verifiedByTechId', 'fullName username')
@@ -248,7 +248,7 @@ export const getInboundPlanDetails = async (planId) => {
 
   const relatedTickets = await MaterialTicket.find({ inboundPlanId: actualPlanId })
     .select('ticketCode ticketType status supplierDeliveryCode receivedAt receiptLines createdAt deliveryBatchId receiptNote')
-    .populate('receiptLines.rawMaterialId', 'materialCode materialName unit')
+    .populate('receiptLines.rawMaterialId', 'materialCode materialName unit imageUrl images')
     .sort({ createdAt: -1 })
     .lean();
 
@@ -677,8 +677,8 @@ export const listInboundRequests = async (query = {}, user) => {
     .populate('supplierId', 'supplierCode supplierName phone')
     .populate('contractId', 'contractCode title')
     .populate('inboundPlanId', 'planCode scheduledDeliveryDate status expectedItems batches')
-    .populate('receiptLines.rawMaterialId', 'materialCode materialName materialType unit category color widthCm')
-    .populate('requestLines.rawMaterialId', 'materialCode materialName materialType unit category color widthCm')
+    .populate('receiptLines.rawMaterialId', 'materialCode materialName materialType unit category color widthCm imageUrl images')
+    .populate('requestLines.rawMaterialId', 'materialCode materialName materialType unit category color widthCm imageUrl images')
     .populate('createdByUserId', 'fullName username')
     .populate('paidByUserId', 'fullName username')
     .sort({ createdAt: -1 })

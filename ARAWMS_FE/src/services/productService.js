@@ -11,6 +11,8 @@ export const productService = {
   list: () => api.get('/products'),
   // Nhập / xuất tồn kho thành phẩm cho một sản phẩm
   moveStock: (id, values) => api.post(`/products/${id}/stock`, values),
+  // Chuyển trạng thái hoạt động (Active / Inactive) của sản phẩm
+  toggleStatus: (id, isActive) => api.patch(`/products/${id}/toggle-status`, isActive !== undefined ? { isActive } : {}),
   // UC-062 - Tạo phiếu nhập thành phẩm nhiều SKU và kiểm tra trạng thái xác nhận
   bulkMoveStock: (values) => api.post('/products/bulk/documents', values),
   confirmationStatus: (values) => api.post('/products/bulk/confirmations/status', values),

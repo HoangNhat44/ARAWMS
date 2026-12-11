@@ -427,38 +427,24 @@ const AccountantHeader = ({
       <header className="wms-header owner-header ara-acc-header">
         {/* Phía trái: Menu toggle & Phân cấp thương hiệu/tiêu đề */}
         <div className="wms-header-context owner-header-context">
-          <Tooltip
-            title={
-              isDesktop
-                ? collapsed
-                  ? 'Mở rộng điều hướng'
-                  : 'Thu gọn điều hướng'
-                : 'Mở điều hướng'
-            }
-          >
+          {!isDesktop && (
+            <Tooltip title="Mở điều hướng">
+              <Button
+                type="text"
+                className="wms-icon-button owner-icon-button"
+                aria-label="Mở điều hướng"
+                onClick={onToggleMobileSidebar}
+                icon={<Menu size={18} />}
+              />
+            </Tooltip>
+          )}
+          <Tooltip title="Quay lại trang trước">
             <Button
               type="text"
               className="wms-icon-button owner-icon-button"
-              aria-label={
-                isDesktop
-                  ? collapsed
-                    ? 'Mở rộng điều hướng'
-                    : 'Thu gọn điều hướng'
-                  : 'Mở điều hướng'
-              }
-              aria-expanded={isDesktop ? !collapsed : false}
-              onClick={() => (isDesktop ? onToggleCollapse() : onToggleMobileSidebar())}
-              icon={
-                isDesktop ? (
-                  collapsed ? (
-                    <ChevronRight size={18} />
-                  ) : (
-                    <ChevronLeft size={18} />
-                  )
-                ) : (
-                  <Menu size={18} />
-                )
-              }
+              aria-label="Quay lại trang trước"
+              onClick={() => navigate(-1)}
+              icon={<ChevronLeft size={18} />}
             />
           </Tooltip>
           <div className="wms-header-titles owner-header-titles">

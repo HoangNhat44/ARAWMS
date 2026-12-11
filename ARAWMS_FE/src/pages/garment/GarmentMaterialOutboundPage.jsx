@@ -6,6 +6,7 @@
  * Description: Screen for Garment Technicians to request raw materials from Warehouse Manager for cutting.
  */
 import React, { useState, useEffect, useRef } from 'react';
+import MaterialImageThumb from '../../components/common/MaterialImageThumb';
 import {
   ArrowUpRight,
   Plus,
@@ -779,13 +780,16 @@ export default function GarmentMaterialOutboundPage() {
                         <div key={matId} style={{ border: `1px solid ${selectedIds.length ? 'var(--ara-gold)' : 'var(--ara-border)'}`, borderRadius: 'var(--radius-sm)', overflow: 'hidden' }}>
                           {/* Tiêu đề loại vải: mã, tên, màu, số cây khả dụng và tổng đã chọn */}
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', padding: '0.55rem 0.75rem', background: 'var(--ara-bg-surface)', borderBottom: rolls.length ? '1px solid var(--ara-border)' : 'none' }}>
-                            <div>
-                              <div style={{ fontWeight: 700, color: 'var(--ara-noir)', fontSize: '0.88rem' }}>
-                                {mat.materialName}{mat.color ? ` · ${translateColorVi(mat.color)}` : ''}
-                              </div>
-                              <div style={{ fontSize: '0.74rem', color: 'var(--ara-text-muted)', fontFamily: 'monospace' }}>
-                                {mat.materialCode} · {rolls.length} cây khả dụng · {mat.availableRollLength || 0} {formatUnitVi(mat.unit)}
-                                {mat.widthCm ? ` · Khổ ${mat.widthCm} cm` : ''}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                              <MaterialImageThumb material={mat} size={38} />
+                              <div>
+                                <div style={{ fontWeight: 700, color: 'var(--ara-noir)', fontSize: '0.88rem' }}>
+                                  {mat.materialName}{mat.color ? ` · ${translateColorVi(mat.color)}` : ''}
+                                </div>
+                                <div style={{ fontSize: '0.74rem', color: 'var(--ara-text-muted)', fontFamily: 'monospace' }}>
+                                  {mat.materialCode} · {rolls.length} cây khả dụng · {mat.availableRollLength || 0} {formatUnitVi(mat.unit)}
+                                  {mat.widthCm ? ` · Khổ ${mat.widthCm} cm` : ''}
+                                </div>
                               </div>
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -1187,7 +1191,12 @@ export default function GarmentMaterialOutboundPage() {
                         return (
                           <tr key={i} style={{ borderBottom: '1px solid var(--ara-border)' }}>
                             <td style={{ padding: '0.6rem', fontFamily: 'monospace', fontWeight: 700 }}>{l.materialCode}</td>
-                            <td style={{ padding: '0.6rem' }}>{l.materialName}{l.color ? ` (${translateColorVi(l.color)})` : ''}</td>
+                            <td style={{ padding: '0.6rem' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                                <MaterialImageThumb material={l} size={34} />
+                                <span>{l.materialName}{l.color ? ` (${translateColorVi(l.color)})` : ''}</span>
+                              </div>
+                            </td>
                             <td style={{ padding: '0.6rem', textAlign: 'center', fontWeight: 700, color: 'var(--ara-gold)' }}>
                               {l.quantity} {formatUnitVi(l.unit)}
                               {/* UC-047 - Vải: hiển thị số lượng xuất dự kiến và vải thừa dự kiến của dòng */}

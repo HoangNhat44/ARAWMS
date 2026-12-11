@@ -9,7 +9,7 @@ import { sendSuccess } from '../../../common/utils/responseHandler.js';
 import { handle, reply, sendKnownError } from '../shared/warehouseHttp.js';
 import { parseLocationInput, parseStockMovement, parseMediaUpload } from './product.validation.js';
 import { listReceivingLocations, createReceivingLocation, listProductsWithStock, issueSkuStock,
-  saveProductMedia } from './product.service.js';
+  saveProductMedia, toggleProductStatus } from './product.service.js';
 import { getProductDetail, getShelfStock, listProductReceipts, getReceiptUnits,
   renderProductLabels } from './productDetail.service.js';
 import { getBarcodeTimeline } from './barcodeTracking.service.js';
@@ -55,3 +55,13 @@ export const receiptUnits = handle('Barcode của sản phẩm trong phiếu', (
   getReceiptUnits(req.params.id, req.params.documentId));
 // Tạo dữ liệu tem barcode sản phẩm để in
 export const productLabels = handle('Tem barcode', (req) => renderProductLabels(req.params.id, req.body?.barcodes));
+// Đổi trạng thái hoạt động (Active / Inactive) của sản phẩm
+export const toggleStatus = handle('Đã cập nhật trạng thái sản phẩm', async (req) => {
+  const result = await toggleProductStatus(req.params.id, req.body);
+  return reply(
+    result,
+    result.product.isActive
+      ? `Đã kích hoạt hoạt động cho sản phẩm "${result.product.productName}"`
+      : `Đã chuyển sản phẩm "${result.product.productName}" sang Ngừng hoạt động`
+  );
+});

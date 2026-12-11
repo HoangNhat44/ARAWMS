@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { warehousePutawayService as api } from '../../services/warehousePutawayService';
 import { materialUnitLabel } from '../../utils/materialUnits';
 import { code128Svg } from '../../utils/barcodePrint';
+import MaterialImageThumb from '../common/MaterialImageThumb';
 
 /** Hiển thị ảnh Code 128 quét được bên cạnh mã chữ; mã không hợp lệ thì chỉ hiển thị chữ. */
 function UnitBarcode({ value }) {
@@ -31,9 +32,11 @@ function MaterialBin({ bin, busy, onOpen }) {
     <div className="layout-bin-total">Vật tư trong ô <strong>{bin.materials.filter((row) => row.actual > 0).length} loại</strong>
       <small>Sức chứa {Number(bin.capacity || 0).toLocaleString('vi-VN')} · Còn trống {Number(bin.available || 0).toLocaleString('vi-VN')}</small></div></div>
     {bin.materials.length ? bin.materials.map((row) => <div key={String(row.rawMaterialId)}
-      className="layout-contents-row"><span><strong>{row.materialName || row.materialCode || 'Vật tư không còn trong danh mục'}</strong>
+      className="layout-contents-row"><span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+        <MaterialImageThumb material={row} size={34} />
+        <span><strong>{row.materialName || row.materialCode || 'Vật tư không còn trong danh mục'}</strong>
         <small>{row.materialCode}{row.color ? ` · ${row.color}` : ''}
-          {row.rollCount ? ` · ${row.rollCount} cuộn vải` : ''}{row.lotCount ? ` · ${row.lotCount} lô` : ''}</small></span>
+          {row.rollCount ? ` · ${row.rollCount} cuộn vải` : ''}{row.lotCount ? ` · ${row.lotCount} lô` : ''}</small></span></span>
       <span><strong>{qty(row.actual, row.unit)} thực tế</strong>
         <small>{qty(row.pending, row.unit)} chờ xếp</small></span></div>)
       : <p>Chưa có nguyên phụ liệu trong ô.</p>}

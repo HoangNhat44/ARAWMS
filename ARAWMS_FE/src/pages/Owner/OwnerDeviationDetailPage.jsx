@@ -3,6 +3,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import { useParams, useSearchParams, useNavigate, Link } from 'react-router-dom';
+import MaterialImageThumb from '../../components/common/MaterialImageThumb';
 import {
   AlertTriangle,
   FileSignature,
@@ -275,11 +276,16 @@ export default function OwnerDeviationDetailPage() {
                   return (
                     <tr key={idx} style={{ borderBottom: '1px solid #F1F5F9', backgroundColor: isShort ? '#FFF5F5' : '#FFFFFF' }}>
                       <td style={{ padding: '10px 14px' }}>
-                        <div style={{ fontWeight: 700, color: '#0F172A' }}>
-                          {rawMat.materialCode || item.materialCodeSnapshot || 'NVL'}
-                        </div>
-                        <div style={{ fontSize: '12px', color: '#64748B' }}>
-                          {rawMat.materialName || item.materialNameSnapshot || 'Nguyên phụ liệu'}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <MaterialImageThumb material={rawMat} size={36} />
+                          <div>
+                            <div style={{ fontWeight: 700, color: '#0F172A' }}>
+                              {rawMat.materialCode || item.materialCodeSnapshot || 'NVL'}
+                            </div>
+                            <div style={{ fontSize: '12px', color: '#64748B' }}>
+                              {rawMat.materialName || item.materialNameSnapshot || 'Nguyên phụ liệu'}
+                            </div>
+                          </div>
                         </div>
                       </td>
                       <td style={{ padding: '10px 14px', textAlign: 'center' }}>
@@ -489,11 +495,16 @@ export default function OwnerDeviationDetailPage() {
                   return (
                     <tr key={mIdx} style={{ borderBottom: '1px solid #F1F5F9' }}>
                       <td style={{ padding: '10px 14px' }}>
-                        <div style={{ fontWeight: 700, color: '#0F172A' }}>
-                          {mat.materialNameSnapshot || 'Nguyên phụ liệu'}
-                        </div>
-                        <div style={{ fontSize: '12px', color: '#64748B' }}>
-                          {mat.materialCodeSnapshot || 'NVL'}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <MaterialImageThumb material={mat.rawMaterialId} size={36} />
+                          <div>
+                            <div style={{ fontWeight: 700, color: '#0F172A' }}>
+                              {mat.materialNameSnapshot || 'Nguyên phụ liệu'}
+                            </div>
+                            <div style={{ fontSize: '12px', color: '#64748B' }}>
+                              {mat.materialCodeSnapshot || 'NVL'}
+                            </div>
+                          </div>
                         </div>
                       </td>
                       <td style={{ padding: '10px 14px', textAlign: 'center' }}>

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { materialInboundService as api } from '../../services/materialInboundService';
 import { MATERIAL_UNIT_OPTIONS, isFractionalMaterialUnit, materialUnitLabel } from '../../utils/materialUnits';
 import { toId as id } from '../../utils/warehouseFormat';
+import MaterialImageThumb from '../common/MaterialImageThumb';
 
 const field = { width: '100%', padding: '10px', border: '1px solid #ded0bf', borderRadius: 8, background: '#fff' };
 const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 14 };
@@ -602,8 +603,10 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
             const eligibleBins = acceptedBins.filter((item) => !item.capacityUnit || item.capacityUnit === material.unit);
             const eligibleQuarantine = rejectedBins.filter((item) => !item.capacityUnit || item.capacityUnit === material.unit);
             return <div className="material-line material-entry" key={line.clientLineId}>
-              <div className="material-line-heading"><div><h3>{material.materialName}{material.color ? ` · ${material.color}` : ''}</h3>
-                <small>{material.materialCode} · {material.widthCm ? `${material.widthCm} cm · ` : ''}{materialUnitLabel(material.unit)}</small></div>
+              <div className="material-line-heading"><div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <MaterialImageThumb material={material} size={42} />
+                <div><h3>{material.materialName}{material.color ? ` · ${material.color}` : ''}</h3>
+                <small>{material.materialCode} · {material.widthCm ? `${material.widthCm} cm · ` : ''}{materialUnitLabel(material.unit)}</small></div></div>
                 {!locked && !requestMode && <button type="button" className="btn-ara-secondary" onClick={() => {
                   if (qty(line.actualQty) && !window.confirm(`Xóa dòng ${material.materialName} đã nhập dữ liệu?`)) return;
                   change({ receiptLines: form.receiptLines.filter((_, row) => row !== index) });

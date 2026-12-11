@@ -17,6 +17,8 @@ import {
   Pencil,
   Printer,
   RefreshCw,
+  ToggleLeft,
+  ToggleRight,
 } from "lucide-react";
 import { productService } from "../../services/productService";
 import { useAuth } from "../../hooks/useAuth";
@@ -294,6 +296,7 @@ export default function FinishedGoodsProductPage({ isStaffMode = false }) {
             detail={detail}
             editing={editing}
             setEditing={setEditing}
+            canEdit={canEdit}
             ownerId={ownerId}
             highlightedSkuId={highlightedSkuId}
             onError={setError}
@@ -687,6 +690,7 @@ function ProductInfo({
   detail,
   editing,
   setEditing,
+  canEdit = true,
   ownerId,
   highlightedSkuId,
   onSaved,
@@ -920,6 +924,32 @@ function ProductInfo({
       setNewVariant({ color: "", size: "M", retailPrice: "" });
     });
 
+  const toggleProductActive = async () => {
+    if (!canEdit || busy) return;
+    const nextActive = !product.isActive;
+    const confirmed = window.confirm(
+      nextActive
+        ? `Kích hoạt lại sản phẩm "${product.productName}"? Toàn bộ SKU của sản phẩm sẽ hoạt động trở lại.`
+        : `Chuyển sản phẩm "${product.productName}" sang Ngừng hoạt động? Toàn bộ SKU của sản phẩm sẽ tạm ngừng bán và không thể xuất kho.`
+    );
+    if (!confirmed) return;
+    setBusy(true);
+    onError("");
+    try {
+      const res = await productService.toggleStatus(product.id, nextActive);
+      await onSaved(
+        res.message ||
+          (nextActive
+            ? `Đã kích hoạt hoạt động cho sản phẩm "${product.productName}".`
+            : `Đã chuyển sản phẩm "${product.productName}" sang Ngừng hoạt động.`)
+      );
+    } catch (requestError) {
+      onError(requestError.message || "Không thể cập nhật trạng thái sản phẩm.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <section
       className="fg-stock-card fg-product-section"
@@ -934,13 +964,38 @@ function ProductInfo({
               : "Mô tả, giá và tồn kho theo biến thể."}
           </p>
         </div>
-        <span className={`fg-status ${product.isActive ? "ready" : "muted"}`}>
-          {product.isActive
-            ? "Đang bán"
-            : product.codeLockedAt
-              ? "Ngừng bán"
-              : "Nháp (bản cũ)"}
-        </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span className={`fg-status ${product.isActive ? "ready" : "muted"}`}>
+            {product.isActive
+              ? "Đang hoạt động"
+              : product.codeLockedAt
+                ? "Ngừng hoạt động"
+                : "Nháp (bản cũ)"}
+          </span>
+          {canEdit && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={toggleProductActive}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "0.42rem 0.85rem",
+                borderRadius: 8,
+                fontSize: "0.84rem",
+                fontWeight: 600,
+                cursor: busy ? "not-allowed" : "pointer",
+                border: `1px solid ${product.isActive ? "#FCD34D" : "#A7F3D0"}`,
+                background: product.isActive ? "#FFFBEB" : "#ECFDF5",
+                color: product.isActive ? "#B45309" : "#047857",
+              }}
+            >
+              {product.isActive ? <ToggleLeft size={16} /> : <ToggleRight size={16} />}
+              {product.isActive ? "Ngừng hoạt động" : "Kích hoạt lại"}
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="fg-product-overview">

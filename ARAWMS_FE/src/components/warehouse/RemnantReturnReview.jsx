@@ -12,6 +12,7 @@ import { materialInboundService } from '../../services/materialInboundService';
 import '../../styles/remnantReturnReview.css';
 import { toId as id } from '../../utils/warehouseFormat';
 import { useRealtimeRefresh } from '../../hooks/useRealtimeRefresh';
+import MaterialImageThumb from '../common/MaterialImageThumb';
 
 // Định dạng số lượng theo kiểu Việt Nam
 const amount = (value) => Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
@@ -325,8 +326,10 @@ export default function RemnantReturnReview({ locations = [], filterStatus = '',
 
                     {/* Cây gốc */}
                     <td>
-                      <div className="remnant-roll-cell">
-                        <div className="remnant-barcode-line">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <MaterialImageThumb material={request.rawMaterialId} size={36} />
+                        <div className="remnant-roll-cell">
+                          <div className="remnant-barcode-line">
                           <Barcode size={13} style={{ color: '#8A6A46' }} />
                           <span>{rollCode}</span>
                           {request.isMergedReturn && (
@@ -344,6 +347,7 @@ export default function RemnantReturnReview({ locations = [], filterStatus = '',
                             Nguồn: {request.mergedSources.map((s) => `${s.rollBarcode} (${amount(s.measuredRemnantLengthMeters)}m)`).join(' + ')}
                           </span>
                         )}
+                        </div>
                       </div>
                     </td>
 
@@ -467,11 +471,14 @@ export default function RemnantReturnReview({ locations = [], filterStatus = '',
                       {selected.originalRollId?.rollBarcode || selected.sourceBarcode || '—'}
                     </span>
                   </div>
-                  <div className="remnant-info-row">
+                  <div className="remnant-info-row" style={{ alignItems: 'center' }}>
                     <span className="remnant-info-label">Nguyên phụ liệu:</span>
-                    <span className="remnant-info-val">
-                      {selected.rawMaterialId?.materialCode} · {selected.rawMaterialId?.materialName}
-                      {selected.rawMaterialId?.color ? ` (${selected.rawMaterialId.color})` : ''}
+                    <span className="remnant-info-val" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                      <MaterialImageThumb material={selected.rawMaterialId} size={34} />
+                      <span>
+                        {selected.rawMaterialId?.materialCode} · {selected.rawMaterialId?.materialName}
+                        {selected.rawMaterialId?.color ? ` (${selected.rawMaterialId.color})` : ''}
+                      </span>
                     </span>
                   </div>
                   <div className="remnant-info-row">

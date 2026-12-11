@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { formatMaterialUnit } from '../../utils/materialUnits';
+import MaterialImageThumb from '../../components/common/MaterialImageThumb';
 import {
   FileSignature,
   Plus,
@@ -5653,11 +5654,16 @@ const ContractFrameworkPage = () => {
                               <tr key={idx}>
                                 <td style={{ textAlign: 'center' }}>{idx + 1}</td>
                                 <td>
-                                  <strong>
-                                    {item.materialNameSnapshot || item.rawMaterialId?.materialName || 'Nguyên phụ liệu'}
-                                  </strong>
-                                  <div style={{ fontSize: '12px', color: '#4b5563' }}>
-                                    Mã: {item.materialCodeSnapshot || item.rawMaterialId?.materialCode || '—'}
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                    <MaterialImageThumb material={item.rawMaterialId} size={36} />
+                                    <div>
+                                      <strong>
+                                        {item.materialNameSnapshot || item.rawMaterialId?.materialName || 'Nguyên phụ liệu'}
+                                      </strong>
+                                      <div style={{ fontSize: '12px', color: '#4b5563' }}>
+                                        Mã: {item.materialCodeSnapshot || item.rawMaterialId?.materialCode || '—'}
+                                      </div>
+                                    </div>
                                   </div>
                                   {Array.isArray(item.rollDetails) && item.rollDetails.length > 0 && (
                                     <div style={{ fontSize: '11.5px', color: '#0284c7', marginTop: '4px', background: '#f0f9ff', padding: '3px 6px', borderRadius: '4px', border: '1px solid #bae6fd' }}>

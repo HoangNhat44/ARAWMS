@@ -196,6 +196,44 @@ function MaterialDrawer({ materialId, onClose }) {
       </div>
       {error && <p className="finished-goods-message error" role="alert">{error}</p>}
       {!detail ? !error && <p className="fg-empty">Đang tải chi tiết…</p> : <>
+        {/* Thư viện ảnh mẫu nguyên phụ liệu */}
+        {(() => {
+          const detailImages = Array.isArray(material.images) && material.images.length > 0
+            ? material.images
+            : (material.imageUrl ? [{ url: material.imageUrl }] : []);
+          return (
+            <div style={{
+              padding: '10px 12px', marginBottom: 14,
+              background: '#FAF7F2', border: '1px solid #E3D9CD', borderRadius: 10,
+            }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: '#8A6A46', textTransform: 'uppercase', marginBottom: 8 }}>
+                Ảnh mẫu nguyên phụ liệu ({detailImages.length})
+              </div>
+              {detailImages.length > 0 ? (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {detailImages.map((img, idx) => (
+                    <a
+                      key={`${img.url}-${idx}`}
+                      href={img.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="Xem ảnh kích thước đầy đủ"
+                      style={{
+                        width: 72, height: 72, borderRadius: 8,
+                        border: idx === 0 ? '2px solid #8A6A46' : '1px solid #E3D9CD',
+                        background: '#FFFFFF', overflow: 'hidden', display: 'block', flexShrink: 0,
+                      }}
+                    >
+                      <img src={img.url} alt={`${material.materialName} #${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                    </a>
+                  ))}
+                </div>
+              ) : (
+                <span style={{ fontSize: 13, color: '#786E63' }}>Chưa đính kèm ảnh cho nguyên phụ liệu này.</span>
+              )}
+            </div>
+          );
+        })()}
         {/* UC-043 - Thông tin chung và số tồn của mã */}
         <dl className="rms-info">
           <div><dt>Loại</dt><dd>{MATERIAL_TYPE[material.materialType]}</dd></div>
@@ -501,7 +539,38 @@ export default function RawMaterialStockPage({ isStaffMode = false }) {
             <th className="rms-num">Ngưỡng</th><th>Tình trạng</th><th className="rms-num">Cuộn / lô</th></tr></thead>
           <tbody>{data.items.map((row) => <tr key={row.id} tabIndex={0} onClick={() => setOpenId(row.id)}
             onKeyDown={(event) => { if (event.key === 'Enter') setOpenId(row.id); }}>
-            <td><strong>{row.materialCode}</strong><small>{row.materialName}{!row.isActive && ' · ngừng sử dụng'}</small></td>
+            <td>
+              {(() => {
+                const imgs = Array.isArray(row.images) && row.images.length > 0 ? row.images : (row.imageUrl ? [{ url: row.imageUrl }] : []);
+                const cover = imgs[0]?.url || '';
+                return (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <div style={{
+                      position: 'relative', width: 40, height: 40, borderRadius: 6, border: '1px solid #E3D9CD', background: '#FAF7F2',
+                      overflow: 'hidden', flexShrink: 0, display: 'grid', placeItems: 'center',
+                    }}>
+                      {cover ? (
+                        <img src={cover} alt={row.materialName} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                      ) : (
+                        <span style={{ fontSize: 10, color: '#A49C92' }}>N/A</span>
+                      )}
+                      {imgs.length > 1 && (
+                        <span style={{
+                          position: 'absolute', bottom: 1, right: 1, background: 'rgba(20,18,16,0.78)', color: '#fff',
+                          fontSize: 9, fontWeight: 700, padding: '0 3px', borderRadius: 3, lineHeight: '13px',
+                        }}>
+                          +{imgs.length - 1}
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <strong>{row.materialCode}</strong>
+                      <small>{row.materialName}{!row.isActive && ' · ngừng sử dụng'}</small>
+                    </div>
+                  </div>
+                );
+              })()}
+            </td>
             <td>{MATERIAL_TYPE[row.materialType]}</td>
             <td>{row.categoryName || '—'}<small>{row.supplierName}</small></td>
             <td>{row.color || '—'}{row.widthCm ? <small>{nf(row.widthCm)} cm{row.gsm ? ` · ${row.gsm} gsm` : ''}</small> : null}</td>

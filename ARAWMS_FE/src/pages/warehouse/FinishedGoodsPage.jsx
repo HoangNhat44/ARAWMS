@@ -84,6 +84,7 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
   const [skuId, setSkuId] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const [togglingProductId, setTogglingProductId] = useState("");
 
   // Form xuất kho hàng loạt
   const [bulkDirection, setBulkDirection] = useState("");
@@ -309,6 +310,35 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
     refresh();
     return subscribeCatalogChanges(refresh);
   }, [ownerId]);
+
+  // Chuyển trạng thái Active / Inactive cho toàn bộ sản phẩm
+  const handleToggleProductStatus = async (product) => {
+    if (isStaff || !product?.id || togglingProductId) return;
+    const nextActive = !product.isActive;
+    const confirmed = window.confirm(
+      nextActive
+        ? `Kích hoạt lại sản phẩm "${product.productName}" (${product.productCode})? Toàn bộ SKU của sản phẩm sẽ hoạt động trở lại.`
+        : `Chuyển sản phẩm "${product.productName}" (${product.productCode}) sang Ngừng hoạt động? Toàn bộ SKU của sản phẩm sẽ tạm ngừng bán và không thể xuất kho.`
+    );
+    if (!confirmed) return;
+    setTogglingProductId(product.id);
+    setError("");
+    setNotice("");
+    try {
+      const response = await productService.toggleStatus(product.id, nextActive);
+      setNotice(
+        response.message ||
+          (nextActive
+            ? `Đã kích hoạt hoạt động cho sản phẩm "${product.productName}".`
+            : `Đã chuyển sản phẩm "${product.productName}" sang Ngừng hoạt động.`)
+      );
+      await loadProducts();
+    } catch (requestError) {
+      setError(requestError.message || "Không thể cập nhật trạng thái sản phẩm.");
+    } finally {
+      setTogglingProductId("");
+    }
+  };
 
   // Mở form nhập / xuất tồn nhanh cho một sản phẩm (có thể chọn sẵn SKU)
   const openStockMovementForm = (product, direction, selectedSkuId = "") => {
@@ -591,6 +621,8 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
         loading={loading}
         canIssue={!isStaff}
         canConfigure={!isStaff}
+        onToggleStatus={handleToggleProductStatus}
+        togglingProductId={togglingProductId}
         detailBasePath={
           isStaff
             ? "/warehouse/staff/finished-goods"

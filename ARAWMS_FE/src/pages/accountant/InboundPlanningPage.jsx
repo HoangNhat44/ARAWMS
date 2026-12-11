@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { formatMaterialUnit } from '../../utils/materialUnits';
 import { extractInboundLineRolls } from '../../utils/fabricRollDisplay';
+import MaterialImageThumb from '../../components/common/MaterialImageThumb';
 import {
   AlertCircle,
   AlertTriangle,
@@ -3593,16 +3594,19 @@ const InboundPlanningPage = () => {
                                   <tr key={itIdx}>
                                     <td style={{ textAlign: 'center' }}>{itIdx + 1}</td>
                                     <td>
-                                      <div>
-                                        <strong>
-                                          {it.rawMaterialId?.materialCode || it.materialCode || 'NVL'}
-                                        </strong>{' '}
-                                        — {it.rawMaterialId?.materialName || it.materialName || '—'}
-                                        {it.rawMaterialId?.color && (
-                                          <span style={{ color: '#64748B', marginLeft: '6px' }}>
-                                            (Màu: {it.rawMaterialId.color})
-                                          </span>
-                                        )}
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                        <MaterialImageThumb material={it.rawMaterialId} size={32} />
+                                        <div>
+                                          <strong>
+                                            {it.rawMaterialId?.materialCode || it.materialCode || 'NVL'}
+                                          </strong>{' '}
+                                          — {it.rawMaterialId?.materialName || it.materialName || '—'}
+                                          {it.rawMaterialId?.color && (
+                                            <span style={{ color: '#64748B', marginLeft: '6px' }}>
+                                              (Màu: {it.rawMaterialId.color})
+                                            </span>
+                                          )}
+                                        </div>
                                       </div>
                                       {rolls.length > 0 && (
                                         <div style={{
@@ -3721,13 +3725,16 @@ const InboundPlanningPage = () => {
                           <tr key={iIdx}>
                             <td style={{ textAlign: 'center' }}>{iIdx + 1}</td>
                             <td>
-                              <div>
-                                <strong>{matCode}</strong> — {matName}
-                                {item.rawMaterialId?.color && (
-                                  <span style={{ color: '#64748B', marginLeft: '6px' }}>
-                                    (Màu: {item.rawMaterialId.color})
-                                  </span>
-                                )}
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <MaterialImageThumb material={item.rawMaterialId} size={32} />
+                                <div>
+                                  <strong>{matCode}</strong> — {matName}
+                                  {item.rawMaterialId?.color && (
+                                    <span style={{ color: '#64748B', marginLeft: '6px' }}>
+                                      (Màu: {item.rawMaterialId.color})
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                               {allPlanRolls.length > 0 && (
                                 <div style={{

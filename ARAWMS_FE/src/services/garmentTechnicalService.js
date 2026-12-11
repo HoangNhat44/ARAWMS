@@ -77,7 +77,13 @@ export const garmentTechnicalService = {
     getMaterial: (id) => api.get(`/garment-technical/raw-materials/${id}`),
     createMaterial: (payload) => api.post('/garment-technical/raw-materials', payload),
     updateMaterial: (id, payload) => api.put(`/garment-technical/raw-materials/${id}`, payload),
-    deleteMaterial: (id) => api.delete(`/garment-technical/raw-materials/${id}`),
+    uploadImages: (files) => {
+      const formData = new FormData();
+      Array.from(files || []).forEach((file) => formData.append('images', file));
+      return api.post('/garment-technical/raw-materials/upload-image', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+    },
     toggleStatus: (id) => api.patch(`/garment-technical/raw-materials/${id}/toggle-status`),
   },
 

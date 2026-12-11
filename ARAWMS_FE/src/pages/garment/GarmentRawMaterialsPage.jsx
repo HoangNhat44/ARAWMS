@@ -39,6 +39,8 @@ import {
   FolderPlus,
   ArrowRight,
   Boxes,
+  Image as ImageIcon,
+  Upload,
 } from 'lucide-react';
 import garmentTechnicalService from '../../services/garmentTechnicalService';
 import { formatUnitVi, translateColorVi } from '../../utils/garmentDisplayVi';
@@ -85,7 +87,6 @@ export default function GarmentRawMaterialsPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingMaterial, setEditingMaterial] = useState(null);
   const [viewingMaterial, setViewingMaterial] = useState(null);
-  const [deletingMaterial, setDeletingMaterial] = useState(null);
 
   // State: Modals (Categories)
   const [showCategoryModal, setShowCategoryModal] = useState(false);
@@ -109,10 +110,14 @@ export default function GarmentRawMaterialsPage() {
     color: '',
     gsm: '',
     widthCm: '',
+    imageUrl: '',
+    imagePublicId: '',
+    images: [],
     isActive: true,
   };
   const [form, setForm] = useState(initialFormState);
   const [formError, setFormError] = useState('');
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [previewMaterialCode, setPreviewMaterialCode] = useState('');
 
   // Tự động lấy mã nguyên phụ liệu dự kiến chính xác từ DB khi người dùng nhập tên/chọn loại
@@ -257,10 +262,93 @@ export default function GarmentRawMaterialsPage() {
       color: material.color || '',
       gsm: material.gsm || '',
       widthCm: material.widthCm || '',
+      imageUrl: material.images?.[0]?.url || material.imageUrl || '',
+      imagePublicId: material.images?.[0]?.publicId || material.imagePublicId || '',
+      images: Array.isArray(material.images) && material.images.length > 0
+        ? material.images
+        : (material.imageUrl ? [{ url: material.imageUrl, publicId: material.imagePublicId || '' }] : []),
       isActive: material.isActive !== undefined ? material.isActive : true,
     });
     setFormError('');
     setShowCreateModal(true);
+  };
+
+  // Helper lấy danh sách ảnh chuẩn hóa của một NPL
+  const getMaterialImages = (mat) => {
+    if (Array.isArray(mat?.images) && mat.images.length > 0) return mat.images;
+    if (mat?.imageUrl) return [{ url: mat.imageUrl, publicId: mat.imagePublicId || '' }];
+    return [];
+  };
+
+  // Tải nhiều ảnh nguyên phụ liệu lên Cloudinary (ARASTORE/anh-nguyen-phu-lieu)
+  const handleMaterialImageChange = async (event) => {
+    const selectedFiles = Array.from(event.target.files || []);
+    event.target.value = '';
+    if (selectedFiles.length === 0) return;
+    setFormError('');
+    const currentCount = (form.images || []).length;
+    if (currentCount + selectedFiles.length > 10) {
+      setFormError(`Mỗi nguyên phụ liệu chỉ được đính kèm tối đa 10 ảnh (hiện có ${currentCount} ảnh).`);
+      return;
+    }
+    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+    for (const file of selectedFiles) {
+      if (!allowed.includes(file.type)) {
+        setFormError(`Tệp "${file.name}" không hợp lệ. Chỉ chấp nhận JPG, PNG hoặc WebP.`);
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        setFormError(`Tệp "${file.name}" vượt quá giới hạn 5MB.`);
+        return;
+      }
+    }
+    setUploadingImage(true);
+    try {
+      const res = await garmentTechnicalService.materials.uploadImages(selectedFiles);
+      const uploadedList = res?.data?.images || [];
+      if (uploadedList.length > 0) {
+        setForm((prev) => {
+          const merged = [...(prev.images || []), ...uploadedList].slice(0, 10);
+          return {
+            ...prev,
+            images: merged,
+            imageUrl: merged[0]?.url || '',
+            imagePublicId: merged[0]?.publicId || '',
+          };
+        });
+      }
+    } catch (err) {
+      setFormError(err.response?.data?.message || err.message || 'Không thể tải ảnh lên Cloudinary.');
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleRemoveMaterialImage = (idxToRemove) => {
+    setForm((prev) => {
+      const next = (prev.images || []).filter((_, i) => i !== idxToRemove);
+      return {
+        ...prev,
+        images: next,
+        imageUrl: next[0]?.url || '',
+        imagePublicId: next[0]?.publicId || '',
+      };
+    });
+  };
+
+  const handleSetPrimaryMaterialImage = (idx) => {
+    setForm((prev) => {
+      const list = [...(prev.images || [])];
+      if (idx <= 0 || idx >= list.length) return prev;
+      const [picked] = list.splice(idx, 1);
+      const next = [picked, ...list];
+      return {
+        ...prev,
+        images: next,
+        imageUrl: next[0]?.url || '',
+        imagePublicId: next[0]?.publicId || '',
+      };
+    });
   };
 
   // Chuẩn hóa so sánh trùng 4 trường thông số kỹ thuật (Tên, Màu sắc, Khổ rộng, Định lượng)
@@ -323,6 +411,9 @@ export default function GarmentRawMaterialsPage() {
         color: form.color.trim(),
         gsm: form.gsm ? Number(form.gsm) : undefined,
         widthCm: form.widthCm ? Number(form.widthCm) : undefined,
+        images: form.images || [],
+        imageUrl: form.images?.[0]?.url || form.imageUrl || '',
+        imagePublicId: form.images?.[0]?.publicId || form.imagePublicId || '',
         isActive: Boolean(form.isActive),
       };
 
@@ -343,26 +434,6 @@ export default function GarmentRawMaterialsPage() {
       fetchMeta();
     } catch (err) {
       setFormError(err.response?.data?.message || err.message || 'Lỗi khi lưu nguyên phụ liệu');
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  // Xác nhận Xóa nguyên phụ liệu (triệt để + cascade dọn dẹp kho & lệnh xuất)
-  const handleConfirmDelete = async () => {
-    if (!deletingMaterial) return;
-    setActionLoading(true);
-    try {
-      const res = await garmentTechnicalService.materials.deleteMaterial(deletingMaterial._id);
-      showAlert(
-        'success',
-        res.message || `Đã xóa nguyên phụ liệu "${deletingMaterial.materialName}" và dọn dẹp cấu hình kho liên quan.`
-      );
-      setDeletingMaterial(null);
-      fetchMaterials();
-      fetchMeta();
-    } catch (err) {
-      showAlert('error', err.message || 'Không thể xóa nguyên phụ liệu');
     } finally {
       setActionLoading(false);
     }
@@ -811,29 +882,77 @@ export default function GarmentRawMaterialsPage() {
                     materials.map((item) => (
                       <tr key={item._id}>
                         <td>
-                          <button
-                            type="button"
-                            onClick={() => setViewingMaterial(item)}
-                            style={{
-                              background: 'none',
-                              border: 'none',
-                              padding: 0,
-                              cursor: 'pointer',
-                              fontFamily: 'monospace',
-                              fontSize: '0.84rem',
-                              color: 'var(--ara-gold)',
-                              textDecoration: 'underline',
-                              fontWeight: 700,
-                              display: 'block',
-                            }}
-                            title="Xem chi tiết nguyên phụ liệu"
-                          >
-                            {item.materialCode}
-                          </button>
-                          <div style={{ fontWeight: 600, color: 'var(--ara-noir)', marginTop: '2px' }}>{item.materialName}</div>
-                          <div style={{ fontSize: '0.74rem', color: 'var(--ara-text-muted)' }}>
-                            {getCategoryLabel(item.category)}
-                          </div>
+                          {(() => {
+                            const imgList = getMaterialImages(item);
+                            const coverUrl = imgList[0]?.url || '';
+                            return (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => setViewingMaterial(item)}
+                                  title="Xem chi tiết nguyên phụ liệu"
+                                  style={{
+                                    position: 'relative',
+                                    width: '44px',
+                                    height: '44px',
+                                    borderRadius: '8px',
+                                    border: '1px solid #E3D9CD',
+                                    background: '#FAF7F2',
+                                    overflow: 'hidden',
+                                    padding: 0,
+                                    flexShrink: 0,
+                                    cursor: 'pointer',
+                                    display: 'grid',
+                                    placeItems: 'center',
+                                  }}
+                                >
+                                  {coverUrl ? (
+                                    <img
+                                      src={coverUrl}
+                                      alt={item.materialName}
+                                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                                    />
+                                  ) : (
+                                    <ImageIcon size={18} color="#A49C92" />
+                                  )}
+                                  {imgList.length > 1 && (
+                                    <span style={{
+                                      position: 'absolute', bottom: '1px', right: '1px',
+                                      background: 'rgba(20, 18, 16, 0.78)', color: '#FFFFFF',
+                                      fontSize: '9.5px', fontWeight: 700, padding: '0 4px', borderRadius: '4px', lineHeight: '14px',
+                                    }}>
+                                      +{imgList.length - 1}
+                                    </span>
+                                  )}
+                                </button>
+                                <div style={{ minWidth: 0 }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => setViewingMaterial(item)}
+                                    style={{
+                                      background: 'none',
+                                      border: 'none',
+                                      padding: 0,
+                                      cursor: 'pointer',
+                                      fontFamily: 'monospace',
+                                      fontSize: '0.84rem',
+                                      color: 'var(--ara-gold)',
+                                      textDecoration: 'underline',
+                                      fontWeight: 700,
+                                      display: 'block',
+                                    }}
+                                    title="Xem chi tiết nguyên phụ liệu"
+                                  >
+                                    {item.materialCode}
+                                  </button>
+                                  <div style={{ fontWeight: 600, color: 'var(--ara-noir)', marginTop: '2px' }}>{item.materialName}</div>
+                                  <div style={{ fontSize: '0.74rem', color: 'var(--ara-text-muted)' }}>
+                                    {getCategoryLabel(item.category)}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })()}
                         </td>
 
                         <td className="grm-nowrap">
@@ -864,29 +983,44 @@ export default function GarmentRawMaterialsPage() {
                         </td>
 
                         <td>
-                          {item.activeSuppliers?.length > 1 ? (
-                            <div title={item.activeSuppliers.map((s) => s.supplierName).join(', ')}>
+                          {item.latestSupplier ? (
+                            <div title={(item.supplierPricing || []).map((s) => `${s.supplierName}: ${formatCurrency(s.displayUnitCost)}`).join('\n')}>
                               <div style={{ fontWeight: 600, fontSize: '0.83rem' }}>
-                                {item.activeSuppliers[0].supplierName}
+                                {item.latestSupplier.supplierName}
                               </div>
-                              <span style={{
-                                display: 'inline-block',
-                                marginTop: '2px',
-                                padding: '0.1rem 0.45rem',
-                                borderRadius: '4px',
-                                background: '#FEF3C7',
-                                color: '#92400E',
-                                fontSize: '0.7rem',
-                                fontWeight: 700,
-                              }}>
-                                +{item.activeSuppliers.length - 1} NCC khác
-                              </span>
-                            </div>
-                          ) : item.activeSuppliers?.length === 1 ? (
-                            <div>
-                              <div style={{ fontWeight: 600, fontSize: '0.83rem' }}>{item.activeSuppliers[0].supplierName}</div>
-                              <div style={{ fontSize: '0.73rem', color: 'var(--ara-text-muted)' }}>
-                                {item.activeSuppliers[0].supplierCode} {item.activeSuppliers[0].phone ? `· ${item.activeSuppliers[0].phone}` : ''}
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', marginTop: '2px' }}>
+                                {item.latestSupplier.supplierCode && (
+                                  <span style={{ fontSize: '0.72rem', color: 'var(--ara-text-muted)' }}>
+                                    {item.latestSupplier.supplierCode}
+                                  </span>
+                                )}
+                                {item.latestSupplier.sourceType === 'CONTRACT' && (
+                                  <span style={{
+                                    padding: '0.05rem 0.4rem', borderRadius: '4px',
+                                    background: '#E0F2FE', color: '#0369A1',
+                                    fontSize: '0.68rem', fontWeight: 700,
+                                  }}>
+                                    Theo HĐ
+                                  </span>
+                                )}
+                                {item.latestSupplier.sourceType === 'HISTORICAL' && (
+                                  <span style={{
+                                    padding: '0.05rem 0.4rem', borderRadius: '4px',
+                                    background: '#F3F4F6', color: '#6B7280',
+                                    fontSize: '0.68rem', fontWeight: 600,
+                                  }}>
+                                    Hết tồn
+                                  </span>
+                                )}
+                                {item.supplierPricing?.length > 1 && (
+                                  <span style={{
+                                    padding: '0.05rem 0.4rem', borderRadius: '4px',
+                                    background: '#FEF3C7', color: '#92400E',
+                                    fontSize: '0.68rem', fontWeight: 700,
+                                  }}>
+                                    +{item.supplierPricing.length - 1} NCC khác
+                                  </span>
+                                )}
                               </div>
                             </div>
                           ) : item.supplierId ? (
@@ -928,11 +1062,13 @@ export default function GarmentRawMaterialsPage() {
                             <div>
                               <div>{formatCurrency(item.minUnitCost)} – {formatCurrency(item.maxUnitCost)}</div>
                               <div style={{ fontSize: '0.72rem', color: 'var(--ara-text-muted)', fontWeight: 500 }}>
-                                BQ: {formatCurrency(item.weightedAvgUnitCost)}
+                                {item.costBreakdown?.length > 0
+                                  ? `BQ: ${formatCurrency(item.weightedAvgUnitCost)}`
+                                  : 'Giá theo NCC'}
                               </div>
                             </div>
                           ) : (
-                            formatCurrency(item.weightedAvgUnitCost || item.unitCost)
+                            formatCurrency(item.weightedAvgUnitCost || item.latestSupplier?.displayUnitCost || item.unitCost)
                           )}
                         </td>
 
@@ -976,15 +1112,6 @@ export default function GarmentRawMaterialsPage() {
                               style={{ padding: '0.35rem', borderRadius: '4px', border: '1px solid var(--ara-border)', background: '#FFFFFF', cursor: 'pointer' }}
                             >
                               {item.isActive ? <ToggleRight size={16} color="#059669" /> : <ToggleLeft size={16} color="#9CA3AF" />}
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-icon"
-                              onClick={() => setDeletingMaterial(item)}
-                              title="Xóa nguyên phụ liệu (dọn dẹp cấu hình kho & lệnh xuất)"
-                              style={{ padding: '0.35rem', borderRadius: '4px', border: '1px solid #FECACA', background: '#FEF2F2', cursor: 'pointer' }}
-                            >
-                              <Trash2 size={15} color="#DC2626" />
                             </button>
                           </div>
                         </td>
@@ -1443,6 +1570,90 @@ export default function GarmentRawMaterialsPage() {
                     </div>
                   </div>
 
+                  {/* Ảnh đính kèm nguyên phụ liệu (nhiều ảnh, lưu lên Cloudinary: ARASTORE/anh-nguyen-phu-lieu) */}
+                  <div className="grm-field" style={{ marginTop: '0.9rem' }}>
+                    <label className="grm-label">
+                      Ảnh nguyên phụ liệu ({(form.images || []).length}/10 ảnh · JPG, PNG, WebP · tối đa 5MB/ảnh)
+                    </label>
+                    <div style={{ padding: '0.8rem', borderRadius: '8px', border: '1px dashed #C8B9A6', background: '#FAF7F2', display: 'grid', gap: '0.75rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                        <label
+                          style={{
+                            display: 'inline-flex', alignItems: 'center', gap: '0.4rem',
+                            padding: '0.45rem 0.9rem', borderRadius: '6px', border: '1px solid #C8B9A6',
+                            background: '#FFFFFF', color: '#141210', fontSize: '0.82rem', fontWeight: 600,
+                            cursor: uploadingImage || (form.images || []).length >= 10 ? 'not-allowed' : 'pointer',
+                            opacity: uploadingImage || (form.images || []).length >= 10 ? 0.6 : 1,
+                          }}
+                        >
+                          <Upload size={14} />
+                          <span>{uploadingImage ? 'Đang tải ảnh lên...' : 'Chọn nhiều ảnh tải lên'}</span>
+                          <input
+                            type="file"
+                            multiple
+                            accept="image/jpeg,image/png,image/webp"
+                            disabled={uploadingImage || (form.images || []).length >= 10}
+                            onChange={handleMaterialImageChange}
+                            style={{ display: 'none' }}
+                          />
+                        </label>
+                        <span style={{ fontSize: '0.75rem', color: '#786E63' }}>
+                          Ảnh đầu tiên sẽ dùng làm ảnh đại diện hiển thị trên danh sách kho.
+                        </span>
+                      </div>
+                      {(form.images || []).length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem' }}>
+                          {(form.images || []).map((img, idx) => (
+                            <div
+                              key={`${img.url}-${idx}`}
+                              style={{
+                                position: 'relative',
+                                width: '82px',
+                                borderRadius: '8px',
+                                border: idx === 0 ? '2px solid #8A6A46' : '1px solid #E3D9CD',
+                                background: '#FFFFFF',
+                                overflow: 'hidden',
+                              }}
+                            >
+                              <a href={img.url} target="_blank" rel="noreferrer" style={{ display: 'block', width: '82px', height: '74px' }}>
+                                <img src={img.url} alt={`Ảnh ${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveMaterialImage(idx)}
+                                title="Xóa ảnh này"
+                                style={{
+                                  position: 'absolute', top: '3px', right: '3px',
+                                  width: '20px', height: '20px', borderRadius: '50%',
+                                  border: 'none', background: 'rgba(20, 18, 16, 0.78)', color: '#FFFFFF',
+                                  cursor: 'pointer', display: 'grid', placeItems: 'center', fontSize: '12px', lineHeight: 1,
+                                }}
+                              >
+                                ×
+                              </button>
+                              {idx === 0 ? (
+                                <div style={{ fontSize: '10px', fontWeight: 700, textAlign: 'center', padding: '2px 4px', background: '#EFE6DA', color: '#6E5233' }}>
+                                  Ảnh chính
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleSetPrimaryMaterialImage(idx)}
+                                  style={{
+                                    width: '100%', border: 'none', background: '#FAF7F2', color: '#574F46',
+                                    fontSize: '10px', fontWeight: 600, padding: '2px 4px', cursor: 'pointer',
+                                  }}
+                                >
+                                  Đặt chính
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <input
                       type="checkbox"
@@ -1485,7 +1696,7 @@ export default function GarmentRawMaterialsPage() {
                 <button
                   type="submit"
                   className="btn-ara-primary"
-                  disabled={actionLoading}
+                  disabled={actionLoading || uploadingImage}
                   style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}
                 >
                   {actionLoading ? <RefreshCw size={15} className="spinning" /> : <CheckCircle2 size={15} />}
@@ -1553,6 +1764,58 @@ export default function GarmentRawMaterialsPage() {
             </div>
 
             <div style={{ padding: '1.5rem', overflowY: 'auto', flex: 1 }}>
+              {/* Thư viện ảnh đính kèm nguyên phụ liệu */}
+              {(() => {
+                const detailImages = getMaterialImages(viewingMaterial);
+                return (
+                  <div style={{
+                    padding: '0.9rem 1rem',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid #E3D9CD',
+                    background: '#FAF7F2',
+                    marginBottom: '1.25rem',
+                  }}>
+                    <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#8A6A46', textTransform: 'uppercase', marginBottom: '0.6rem' }}>
+                      Ảnh mẫu nguyên phụ liệu ({detailImages.length})
+                    </div>
+                    {detailImages.length > 0 ? (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem' }}>
+                        {detailImages.map((img, idx) => (
+                          <a
+                            key={`${img.url}-${idx}`}
+                            href={img.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Bấm để xem ảnh kích thước đầy đủ"
+                            style={{
+                              width: '88px',
+                              height: '88px',
+                              borderRadius: '8px',
+                              border: idx === 0 ? '2px solid #8A6A46' : '1px solid #E3D9CD',
+                              background: '#FFFFFF',
+                              overflow: 'hidden',
+                              display: 'block',
+                              flexShrink: 0,
+                            }}
+                          >
+                            <img
+                              src={img.url}
+                              alt={`${viewingMaterial.materialName} #${idx + 1}`}
+                              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                            />
+                          </a>
+                        ))}
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontSize: '0.84rem', color: '#786E63' }}>
+                        <ImageIcon size={20} color="#A49C92" />
+                        <span>Chưa có ảnh đính kèm. Bạn có thể bấm &ldquo;Chỉnh sửa NPL này&rdquo; để tải ảnh lên.</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               <div style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
@@ -1625,19 +1888,22 @@ export default function GarmentRawMaterialsPage() {
                 </div>
 
                 <div style={{ background: '#F9FAFB', padding: '0.85rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--ara-border)' }}>
-                  <span style={{ color: 'var(--ara-text-muted)', display: 'block', fontSize: '0.75rem' }}>Nhà cung cấp đang tồn kho</span>
-                  {viewingMaterial.activeSuppliers?.length > 0 ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '2px' }}>
-                      {viewingMaterial.activeSuppliers.map((sup, idx) => (
-                        <div key={sup._id || idx} style={{ fontSize: '0.84rem' }}>
-                          <strong>{sup.supplierName}</strong>
-                          {sup.supplierCode ? <span style={{ color: 'var(--ara-text-muted)', marginLeft: 4 }}>({sup.supplierCode})</span> : null}
-                        </div>
-                      ))}
+                  <span style={{ color: 'var(--ara-text-muted)', display: 'block', fontSize: '0.75rem' }}>Nhà cung cấp gần nhất</span>
+                  {viewingMaterial.latestSupplier ? (
+                    <div style={{ marginTop: '2px' }}>
+                      <div style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--ara-noir)' }}>
+                        {viewingMaterial.latestSupplier.supplierName}
+                      </div>
+                      <div style={{ fontSize: '0.76rem', color: 'var(--ara-text-muted)' }}>
+                        {viewingMaterial.latestSupplier.supplierCode || ''}
+                        {viewingMaterial.supplierPricing?.length > 1
+                          ? ` · Tổng ${viewingMaterial.supplierPricing.length} NCC cung cấp`
+                          : ''}
+                      </div>
                     </div>
                   ) : (
                     <>
-                      <strong>{viewingMaterial.supplierId?.supplierName || 'Chưa có tồn theo NCC'}</strong>
+                      <strong>{viewingMaterial.supplierId?.supplierName || 'Chưa có NCC'}</strong>
                       {viewingMaterial.supplierId?.phone && (
                         <div style={{ fontSize: '0.78rem', color: 'var(--ara-text-muted)' }}>Số điện thoại: {viewingMaterial.supplierId.phone}</div>
                       )}
@@ -1645,6 +1911,107 @@ export default function GarmentRawMaterialsPage() {
                   )}
                 </div>
               </div>
+
+              {viewingMaterial.supplierPricing?.length > 0 && (
+                <div style={{
+                  marginBottom: '1.25rem',
+                  border: '1px solid var(--ara-border)',
+                  borderRadius: 'var(--radius-sm)',
+                  overflow: 'hidden',
+                }}>
+                  <div style={{
+                    padding: '0.65rem 0.9rem',
+                    background: 'var(--ara-bg-surface)',
+                    borderBottom: '1px solid var(--ara-border)',
+                    fontSize: '0.83rem',
+                    fontWeight: 700,
+                    color: 'var(--ara-noir)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  }}>
+                    <span>Bảng giá theo từng Nhà cung cấp ({viewingMaterial.supplierPricing.length} NCC)</span>
+                    <span style={{ fontSize: '0.74rem', fontWeight: 500, color: 'var(--ara-text-muted)' }}>
+                      Đơn vị: {formatUnitVi(viewingMaterial.unit)}
+                    </span>
+                  </div>
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                      <thead>
+                        <tr style={{ background: '#F8FAFC', borderBottom: '1px solid var(--ara-border)', color: 'var(--ara-text-muted)' }}>
+                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left' }}>Nhà cung cấp</th>
+                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'center' }}>Trạng thái nguồn</th>
+                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right' }}>Tồn hiện tại</th>
+                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right' }}>Đơn giá</th>
+                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'right' }}>Cập nhật gần nhất</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {viewingMaterial.supplierPricing.map((sup, sIdx) => {
+                          const hasMultiPrices = sup.inStockUnitCosts?.length > 1;
+                          const minP = hasMultiPrices ? sup.inStockUnitCosts[0] : sup.displayUnitCost;
+                          const maxP = hasMultiPrices ? sup.inStockUnitCosts[sup.inStockUnitCosts.length - 1] : sup.displayUnitCost;
+                          return (
+                            <tr key={sup.supplierId || sup.supplierName || sIdx} style={{ borderBottom: '1px solid var(--ara-border-subtle)' }}>
+                              <td style={{ padding: '0.55rem 0.75rem' }}>
+                                <div style={{ fontWeight: 600, color: 'var(--ara-noir)' }}>
+                                  {sup.supplierName}
+                                  {sup.supplierCode && (
+                                    <span style={{ color: 'var(--ara-text-muted)', fontWeight: 400, marginLeft: 4 }}>({sup.supplierCode})</span>
+                                  )}
+                                </div>
+                                {sup.phone && (
+                                  <div style={{ fontSize: '0.73rem', color: 'var(--ara-text-muted)' }}>SĐT: {sup.phone}</div>
+                                )}
+                              </td>
+                              <td style={{ padding: '0.55rem 0.75rem', textAlign: 'center' }}>
+                                {sup.sourceType === 'IN_STOCK' ? (
+                                  <span style={{ padding: '0.15rem 0.5rem', borderRadius: '4px', background: '#D1FAE5', color: '#065F46', fontSize: '0.72rem', fontWeight: 700 }}>
+                                    Còn tồn ({sup.inStockCount} {viewingMaterial.materialType === 'FABRIC' ? 'cuộn' : 'lô'})
+                                  </span>
+                                ) : sup.sourceType === 'CONTRACT' ? (
+                                  <span style={{ padding: '0.15rem 0.5rem', borderRadius: '4px', background: '#E0F2FE', color: '#0369A1', fontSize: '0.72rem', fontWeight: 700 }}>
+                                    Theo HĐ {sup.contractCode || ''}
+                                  </span>
+                                ) : (
+                                  <span style={{ padding: '0.15rem 0.5rem', borderRadius: '4px', background: '#F3F4F6', color: '#6B7280', fontSize: '0.72rem', fontWeight: 600 }}>
+                                    Đã hết tồn
+                                  </span>
+                                )}
+                              </td>
+                              <td style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontWeight: 600 }}>
+                                {sup.inStockQty > 0
+                                  ? `${Number(sup.inStockQty).toLocaleString('vi-VN')} ${formatUnitVi(viewingMaterial.unit)}`
+                                  : <span style={{ color: 'var(--ara-text-light)' }}>0 {formatUnitVi(viewingMaterial.unit)}</span>}
+                              </td>
+                              <td style={{ padding: '0.55rem 0.75rem', textAlign: 'right' }}>
+                                <div style={{ fontWeight: 700, color: 'var(--ara-gold)' }}>
+                                  {hasMultiPrices
+                                    ? `${formatCurrency(minP)} – ${formatCurrency(maxP)}`
+                                    : formatCurrency(sup.displayUnitCost)}
+                                </div>
+                                {sup.sourceType === 'IN_STOCK' && sup.contractUnitCost > 0 && sup.contractUnitCost !== sup.displayUnitCost && (
+                                  <div style={{ fontSize: '0.71rem', color: '#0369A1' }}>
+                                    Giá HĐ {sup.contractCode ? `(${sup.contractCode})` : ''}: {formatCurrency(sup.contractUnitCost)}
+                                  </div>
+                                )}
+                                {sup.sourceType === 'HISTORICAL' && (
+                                  <div style={{ fontSize: '0.71rem', color: 'var(--ara-text-muted)' }}>Giá nhập gần nhất</div>
+                                )}
+                              </td>
+                              <td style={{ padding: '0.55rem 0.75rem', textAlign: 'right', fontSize: '0.76rem', color: 'var(--ara-text-muted)' }}>
+                                {sup.lastActivityAt
+                                  ? new Date(sup.lastActivityAt).toLocaleDateString('vi-VN')
+                                  : '—'}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
 
               {viewingMaterial.costBreakdown?.length > 0 && (
                 <div style={{
@@ -1747,17 +2114,18 @@ export default function GarmentRawMaterialsPage() {
             }}>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   const m = viewingMaterial;
-                  setViewingMaterial(null);
-                  setDeletingMaterial(m);
+                  await handleToggleStatus(m);
+                  setViewingMaterial((prev) => (prev ? { ...prev, isActive: !prev.isActive } : null));
                 }}
+                disabled={actionLoading}
                 style={{
                   padding: '0.45rem 0.85rem',
                   borderRadius: 'var(--radius-sm)',
-                  background: '#FEF2F2',
-                  color: '#DC2626',
-                  border: '1px solid #FECACA',
+                  background: viewingMaterial.isActive ? '#FEF2F2' : '#ECFDF5',
+                  color: viewingMaterial.isActive ? '#B91C1C' : '#047857',
+                  border: `1px solid ${viewingMaterial.isActive ? '#FECACA' : '#A7F3D0'}`,
                   fontSize: '0.85rem',
                   fontWeight: 600,
                   display: 'flex',
@@ -1766,9 +2134,9 @@ export default function GarmentRawMaterialsPage() {
                   cursor: 'pointer',
                   marginRight: 'auto',
                 }}
-                title="Xóa nguyên phụ liệu"
               >
-                <Trash2 size={15} /> Xóa nguyên phụ liệu
+                {viewingMaterial.isActive ? <ToggleLeft size={15} /> : <ToggleRight size={15} />}
+                {viewingMaterial.isActive ? 'Ngừng sử dụng' : 'Kích hoạt lại'}
               </button>
               <button
                 type="button"
@@ -1788,122 +2156,6 @@ export default function GarmentRawMaterialsPage() {
                 style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}
               >
                 <Edit3 size={15} /> Chỉnh sửa
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL: CONFIRM DELETE RAW MATERIAL (TRIỆT ĐỂ & CASCADE)                   */}
-      {/* ========================================================================= */}
-      {deletingMaterial && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(0,0,0,0.5)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 9999,
-          padding: '1rem',
-        }}>
-          <div style={{
-            background: '#FFFFFF',
-            borderRadius: 'var(--radius-md)',
-            width: '100%',
-            maxWidth: '540px',
-            boxShadow: 'var(--ara-shadow-lg)',
-            overflow: 'hidden',
-          }}>
-            <div style={{
-              padding: '1.25rem 1.5rem',
-              borderBottom: '1px solid var(--ara-border)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.65rem',
-              background: '#FEF2F2',
-              color: '#991B1B',
-            }}>
-              <AlertTriangle size={22} color="#DC2626" />
-              <h3 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>
-                Xác Nhận Xóa Nguyên Phụ Liệu
-              </h3>
-            </div>
-
-            <div style={{ padding: '1.5rem', fontSize: '0.9rem', lineHeight: 1.5 }}>
-              <p style={{ margin: '0 0 0.85rem' }}>
-                Bạn có chắc chắn muốn xóa nguyên phụ liệu sau?
-              </p>
-              <div style={{
-                background: '#F9FAFB',
-                padding: '0.85rem',
-                borderRadius: 'var(--radius-sm)',
-                border: '1px solid var(--ara-border)',
-                marginBottom: '1rem',
-              }}>
-                <div style={{ fontWeight: 700, color: 'var(--ara-noir)' }}>{deletingMaterial.materialName}</div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--ara-text-muted)', marginTop: '2px' }}>
-                  Mã nguyên phụ liệu: <strong>{deletingMaterial.materialCode}</strong> · Danh mục: {getCategoryLabel(deletingMaterial.category)}
-                </div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--ara-text-muted)' }}>
-                  Tồn kho hiện tại: <strong>{deletingMaterial.onHandQty || 0} {formatUnitVi(deletingMaterial.unit)}</strong>
-                </div>
-              </div>
-
-              <div style={{
-                fontSize: '0.82rem',
-                color: '#991B1B',
-                background: '#FEF2F2',
-                padding: '0.85rem',
-                borderRadius: '4px',
-                border: '1px solid #FECACA',
-              }}>
-                <strong>* Cảnh báo tác động đồng bộ:</strong>
-                <ul style={{ margin: '0.35rem 0 0', paddingLeft: '1.2rem' }}>
-                  <li>Mặt hàng này sẽ <strong>mất hoàn toàn</strong> khỏi kho nguyên phụ liệu.</li>
-                  <li>Cấu hình kho (lô tồn kho, cuộn vải) của mặt hàng này sẽ được <strong>xóa và giải phóng ô kệ</strong>.</li>
-                  <li>Các dòng vật tư tương ứng trong các <strong>lệnh xuất nguyên phụ liệu (nháp)</strong> cũng sẽ được tự động dọn dẹp sạch sẽ.</li>
-                </ul>
-              </div>
-            </div>
-
-            <div style={{
-              padding: '1rem 1.5rem',
-              borderTop: '1px solid var(--ara-border)',
-              display: 'flex',
-              justifyContent: 'flex-end',
-              gap: '0.75rem',
-              background: 'var(--ara-bg-surface)',
-            }}>
-              <button
-                type="button"
-                className="btn-ara-secondary"
-                onClick={() => setDeletingMaterial(null)}
-                disabled={actionLoading}
-              >
-                Hủy bỏ
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDelete}
-                disabled={actionLoading}
-                style={{
-                  padding: '0.5rem 1rem',
-                  borderRadius: 'var(--radius-sm)',
-                  background: '#DC2626',
-                  color: '#FFFFFF',
-                  border: '1px solid #B91C1C',
-                  fontSize: '0.88rem',
-                  fontWeight: 600,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.35rem',
-                  cursor: 'pointer',
-                }}
-              >
-                {actionLoading ? <RefreshCw size={15} className="spinning" /> : <Trash2 size={15} />}
-                Đồng ý xóa triệt để
               </button>
             </div>
           </div>

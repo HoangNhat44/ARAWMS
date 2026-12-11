@@ -239,7 +239,7 @@ export async function getBarcodeTimeline(rawBarcode) {
     ...(isRoll ? [] : (doc.allocations || []).map((a) => a.locationId))].map(id).filter(Boolean))];
   const userIds = [...new Set(events.map((e) => id(e.userId)).filter(Boolean))];
   const [material, supplier, locations, users] = await Promise.all([
-    RawMaterial.findById(doc.rawMaterialId).select('materialCode materialName color widthCm unit').lean(),
+    RawMaterial.findById(doc.rawMaterialId).select('materialCode materialName color widthCm gsm unit imageUrl images').lean(),
     doc.supplierId ? Supplier.findById(doc.supplierId).select('supplierName').lean() : null,
     locationIds.length ? WarehouseLocation.find({ _id: { $in: locationIds } }).select('locationCode rackName').lean() : [],
     userIds.length ? User.find({ _id: { $in: userIds } }).select('fullName employeeCode roleCode').lean() : [],
@@ -269,7 +269,12 @@ export async function getBarcodeTimeline(rawBarcode) {
     item: {
       kind, barcode, status: doc.status, statusLabel: ROLL_STATUS_LABELS[doc.status] || doc.status,
       materialCode: material?.materialCode, materialName: material?.materialName, color: material?.color,
-      widthCm: (isRoll ? doc.measuredWidthCm : null) || material?.widthCm, unit: isRoll ? 'METER' : material?.unit,
+      widthCm: (isRoll ? doc.measuredWidthCm : null) || material?.widthCm, gsm: material?.gsm ?? null,
+      imageUrl: material?.images?.[0]?.url || material?.imageUrl || '',
+      images: Array.isArray(material?.images) && material.images.length > 0
+        ? material.images
+        : (material?.imageUrl ? [{ url: material.imageUrl }] : []),
+      unit: isRoll ? 'METER' : material?.unit,
       supplierName: doc.supplierNameSnapshot || supplier?.supplierName || null,
       supplierRollCode: isRoll ? doc.supplierRollCode || null : null, supplierLotCode: doc.supplierLotCode || null,
       initialQuantity: round(isRoll ? doc.initialLengthMeters : doc.initialQty),

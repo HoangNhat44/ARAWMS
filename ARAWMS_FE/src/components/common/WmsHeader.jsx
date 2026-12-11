@@ -155,37 +155,24 @@ export default function WmsHeader({
     <header className="wms-header">
       {/* Phía trái: Menu toggle & Phân cấp thương hiệu */}
       <div className="wms-header-context">
-        <Tooltip
-          title={
-            isDesktop
-              ? collapsed
-                ? 'Mở rộng điều hướng'
-                : 'Thu gọn điều hướng'
-              : 'Mở điều hướng'
-          }
-        >
+        {!isDesktop && (
+          <Tooltip title="Mở điều hướng">
+            <Button
+              type="text"
+              className="wms-icon-button"
+              aria-label="Mở điều hướng"
+              onClick={onToggleMobile}
+              icon={<Menu size={18} />}
+            />
+          </Tooltip>
+        )}
+        <Tooltip title="Quay lại trang trước">
           <Button
             type="text"
             className="wms-icon-button"
-            aria-label={
-              isDesktop
-                ? collapsed
-                  ? 'Mở rộng điều hướng'
-                  : 'Thu gọn điều hướng'
-                : 'Mở điều hướng'
-            }
-            onClick={() => (isDesktop ? onToggleCollapse() : onToggleMobile())}
-            icon={
-              isDesktop ? (
-                collapsed ? (
-                  <ChevronRight size={18} />
-                ) : (
-                  <ChevronLeft size={18} />
-                )
-              ) : (
-                <Menu size={18} />
-              )
-            }
+            aria-label="Quay lại trang trước"
+            onClick={() => navigate(-1)}
+            icon={<ChevronLeft size={18} />}
           />
         </Tooltip>
         <div className="wms-header-titles">

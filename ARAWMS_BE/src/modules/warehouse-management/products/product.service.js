@@ -398,3 +398,49 @@ export async function saveProductMedia(
     throw error;
   }
 }
+
+/**
+ * Chuyển trạng thái hoạt động (Active / Inactive) của một sản phẩm và đồng bộ toàn bộ SKU thuộc sản phẩm đó.
+ */
+export async function toggleProductStatus(productId, input = {}) {
+  if (!mongoose.Types.ObjectId.isValid(productId)) {
+    throw requestError("Mã định danh sản phẩm không hợp lệ", "INVALID_PRODUCT_ID", 400);
+  }
+  if (input?.isActive !== undefined && typeof input.isActive !== "boolean") {
+    throw requestError("Trạng thái sản phẩm không hợp lệ", "INVALID_STATUS", 400);
+  }
+
+  const product = await Product.findOne({ _id: productId, isDeleted: { $ne: true } });
+  if (!product) {
+    throw requestError("Không tìm thấy sản phẩm", "PRODUCT_NOT_FOUND", 404);
+  }
+
+  const nextActive = typeof input?.isActive === "boolean" ? input.isActive : !product.isActive;
+  const productUpdate = {
+    isActive: nextActive,
+    ...(nextActive && !product.codeLockedAt ? { codeLockedAt: new Date() } : {}),
+  };
+
+  const updated = await Product.findByIdAndUpdate(
+    productId,
+    { $set: productUpdate, $inc: { version: 1 } },
+    { new: true }
+  ).lean();
+
+  const skuResult = await Sku.updateMany(
+    { productId, isDeleted: { $ne: true } },
+    { $set: nextActive ? { isActive: true, discontinuedAt: null } : { isActive: false, discontinuedAt: new Date() } }
+  );
+
+  return {
+    product: {
+      id: updated._id,
+      productCode: updated.productCode,
+      productName: updated.productName,
+      isActive: updated.isActive,
+      codeLockedAt: updated.codeLockedAt,
+      version: updated.version,
+    },
+    updatedSkuCount: skuResult.modifiedCount || 0,
+  };
+}

@@ -6,6 +6,7 @@
  * Description: Garment technicians directly perform fabric cutting, measure remnants, dynamically check threshold from DB, and request remnant return to Warehouse Manager.
  */
 import React, { useState, useEffect } from 'react';
+import MaterialImageThumb from '../../components/common/MaterialImageThumb';
 import {
   Scissors,
   Layers,
@@ -180,6 +181,11 @@ export default function GarmentCuttingAndRemnantPage() {
     [mergeableGroups]
   );
 
+  const unrecoveredCount = React.useMemo(
+    () => issuedRolls.filter((r) => !r.isRecovered).length,
+    [issuedRolls]
+  );
+
   const selectedMergeRolls = React.useMemo(
     () => issuedRolls.filter((r) => mergeSelectedKeys.includes(rollRowKey(r))),
     [issuedRolls, mergeSelectedKeys]
@@ -211,13 +217,18 @@ export default function GarmentCuttingAndRemnantPage() {
   const toggleMergeRoll = (roll) => {
     if (roll.isRecovered) return;
     const matId = String(roll.rawMaterialId || '');
-    if (!mergeableMaterialIdSet.has(matId)) return;
-    if (mergeMaterialId && mergeMaterialId !== matId) return;
     const key = rollRowKey(roll);
     setMergeSelectedKeys((prev) => {
       const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
-      if (next.length === 0) setMergeMaterialId('');
-      else if (!mergeMaterialId) setMergeMaterialId(matId);
+      if (next.length === 0) {
+        setMergeMaterialId('');
+      } else if (!mergeMaterialId) {
+        setMergeMaterialId(matId);
+      } else if (prev.includes(key)) {
+        // Nếu bỏ chọn hết các cây thuộc mã đang gợi ý, cập nhật mã gợi ý theo cây đầu tiên còn lại
+        const firstRemaining = issuedRolls.find((r) => next.includes(rollRowKey(r)));
+        if (firstRemaining) setMergeMaterialId(String(firstRemaining.rawMaterialId || ''));
+      }
       return next;
     });
   };
@@ -229,7 +240,7 @@ export default function GarmentCuttingAndRemnantPage() {
 
   const openMergeModal = () => {
     if (selectedMergeRolls.length < 2) {
-      setError('Vui lòng chọn ít nhất 2 cây vải cùng mã NPL để gom.');
+      setError('Vui lòng chọn ít nhất 2 cây vải để gom.');
       return;
     }
     const initLengths = {};
@@ -300,8 +311,9 @@ export default function GarmentCuttingAndRemnantPage() {
     }
   };
 
-  // Filtered rolls
+  // Filtered rolls (khi bật chế độ gom vải thừa, ẩn toàn bộ các cây đã hoàn tất thu hồi)
   const filteredRolls = issuedRolls.filter((r) => {
+    if (mergeMode && r.isRecovered) return false;
     if (!searchTerm) return true;
     const s = searchTerm.toLowerCase();
     return (
@@ -489,8 +501,8 @@ export default function GarmentCuttingAndRemnantPage() {
           <button
             type="button"
             onClick={toggleMergeMode}
-            disabled={mergeableGroups.length === 0 && !mergeMode}
-            title={mergeableGroups.length === 0 ? 'Cần ít nhất 2 cây vải cùng mã NPL chưa hoàn thành để gom' : 'Gom nhiều cây vải thừa cùng mã NPL về 1 mã barcode đại diện'}
+            disabled={unrecoveredCount < 2 && !mergeMode}
+            title={unrecoveredCount < 2 ? 'Cần ít nhất 2 cây vải chưa hoàn thành để gom' : 'Gom nhiều cây vải thừa về 1 mã barcode đại diện (ưu tiên gợi ý các cây trùng cả 4 thông số)'}
             style={{
               padding: '0.55rem 1.1rem',
               borderRadius: 'var(--radius-sm)',
@@ -500,15 +512,15 @@ export default function GarmentCuttingAndRemnantPage() {
               borderColor: mergeMode ? '#141210' : 'var(--ara-gold)',
               background: mergeMode ? '#141210' : '#FAF7F2',
               color: mergeMode ? '#FFFFFF' : '#6E5233',
-              cursor: mergeableGroups.length === 0 && !mergeMode ? 'not-allowed' : 'pointer',
-              opacity: mergeableGroups.length === 0 && !mergeMode ? 0.55 : 1,
+              cursor: unrecoveredCount < 2 && !mergeMode ? 'not-allowed' : 'pointer',
+              opacity: unrecoveredCount < 2 && !mergeMode ? 0.55 : 1,
               display: 'flex',
               alignItems: 'center',
               gap: '0.45rem',
             }}
           >
             <Layers size={16} />
-            <span>{mergeMode ? 'Đang bật: Gom vải thừa (Bấm để hủy)' : `Gom vải thừa (${mergeableGroups.length} nhóm)`}</span>
+            <span>{mergeMode ? 'Đang bật: Gom vải thừa (Bấm để hủy)' : 'Gom vải thừa'}</span>
           </button>
         </div>
 
@@ -540,12 +552,12 @@ export default function GarmentCuttingAndRemnantPage() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
                 <div>
                   <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#141210' }}>
-                    Chế độ Gom vải thừa cùng mã NPL về 1 mã barcode đại diện
+                    Chế độ Gom vải thừa về 1 mã barcode đại diện
                   </div>
                   <div style={{ fontSize: '0.82rem', color: '#574F46', marginTop: '2px' }}>
                     {mergeMaterialId
-                      ? `Đang khóa theo mã NPL đã chọn — chỉ các cây nổi bật cùng mã mới có thể tích chọn. Các cây khác mã đang bị làm mờ và khóa chọn.`
-                      : `Chọn nhanh 1 nhóm mã NPL bên dưới hoặc tích vào cây vải nổi bật đầu tiên để khóa nhóm cần gom.`}
+                      ? 'Các cây cùng mã NPL (trùng cả 4 thông số) được làm nổi bật làm gợi ý; bạn vẫn có thể tích chọn thêm các loại vải khác để gom chung.'
+                      : 'Chọn nhanh 1 nhóm gợi ý cùng mã NPL bên dưới hoặc tích chọn bất kỳ các cây vải chưa hoàn thành nào để gom.'}
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -570,7 +582,7 @@ export default function GarmentCuttingAndRemnantPage() {
               </div>
               {mergeableGroups.length > 0 && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center' }}>
-                  <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#6E5233' }}>Nhóm có thể gom:</span>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#6E5233' }}>Gợi ý cùng mã NPL:</span>
                   {mergeableGroups.map((g) => {
                     const isActive = mergeMaterialId === g.rawMaterialId;
                     return (
@@ -616,9 +628,10 @@ export default function GarmentCuttingAndRemnantPage() {
                 filteredRolls.map((roll, idx) => {
                   const rKey = rollRowKey(roll);
                   const matId = String(roll.rawMaterialId || '');
-                  const canSelectInMerge = mergeMode && !roll.isRecovered && mergeableMaterialIdSet.has(matId) && (!mergeMaterialId || mergeMaterialId === matId);
+                  const canSelectInMerge = mergeMode && !roll.isRecovered;
+                  const isSuggestedInMerge = canSelectInMerge && Boolean(mergeMaterialId) && mergeMaterialId === matId;
                   const isCheckedInMerge = mergeMode && mergeSelectedKeys.includes(rKey);
-                  const isDimmedInMerge = mergeMode && !canSelectInMerge;
+                  const isDimmedInMerge = mergeMode && roll.isRecovered;
                   return (
                   <tr
                     key={rKey || idx}
@@ -627,12 +640,12 @@ export default function GarmentCuttingAndRemnantPage() {
                       borderBottom: '1px solid var(--ara-border)',
                       background: isCheckedInMerge
                         ? '#FEF3C7'
-                        : canSelectInMerge
-                          ? '#FFFDF7'
+                        : isSuggestedInMerge
+                          ? '#FFFBEB'
                           : '#FFFFFF',
                       opacity: isDimmedInMerge ? 0.42 : 1,
                       cursor: mergeMode && canSelectInMerge ? 'pointer' : 'default',
-                      outline: canSelectInMerge ? '1px solid rgba(138, 106, 70, 0.25)' : 'none',
+                      boxShadow: isSuggestedInMerge ? 'inset 4px 0 0 #8A6A46' : 'none',
                       transition: 'background 0.15s ease, opacity 0.15s ease',
                     }}
                   >
@@ -657,18 +670,23 @@ export default function GarmentCuttingAndRemnantPage() {
                       </div>
                     </td>
                     <td style={{ padding: '1rem' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                        <span style={{ fontWeight: 600, color: 'var(--ara-noir)' }}>{roll.materialName}</span>
-                        {roll.materialCode && (
-                          <code style={{ fontSize: '0.74rem', padding: '1px 6px', borderRadius: '4px', background: '#F3EDE4', color: '#574F46' }}>
-                            {roll.materialCode}
-                          </code>
-                        )}
-                      </div>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--ara-text-muted)', marginTop: '0.2rem' }}>
-                        Màu: <strong>{translateColorVi(roll.color) || '—'}</strong>
-                        {' · '}Khổ: <strong>{roll.widthCm ? `${roll.widthCm} cm` : '—'}</strong>
-                        {' · '}Định lượng: <strong>{roll.gsm ? `${roll.gsm} g/m²` : '—'}</strong>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                        <MaterialImageThumb material={roll} size={38} />
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                            <span style={{ fontWeight: 600, color: 'var(--ara-noir)' }}>{roll.materialName}</span>
+                            {roll.materialCode && (
+                              <code style={{ fontSize: '0.74rem', padding: '1px 6px', borderRadius: '4px', background: '#F3EDE4', color: '#574F46' }}>
+                                {roll.materialCode}
+                              </code>
+                            )}
+                          </div>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--ara-text-muted)', marginTop: '0.2rem' }}>
+                            Màu: <strong>{translateColorVi(roll.color) || '—'}</strong>
+                            {' · '}Khổ: <strong>{roll.widthCm ? `${roll.widthCm} cm` : '—'}</strong>
+                            {' · '}Định lượng: <strong>{roll.gsm ? `${roll.gsm} g/m²` : '—'}</strong>
+                          </div>
+                        </div>
                       </div>
                     </td>
                     <td style={{ padding: '1rem', textAlign: 'center', fontWeight: 700, color: 'var(--ara-gold)', fontSize: '1rem' }}>
@@ -689,9 +707,20 @@ export default function GarmentCuttingAndRemnantPage() {
                     </td>
                     <td style={{ padding: '1rem', textAlign: 'center' }}>
                       {mergeMode ? (
-                        <span style={{ fontSize: '0.78rem', fontWeight: 600, color: isCheckedInMerge ? '#92400E' : canSelectInMerge ? '#6E5233' : '#94A3B8' }}>
-                          {isCheckedInMerge ? '✓ Đã chọn gom' : canSelectInMerge ? 'Có thể gom' : roll.isRecovered ? 'Đã hoàn tất' : 'Khác mã NPL'}
-                        </span>
+                        isCheckedInMerge ? (
+                          <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#92400E' }}>✓ Đã chọn gom</span>
+                        ) : isSuggestedInMerge ? (
+                          <span style={{
+                            display: 'inline-block', padding: '2px 8px', borderRadius: '999px',
+                            fontSize: '0.74rem', fontWeight: 700, background: '#EFE6DA', color: '#6E5233', border: '1px solid #D4B48C'
+                          }}>
+                            ★ Gợi ý cùng mã
+                          </span>
+                        ) : canSelectInMerge ? (
+                          <span style={{ fontSize: '0.78rem', fontWeight: 600, color: '#574F46' }}>Có thể chọn gom</span>
+                        ) : (
+                          <span style={{ fontSize: '0.78rem', fontWeight: 600, color: '#94A3B8' }}>Đã hoàn tất</span>
+                        )
                       ) : roll.isRecovered ? (
                         <span style={{ fontSize: '0.82rem', color: 'var(--ara-text-muted)', fontWeight: 600 }}>
                           Đã hoàn tất
@@ -752,33 +781,38 @@ export default function GarmentCuttingAndRemnantPage() {
                         {h.requestCode}
                       </td>
                       <td style={{ padding: '1rem' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-                          <span style={{ fontWeight: 600 }}>{h.originalRollId?.rollBarcode || h.sourceBarcode || '—'}</span>
-                          {h.isMergedReturn && (
-                            <span style={{
-                              fontSize: '0.7rem', fontWeight: 700, padding: '1px 6px', borderRadius: '999px',
-                              background: '#EFE6DA', color: '#6E5233', border: '1px solid #D4B48C'
-                            }}>
-                              GOM {h.mergedSources?.length || 0} CÂY
-                            </span>
-                          )}
-                        </div>
-                        <div style={{ fontSize: '0.78rem', color: 'var(--ara-text-muted)' }}>
-                          Phiếu xuất: {h.outboundTicketId?.ticketCode || '—'} · {h.rawMaterialId?.materialName || ''}
-                          {h.rawMaterialId?.materialCode ? ` (${h.rawMaterialId.materialCode})` : ''}
-                        </div>
-                        {h.isMergedReturn && h.mergedSources?.length > 0 && (
-                          <div style={{ fontSize: '0.75rem', color: '#6E5233', marginTop: '0.2rem' }}>
-                            Gộp từ: {h.mergedSources.map((s) => `${s.rollBarcode} (${s.measuredRemnantLengthMeters}m)`).join(' + ')}
+                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.65rem' }}>
+                          <MaterialImageThumb material={h.rawMaterialId} size={38} />
+                          <div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                              <span style={{ fontWeight: 600 }}>{h.originalRollId?.rollBarcode || h.sourceBarcode || '—'}</span>
+                              {h.isMergedReturn && (
+                                <span style={{
+                                  fontSize: '0.7rem', fontWeight: 700, padding: '1px 6px', borderRadius: '999px',
+                                  background: '#EFE6DA', color: '#6E5233', border: '1px solid #D4B48C'
+                                }}>
+                                  GOM {h.mergedSources?.length || 0} CÂY
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ fontSize: '0.78rem', color: 'var(--ara-text-muted)' }}>
+                              Phiếu xuất: {h.outboundTicketId?.ticketCode || '—'} · {h.rawMaterialId?.materialName || ''}
+                              {h.rawMaterialId?.materialCode ? ` (${h.rawMaterialId.materialCode})` : ''}
+                            </div>
+                            {h.isMergedReturn && h.mergedSources?.length > 0 && (
+                              <div style={{ fontSize: '0.75rem', color: '#6E5233', marginTop: '0.2rem' }}>
+                                Gộp từ: {h.mergedSources.map((s) => `${s.rollBarcode} (${s.measuredRemnantLengthMeters}m)`).join(' + ')}
+                              </div>
+                            )}
+                            {h.rawMaterialId && (
+                              <div style={{ fontSize: '0.76rem', color: 'var(--ara-text-muted)', marginTop: '0.15rem' }}>
+                                Màu: {translateColorVi(h.rawMaterialId.color) || '—'}
+                                {' · '}Khổ: {h.rawMaterialId.widthCm ? `${h.rawMaterialId.widthCm} cm` : '—'}
+                                {' · '}Định lượng: {h.rawMaterialId.gsm ? `${h.rawMaterialId.gsm} g/m²` : '—'}
+                              </div>
+                            )}
                           </div>
-                        )}
-                        {h.rawMaterialId && (
-                          <div style={{ fontSize: '0.76rem', color: 'var(--ara-text-muted)', marginTop: '0.15rem' }}>
-                            Màu: {translateColorVi(h.rawMaterialId.color) || '—'}
-                            {' · '}Khổ: {h.rawMaterialId.widthCm ? `${h.rawMaterialId.widthCm} cm` : '—'}
-                            {' · '}Định lượng: {h.rawMaterialId.gsm ? `${h.rawMaterialId.gsm} g/m²` : '—'}
-                          </div>
-                        )}
+                        </div>
                       </td>
                       <td style={{ padding: '1rem', textAlign: 'center' }}>
                         <strong>{h.issuedLengthMeters} mét</strong> → Đã cắt: <strong>{h.consumedCuttingLengthMeters} mét</strong>
@@ -1110,7 +1144,8 @@ export default function GarmentCuttingAndRemnantPage() {
 
       {/* MODAL GOM VẢI THỪA */}
       {showMergeModal && selectedMergeRolls.length >= 2 && (() => {
-        const firstRoll = selectedMergeRolls[0];
+        const targetRoll = selectedMergeRolls.find((r) => r.rollBarcode === mergeTargetBarcode) || selectedMergeRolls[0];
+        const distinctMatCount = new Set(selectedMergeRolls.map((r) => String(r.rawMaterialId || ''))).size;
         const totalMergedMeters = round3(
           selectedMergeRolls.reduce((sum, r) => {
             const v = Number(mergeLengths[rollRowKey(r)]);
@@ -1138,15 +1173,15 @@ export default function GarmentCuttingAndRemnantPage() {
               }}>
                 <div>
                   <div style={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#8A6A46' }}>
-                    GOM VẢI THỪA CÙNG MÃ NGUYÊN PHỤ LIỆU
+                    {distinctMatCount > 1 ? `GOM VẢI THỪA (${distinctMatCount} LOẠI VẢI KHÁC MÃ NPL)` : 'GOM VẢI THỪA CÙNG MÃ NGUYÊN PHỤ LIỆU'}
                   </div>
                   <h3 style={{ margin: '0.2rem 0 0', fontSize: '1.15rem', fontWeight: 700, color: '#141210' }}>
                     Gom {selectedMergeRolls.length} cây vải về 1 mã barcode đại diện
                   </h3>
                   <div style={{ fontSize: '0.82rem', color: '#574F46', marginTop: '0.25rem' }}>
-                    <strong>{firstRoll.materialName}</strong> ({firstRoll.materialCode}) · Màu: <strong>{translateColorVi(firstRoll.color) || '—'}</strong>
-                    {' · '}Khổ: <strong>{firstRoll.widthCm ? `${firstRoll.widthCm} cm` : '—'}</strong>
-                    {' · '}Định lượng: <strong>{firstRoll.gsm ? `${firstRoll.gsm} g/m²` : '—'}</strong>
+                    Mã NPL đại diện: <strong>{targetRoll.materialName}</strong> ({targetRoll.materialCode}) · Màu: <strong>{translateColorVi(targetRoll.color) || '—'}</strong>
+                    {' · '}Khổ: <strong>{targetRoll.widthCm ? `${targetRoll.widthCm} cm` : '—'}</strong>
+                    {' · '}Định lượng: <strong>{targetRoll.gsm ? `${targetRoll.gsm} g/m²` : '—'}</strong>
                   </div>
                 </div>
                 <button
@@ -1199,6 +1234,9 @@ export default function GarmentCuttingAndRemnantPage() {
                             </td>
                             <td style={{ padding: '0.7rem 0.85rem' }}>
                               <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#141210' }}>{r.rollBarcode}</div>
+                              <div style={{ fontSize: '0.74rem', color: '#574F46' }}>
+                                {r.materialName} ({r.materialCode}) · {translateColorVi(r.color) || '—'}
+                              </div>
                               <div style={{ fontSize: '0.73rem', color: isTarget ? '#1E6B47' : '#786E63' }}>
                                 {isTarget ? 'Giữ mã này để nhập lại kho' : 'Coi như đã sử dụng hết / đã gộp'}
                               </div>

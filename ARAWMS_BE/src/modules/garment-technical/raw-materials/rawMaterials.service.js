@@ -28,6 +28,7 @@ import {
   isValidMaterialUnitForType,
 } from '../../../common/constants/materialUnits.js';
 import { getMaterialCostBreakdowns } from '../../../common/services/materialCostBreakdown.service.js';
+import { destroyMaterialImages } from '../../../common/services/materialImageStorage.js';
 
 /**
  * Danh sách danh mục mặc định chuẩn hóa theo ngành may mặc
@@ -333,9 +334,11 @@ export const listRawMaterials = async (query = {}) => {
       isLowStock: availableQty <= (item.safetyStockThreshold || 0),
       costBreakdown: bd?.costBreakdown || [],
       activeSuppliers: bd?.activeSuppliers || [],
+      supplierPricing: bd?.supplierPricing || [],
+      latestSupplier: bd?.latestSupplier || null,
       minUnitCost: bd?.minUnitCost ?? item.unitCost ?? 0,
       maxUnitCost: bd?.maxUnitCost ?? item.unitCost ?? 0,
-      weightedAvgUnitCost: bd?.weightedAvgUnitCost ?? item.unitCost ?? 0,
+      weightedAvgUnitCost: bd?.weightedAvgUnitCost ?? bd?.latestSupplier?.displayUnitCost ?? item.unitCost ?? 0,
       totalTrackedValue: bd?.totalTrackedValue ?? 0,
     };
   });
@@ -407,9 +410,11 @@ export const getRawMaterialById = async (id) => {
     ...material,
     costBreakdown: bd?.costBreakdown || [],
     activeSuppliers: bd?.activeSuppliers || [],
+    supplierPricing: bd?.supplierPricing || [],
+    latestSupplier: bd?.latestSupplier || null,
     minUnitCost: bd?.minUnitCost ?? material.unitCost ?? 0,
     maxUnitCost: bd?.maxUnitCost ?? material.unitCost ?? 0,
-    weightedAvgUnitCost: bd?.weightedAvgUnitCost ?? material.unitCost ?? 0,
+    weightedAvgUnitCost: bd?.weightedAvgUnitCost ?? bd?.latestSupplier?.displayUnitCost ?? material.unitCost ?? 0,
     totalTrackedValue: bd?.totalTrackedValue ?? 0,
     availableQty: Math.max(0, (material.onHandQty || 0) - (material.reservedQty || 0) - (material.pendingPutawayQty || 0)),
     isLowStock:
@@ -476,6 +481,34 @@ const generateRawMaterialCode = async ({ materialType, materialName }) => {
   return CounterSequence.getNextSequence(`RAW_MATERIAL_CODE_${codePrefix}`, codePrefix, 3, {
     minimum: latestMax,
   });
+};
+
+const normalizeMaterialImages = (data = {}) => {
+  if (Array.isArray(data.images)) {
+    const seen = new Set();
+    const cleaned = [];
+    for (const item of data.images) {
+      const url = typeof item === 'string' ? item.trim() : String(item?.url || item?.imageUrl || '').trim();
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
+      cleaned.push({
+        url,
+        publicId: typeof item === 'object' ? String(item?.publicId || item?.imagePublicId || '').trim() : '',
+        fileName: typeof item === 'object' ? String(item?.fileName || '').trim() : '',
+        uploadedAt: typeof item === 'object' && item?.uploadedAt ? new Date(item.uploadedAt) : new Date(),
+      });
+      if (cleaned.length >= 10) break;
+    }
+    return cleaned;
+  }
+  const singleUrl = data.imageUrl ? String(data.imageUrl).trim() : '';
+  if (!singleUrl) return [];
+  return [{
+    url: singleUrl,
+    publicId: data.imagePublicId ? String(data.imagePublicId).trim() : '',
+    fileName: '',
+    uploadedAt: new Date(),
+  }];
 };
 
 const duplicateRawMaterialCode = (code) => {
@@ -589,6 +622,7 @@ export const createRawMaterial = async (data = {}, user) => {
     if (supExists) supplierId = data.supplierId;
   }
 
+  const normalizedImages = normalizeMaterialImages(data);
   const newMaterial = new RawMaterial({
     materialName: data.materialName.trim(),
     materialType: data.materialType,
@@ -597,6 +631,9 @@ export const createRawMaterial = async (data = {}, user) => {
     color: data.color ? data.color.trim() : '',
     gsm: data.gsm ? Math.max(0, Number(data.gsm)) : undefined,
     widthCm: data.widthCm ? Math.max(0, Number(data.widthCm)) : undefined,
+    imageUrl: normalizedImages[0]?.url || '',
+    imagePublicId: normalizedImages[0]?.publicId || '',
+    images: normalizedImages,
     unitCost: isTechnician ? 0 : Math.max(0, Number(data.unitCost) || 0),
     safetyStockThreshold: isTechnician ? 0 : Math.max(0, Number(data.safetyStockThreshold) || 0),
     fifoAgingThresholdDays: isTechnician ? 90 : Math.max(1, Number(data.fifoAgingThresholdDays) || 90),
@@ -680,6 +717,19 @@ export const updateRawMaterial = async (id, data = {}, user) => {
   if (data.color !== undefined) material.color = data.color ? data.color.trim() : '';
   if (data.gsm !== undefined) material.gsm = data.gsm ? Math.max(0, Number(data.gsm)) : undefined;
   if (data.widthCm !== undefined) material.widthCm = data.widthCm ? Math.max(0, Number(data.widthCm)) : undefined;
+  let removedPublicIds = [];
+  if (data.images !== undefined || data.imageUrl !== undefined) {
+    const oldPublicIds = [
+      ...(Array.isArray(material.images) ? material.images.map((img) => img?.publicId).filter(Boolean) : []),
+      ...(material.imagePublicId ? [material.imagePublicId] : []),
+    ];
+    const nextImages = normalizeMaterialImages(data);
+    const nextPublicIdSet = new Set(nextImages.map((img) => img.publicId).filter(Boolean));
+    removedPublicIds = oldPublicIds.filter((pid) => !nextPublicIdSet.has(pid));
+    material.images = nextImages;
+    material.imageUrl = nextImages[0]?.url || '';
+    material.imagePublicId = nextImages[0]?.publicId || '';
+  }
 
   // Phân quyền nghiệp vụ: Định mức tồn kho, giá vốn và nhà cung cấp do Owner quản lý; Kỹ thuật viên không can thiệp
   const isTechnician = user?.roleCode === 'GARMENT_TECHNICIAN';
@@ -716,58 +766,10 @@ export const updateRawMaterial = async (id, data = {}, user) => {
   );
 
   await material.save();
+  if (removedPublicIds.length > 0) {
+    await destroyMaterialImages(removedPublicIds);
+  }
   return getRawMaterialById(material._id);
-};
-
-/**
- * XÓA NGUYÊN PHỤ LIỆU VÀ CASCADE DỌN DẸP TOÀN BỘ LIÊN KẾT:
- * Khi xóa một NPL:
- * - Xóa hoàn toàn Document khỏi collection raw_materials (mất hẳn ở kho NPL).
- * - Xóa toàn bộ các lô tồn kho (MaterialStockLot) liên kết với NPL này.
- * - Xóa toàn bộ các cuộn vải (FabricRoll) liên kết với NPL này.
- * - Tự động rút sạch NPL này khỏi các phiếu kho (MaterialTicket) trạng thái DRAFT.
- *
- * @param {string} id - ID nguyên phụ liệu
- * @param {Object} user - Người thực hiện
- * @returns {Promise<Object>} Kết quả xử lý
- */
-export const deleteRawMaterial = async (id, user) => {
-  if (!mongoose.Types.ObjectId.isValid(id)) {
-    const error = new Error('Mã định danh nguyên phụ liệu không hợp lệ');
-    error.status = 400;
-    throw error;
-  }
-
-  const material = await RawMaterial.findById(id);
-  if (!material) {
-    const error = new Error('Không tìm thấy nguyên phụ liệu cần xóa');
-    error.status = 404;
-    throw error;
-  }
-
-  const materialName = material.materialName;
-  const materialCode = material.materialCode;
-
-  // 1. Cascade xóa toàn bộ lô tồn kho của NPL này (giải phóng vị trí kho / ô kệ)
-  const lotResult = await MaterialStockLot.deleteMany({ rawMaterialId: id });
-
-  // 2. Cascade xóa toàn bộ cuộn vải của NPL này (giải phóng vị trí kho / ô kệ)
-  const rollResult = await FabricRoll.deleteMany({ rawMaterialId: id });
-
-  // 3. Cascade loại bỏ dòng vật tư này khỏi các phiếu nhập kho (MaterialTicket) đang DRAFT
-  await MaterialTicket.updateMany(
-    { status: 'DRAFT', 'receiptLines.rawMaterialId': id },
-    { $pull: { receiptLines: { rawMaterialId: id } } }
-  );
-
-  // 5. Xóa hoàn toàn Document NPL khỏi collection raw_materials
-  await RawMaterial.findByIdAndDelete(id);
-
-  return {
-    success: true,
-    message: `Đã xóa hoàn toàn nguyên phụ liệu "${materialName}" (${materialCode}). Đã giải phóng cấu hình kho, xóa ${lotResult.deletedCount || 0} lô kho, ${rollResult.deletedCount || 0} cuộn vải và dọn dẹp các lệnh xuất kho liên quan.`,
-    materialCode,
-  };
 };
 
 /**

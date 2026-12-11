@@ -7,6 +7,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { extractInboundLineRolls } from '../../utils/fabricRollDisplay';
+import MaterialImageThumb from '../../components/common/MaterialImageThumb';
 import {
   ClipboardCheck,
   CheckCircle2,
@@ -1914,9 +1915,14 @@ export default function MaterialInboundVerificationPage() {
                       return (
                       <tr key={line.clientLineId || idx} style={{ borderTop: '1px solid var(--ara-border-subtle)' }}>
                         <td style={{ padding: '0.65rem 0.8rem' }}>
-                          <div style={{ fontWeight: 600 }}>{line.rawMaterialId?.materialName || 'Nguyên phụ liệu'}</div>
-                          <div style={{ fontSize: '0.75rem', color: 'var(--ara-text-muted)' }}>
-                            {line.rawMaterialId?.materialCode || ''} {line.rawMaterialId?.color ? `· ${translateColorVi(line.rawMaterialId.color)}` : ''}
+                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem' }}>
+                            <MaterialImageThumb material={line.rawMaterialId} size={36} />
+                            <div>
+                              <div style={{ fontWeight: 600 }}>{line.rawMaterialId?.materialName || 'Nguyên phụ liệu'}</div>
+                              <div style={{ fontSize: '0.75rem', color: 'var(--ara-text-muted)' }}>
+                                {line.rawMaterialId?.materialCode || ''} {line.rawMaterialId?.color ? `· ${translateColorVi(line.rawMaterialId.color)}` : ''}
+                              </div>
+                            </div>
                           </div>
                           {extractInboundLineRolls(line).length > 0 && (
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' }}>
@@ -2475,11 +2481,16 @@ export default function MaterialInboundVerificationPage() {
                                   return (
                                   <tr key={iIdx} style={{ borderBottom: '1px solid var(--ara-border-subtle)' }}>
                                     <td style={{ padding: '0.6rem 0.6rem' }}>
-                                      <div style={{ fontWeight: 600, color: 'var(--ara-noir)' }}>
-                                        {item.rawMaterialId?.materialName || 'Vật tư'}
-                                      </div>
-                                      <div style={{ fontSize: '0.74rem', color: 'var(--ara-text-muted)' }}>
-                                        Mã: {item.rawMaterialId?.materialCode}
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                                        <MaterialImageThumb material={item.rawMaterialId} size={34} />
+                                        <div>
+                                          <div style={{ fontWeight: 600, color: 'var(--ara-noir)' }}>
+                                            {item.rawMaterialId?.materialName || 'Vật tư'}
+                                          </div>
+                                          <div style={{ fontSize: '0.74rem', color: 'var(--ara-text-muted)' }}>
+                                            Mã: {item.rawMaterialId?.materialCode}
+                                          </div>
+                                        </div>
                                       </div>
                                       {bRolls.length > 0 && (
                                         <div style={{ marginTop: '4px', display: 'flex', flexWrap: 'wrap', gap: '3px' }}>
@@ -2622,8 +2633,13 @@ export default function MaterialInboundVerificationPage() {
                         return (
                         <tr key={idx} style={{ borderBottom: '1px solid var(--ara-border-subtle)' }}>
                           <td style={{ padding: '0.65rem 0.8rem' }}>
-                            <div style={{ fontWeight: 600 }}>{item.rawMaterialId?.materialName || 'Vật tư'}</div>
-                            <div style={{ fontSize: '0.74rem', color: 'var(--ara-text-muted)' }}>Mã: {item.rawMaterialId?.materialCode}</div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                              <MaterialImageThumb material={item.rawMaterialId} size={34} />
+                              <div>
+                                <div style={{ fontWeight: 600 }}>{item.rawMaterialId?.materialName || 'Vật tư'}</div>
+                                <div style={{ fontSize: '0.74rem', color: 'var(--ara-text-muted)' }}>Mã: {item.rawMaterialId?.materialCode}</div>
+                              </div>
+                            </div>
                             {rolls.length > 0 && (
                               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' }}>
                                 {rolls.map((r, rIdx) => (
@@ -2830,37 +2846,42 @@ export default function MaterialInboundVerificationPage() {
                             }}
                           >
                             <td style={{ padding: '0.8rem 0.9rem' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                <span style={{ fontWeight: 600, color: 'var(--ara-noir)' }}>
-                                  {item.material?.materialName || 'Nguyên liệu'}
-                                </span>
-                                {item.rollCode && (
-                                  <span
-                                    style={{
-                                      fontSize: '0.74rem',
-                                      fontWeight: 700,
-                                      background: '#E0F2FE',
-                                      color: '#0369A1',
-                                      border: '1px solid #7DD3FC',
-                                      padding: '1px 7px',
-                                      borderRadius: '4px',
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: '4px',
-                                    }}
-                                  >
-                                    <Package size={12} color="#0284C7" />
-                                    Cuộn {item.rollCode}
-                                    {item.totalRollsInMaterial > 1 ? ` (${item.rollIndex}/${item.totalRollsInMaterial})` : ''}
-                                  </span>
-                                )}
-                              </div>
-                              <div style={{ fontSize: '0.75rem', color: 'var(--ara-text-muted)', marginTop: '2px' }}>
-                                Mã: {item.material?.materialCode} · Đơn vị tính: {formatUnitVi(item.material?.unit || item.unitSnapshot || 'METER')}
-                                {item.material?.color ? ` · Màu: ${translateColorVi(item.material.color)}` : ''}
-                                {item.material?.widthCm ? ` · Khổ: ${item.material.widthCm} cm` : ''}
-                                {item.material?.gsm ? ` · Định lượng: ${item.material.gsm} g/m²` : ''}
-                                {item.rollNote ? ` · Ghi chú cuộn: ${item.rollNote}` : ''}
+                              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.65rem' }}>
+                                <MaterialImageThumb material={item.material} size={38} />
+                                <div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                    <span style={{ fontWeight: 600, color: 'var(--ara-noir)' }}>
+                                      {item.material?.materialName || 'Nguyên liệu'}
+                                    </span>
+                                    {item.rollCode && (
+                                      <span
+                                        style={{
+                                          fontSize: '0.74rem',
+                                          fontWeight: 700,
+                                          background: '#E0F2FE',
+                                          color: '#0369A1',
+                                          border: '1px solid #7DD3FC',
+                                          padding: '1px 7px',
+                                          borderRadius: '4px',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '4px',
+                                        }}
+                                      >
+                                        <Package size={12} color="#0284C7" />
+                                        Cuộn {item.rollCode}
+                                        {item.totalRollsInMaterial > 1 ? ` (${item.rollIndex}/${item.totalRollsInMaterial})` : ''}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div style={{ fontSize: '0.75rem', color: 'var(--ara-text-muted)', marginTop: '2px' }}>
+                                    Mã: {item.material?.materialCode} · Đơn vị tính: {formatUnitVi(item.material?.unit || item.unitSnapshot || 'METER')}
+                                    {item.material?.color ? ` · Màu: ${translateColorVi(item.material.color)}` : ''}
+                                    {item.material?.widthCm ? ` · Khổ: ${item.material.widthCm} cm` : ''}
+                                    {item.material?.gsm ? ` · Định lượng: ${item.material.gsm} g/m²` : ''}
+                                    {item.rollNote ? ` · Ghi chú cuộn: ${item.rollNote}` : ''}
+                                  </div>
+                                </div>
                               </div>
                             </td>
                             <td style={{ padding: '0.8rem 0.9rem', fontWeight: 700 }}>

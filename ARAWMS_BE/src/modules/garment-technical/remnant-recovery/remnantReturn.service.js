@@ -407,7 +407,7 @@ export async function submitMergedRemnantReturn(input, user) {
   }
 
   const rawSources = Array.isArray(input.sources) ? input.sources : [];
-  fail(rawSources.length >= 2, 'Vui lòng chọn ít nhất 2 cây vải cùng mã NPL để gom vải thừa', 'MERGE_MIN_SOURCES');
+  fail(rawSources.length >= 2, 'Vui lòng chọn ít nhất 2 cây vải để gom vải thừa', 'MERGE_MIN_SOURCES');
 
   const targetBarcode = String(input.targetRollBarcode || '').trim().toUpperCase();
   fail(targetBarcode, 'Vui lòng chọn 1 mã barcode đại diện sau khi gom', 'TARGET_BARCODE_REQUIRED');
@@ -464,22 +464,11 @@ export async function submitMergedRemnantReturn(input, user) {
       }
 
       const resolved = [];
-      let commonRawMaterialId = null;
       const lockedTicketMap = new Map();
 
       for (const item of parsedSources) {
         const roll = await FabricRoll.findOne({ rollBarcode: item.barcode, isDeleted: { $ne: true } }).session(session);
         fail(roll, `Không tìm thấy cây vải ${item.barcode}`, 'ROLL_NOT_FOUND', 404);
-        if (!commonRawMaterialId) {
-          commonRawMaterialId = id(roll.rawMaterialId);
-        } else {
-          fail(
-            id(roll.rawMaterialId) === commonRawMaterialId,
-            `Cây ${item.barcode} không cùng mã nguyên phụ liệu (cùng loại, màu, khổ, định lượng) với các cây đã chọn`,
-            'MATERIAL_MISMATCH',
-            409
-          );
-        }
 
         const tId = id(item.outboundTicketId);
         let lockedTicket = lockedTicketMap.get(tId);
@@ -600,7 +589,7 @@ export async function listRemnantReturns(user) {
       select: 'rollBarcode supplierId supplierNameSnapshot supplierRollCode supplierLotCode measuredWidthCm inboundTicketId',
       populate: [{ path: 'supplierId', select: 'supplierCode supplierName' },
         { path: 'inboundTicketId', select: 'ticketCode' }] })
-    .populate('rawMaterialId', 'materialCode materialName unit color widthCm gsm')
+    .populate('rawMaterialId', 'materialCode materialName unit color widthCm gsm imageUrl images')
     .populate('outboundTicketId', 'ticketCode issueDate purpose department')
     .populate('technicianId', 'fullName')
     .populate('generatedInboundTicketId', 'ticketCode status')

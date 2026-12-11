@@ -182,7 +182,7 @@ export async function getOutboundOptions(user) {
   const allowed = locations.filter((location) => access(location, user));
   const locationIds = allowed.map((location) => location._id);
   const [materials, rolls, lots] = await Promise.all([
-    RawMaterial.find({ isActive: true, isDeleted: { $ne: true } }).select('materialCode materialName materialType color widthCm gsm unit onHandQty reservedQty pendingPutawayQty').lean(),
+    RawMaterial.find({ isActive: true, isDeleted: { $ne: true } }).select('materialCode materialName materialType color widthCm gsm unit onHandQty reservedQty pendingPutawayQty imageUrl images').lean(),
     FabricRoll.find({ locationId: { $in: locationIds }, status: 'IN_STOCK', currentLengthMeters: { $gt: 0 }, isDeleted: { $ne: true } })
       .select('rollBarcode rawMaterialId locationId inboundTicketId currentLengthMeters pendingReturnQty fifoInboundTimestamp').lean(),
     MaterialStockLot.find({ status: 'IN_STOCK', quality: 'ACCEPTED', currentQty: { $gt: 0 },
@@ -235,6 +235,7 @@ export async function listOutbounds(query, user) {
     .populate('createdByUserId', 'fullName')
     .populate('assignedStaffId', 'fullName')
     .populate('confirmedByUserId', 'fullName')
+    .populate('lines.rawMaterialId', 'materialCode materialName imageUrl images')
     .sort({ confirmedAt: -1, updatedAt: -1, createdAt: -1 })
     .limit(200)
     .lean();
@@ -253,7 +254,8 @@ export async function listOutbounds(query, user) {
 /** Chỉ đọc các phiếu thuộc kho mà người dùng được truy cập. */
 export async function getOutbound(ticketId, user) {
   requireRule(mongoose.isValidObjectId(ticketId), 'Mã phiếu không hợp lệ', 'INVALID_TICKET');
-  const ticket = await MaterialTicket.findOne({ _id: ticketId, ...outboundTicketFilter });
+  const ticket = await MaterialTicket.findOne({ _id: ticketId, ...outboundTicketFilter })
+    .populate('lines.rawMaterialId', 'materialCode materialName imageUrl images');
   requireRule(ticket, 'Không tìm thấy phiếu xuất', 'TICKET_NOT_FOUND', 404);
   const locations = await WarehouseLocation.find({ warehouseType: 'RAW_MATERIAL', zoneCode: ticket.warehouseCode }).select('_id').lean();
   requireRule(locations.some((location) => access(location, user)), 'Không có quyền xem kho này', 'FORBIDDEN', 403);
@@ -493,6 +495,7 @@ export async function listOutboundRequests(query, user) {
     .populate('createdByUserId', 'fullName employeeCode')
     .populate('assignedStaffId', 'fullName employeeCode')
     .populate('confirmedByUserId', 'fullName employeeCode')
+    .populate('lines.rawMaterialId', 'materialCode materialName imageUrl images')
     .sort({ createdAt: -1 })
     .limit(200)
     .lean();
@@ -873,6 +876,8 @@ export async function getOutboundRequestDetail(ticketId, user) {
       lineIndex: idx,
       materialName: line.materialName || mat?.materialName,
       materialCode: line.materialCode || mat?.materialCode,
+      imageUrl: mat?.imageUrl || '',
+      images: Array.isArray(mat?.images) ? mat.images : [],
       color: line.color || mat?.color,
       unit: line.unit || mat?.unit,
       specification: line.specification || (mat?.widthCm ? `Khổ ${mat.widthCm}cm, ${mat.gsm || ''}gsm` : ''),
@@ -1061,6 +1066,7 @@ export async function listStaffOutboundTasks(user) {
   const tasks = await MaterialTicket.find(filter)
     .populate('createdByUserId', 'fullName')
     .populate('assignedStaffId', 'fullName')
+    .populate('lines.rawMaterialId', 'materialCode materialName imageUrl images')
     .sort({ assignedAt: -1, createdAt: -1 })
     .limit(100)
     .lean();
@@ -1079,6 +1085,8 @@ export async function listStaffOutboundTasks(user) {
     lines: (t.lines || []).map((l) => ({
       materialCode: l.materialCode,
       materialName: l.materialName,
+      imageUrl: l.rawMaterialId?.imageUrl || '',
+      images: Array.isArray(l.rawMaterialId?.images) ? l.rawMaterialId.images : [],
       unit: l.unit,
       approvedQuantity: l.approvedQuantity || l.quantity,
       expectedUsageQty: l.expectedUsageQty,

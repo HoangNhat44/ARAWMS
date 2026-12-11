@@ -113,7 +113,7 @@ export async function stocktakeOptions() {
   const [locations, inspectors, approvers, materials, skus, layout] = await Promise.all([
     WarehouseLocation.find({ warehouseType: { $in: ['RAW_MATERIAL', 'FINISHED_GOODS'] }, isDeleted: { $ne: true }, isSystemUnplaced: { $ne: true }, status: { $in: ['ACTIVE', 'FULL', 'MAINTENANCE', 'LOCKED'] } }).select('warehouseType zoneCode rackCode locationCode layoutBin status').sort({ warehouseType: 1, zoneCode: 1, rackCode: 1 }).lean(),
     peopleByRoles(['GARMENT_TECHNICIAN']), peopleByRoles(['WAREHOUSE_MANAGER', 'OWNER']),
-    RawMaterial.find({ isActive: true, isDeleted: { $ne: true } }).select('materialCode materialName unit color').sort({ materialCode: 1 }).lean(),
+    RawMaterial.find({ isActive: true, isDeleted: { $ne: true } }).select('materialCode materialName unit color imageUrl images').sort({ materialCode: 1 }).lean(),
     Sku.find(COUNTABLE_SKU).select('skuCode productName color size isActive').sort({ skuCode: 1 }).lean(),
     WarehouseLayout.find({ warehouseType: 'FINISHED_GOODS' }).select('active.racks active.bins active.zones').lean(),
   ]);

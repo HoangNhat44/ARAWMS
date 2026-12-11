@@ -111,6 +111,15 @@ function OwnerWorkspace({ user }) {
                 icon={<MenuIcon size={20} />}
               />
             </Tooltip>}
+            <Tooltip rootClassName="owner-tooltip" title="Quay lại trang trước">
+              <Button
+                type="text"
+                className="owner-icon-button"
+                aria-label="Quay lại trang trước"
+                onClick={() => navigate(-1)}
+                icon={<ChevronLeft size={18} />}
+              />
+            </Tooltip>
             <div className="owner-header-titles">
               <span className="owner-header-brand">AraStore WMS</span>
               <span className="owner-header-sep">/</span>

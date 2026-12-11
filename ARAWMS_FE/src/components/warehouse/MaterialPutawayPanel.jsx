@@ -8,6 +8,7 @@ import { warehousePutawayService as api } from '../../services/warehousePutawayS
 import { useBarcodeCamera } from '../../hooks/useBarcodeCamera';
 import { materialUnitLabel } from '../../utils/materialUnits';
 import WarehousePageTitle from './WarehousePageTitle';
+import MaterialImageThumb from '../common/MaterialImageThumb';
 
 // Khóa duy nhất của một công việc xếp kệ (phiếu nhập + barcode + vị trí)
 const taskKey = (item) => `${item.receiptId}:${item.objectBarcode}:${item.locationId}`;
@@ -257,8 +258,13 @@ export default function MaterialPutawayPanel() {
       <div className="putaway-table-scroll"><table className="putaway-table"><thead><tr>
         <th>Nguyên phụ liệu</th><th>Phiếu</th><th>Kệ đích</th><th>Còn chờ</th><th className="putaway-col-actions">Thao tác</th>
       </tr></thead><tbody>{visible.map((item) => <tr key={taskKey(item)}>
-        <td><strong>{item.materialCode} · {item.materialName}</strong>
-          <small>{item.kind === 'ROLL' ? 'Cây vải' : 'Lô'} · {item.objectBarcode}</small></td>
+        <td>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <MaterialImageThumb imageUrl={item.materialImageUrl} images={item.materialImages} name={item.materialName} size={36} />
+            <div><strong>{item.materialCode} · {item.materialName}</strong>
+              <small>{item.kind === 'ROLL' ? 'Cây vải' : 'Lô'} · {item.objectBarcode}</small></div>
+          </div>
+        </td>
         <td><strong>{item.receiptCode}</strong></td>
         <td><strong>{item.locationCode || 'Chờ Quản lý kho chọn kệ'}</strong><small>{item.rackName}</small></td>
         <td><span className="putaway-quantity">{item.remainingQuantity} {materialUnitLabel(item.unit)}</span></td>
@@ -302,8 +308,10 @@ export default function MaterialPutawayPanel() {
     </section></div>}
     {selected && <div className="putaway-overlay" role="presentation"><section className="putaway-modal" role="dialog"
       aria-modal="true" aria-label="Quét xếp nguyên phụ liệu">
-      <header className="putaway-modal-head"><div><h2>{selected.materialCode} · {selected.materialName}</h2>
-        <p>{selected.receiptCode} · {selected.kind === 'ROLL' ? 'Cây vải' : 'Lô'} {selected.lotOrRollCode}</p></div>
+      <header className="putaway-modal-head"><div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <MaterialImageThumb imageUrl={selected.materialImageUrl} images={selected.materialImages} name={selected.materialName} size={44} />
+        <div><h2>{selected.materialCode} · {selected.materialName}</h2>
+        <p>{selected.receiptCode} · {selected.kind === 'ROLL' ? 'Cây vải' : 'Lô'} {selected.lotOrRollCode}</p></div></div>
         <button className="putaway-close" type="button" onClick={closeTask} aria-label="Đóng">×</button></header>
       <div className="putaway-modal-body"><div className="putaway-scan-overview">
         <div><small>BARCODE HÀNG</small><strong>{selected.objectBarcode}</strong></div>
