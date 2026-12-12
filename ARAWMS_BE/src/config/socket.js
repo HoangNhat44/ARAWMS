@@ -11,6 +11,7 @@
  */
 
 import { Server } from 'socket.io';
+import { createSocketCorsOptions } from './cors.js';
 
 let io = null;
 
@@ -22,11 +23,7 @@ let io = null;
  */
 export const initSocket = (httpServer) => {
   io = new Server(httpServer, {
-    cors: {
-      origin: process.env.CLIENT_URL || true,
-      methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'],
-      credentials: true,
-    },
+    cors: createSocketCorsOptions(),
     transports: ['polling', 'websocket'],
   });
 

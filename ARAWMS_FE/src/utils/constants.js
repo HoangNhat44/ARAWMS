@@ -3,7 +3,8 @@
  * Author: Duy Anh & Nguyễn Ngọc Huy
  * Description: Defines frontend API base path, browser storage keys, and shared constants.
  */
-export const API_BASE_URL = import.meta.env?.VITE_API_BASE_URL || '/api';
+const rawApiBaseUrl = String(import.meta.env?.VITE_API_BASE_URL || '/api').trim().replace(/\/+$/, '');
+export const API_BASE_URL = rawApiBaseUrl || '/api';
 
 export const STORAGE_KEYS = {
   TOKEN: 'arawms_auth_token',

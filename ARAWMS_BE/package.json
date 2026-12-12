@@ -4,6 +4,9 @@
   "description": "Express.js Backend API for ARAWMS with MongoDB Atlas",
   "main": "server.js",
   "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "seed:demo": "node scripts/seedOwnerDemo.js",
     "start": "node server.js",

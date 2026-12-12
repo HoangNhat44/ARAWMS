@@ -8,23 +8,22 @@ import express from 'express';
 import path from 'path';
 import cors from 'cors';
 import morgan from 'morgan';
+import { createExpressCorsOptions } from './config/cors.js';
 import apiRoutes from './routes/index.js';
 import { notFoundHandler, globalErrorHandler, errorHandler } from './common/middlewares/errorHandler.js';
 import './models/index.js';
 
 const app = express();
 
+// Tin cậy reverse proxy của Render để lấy đúng req.ip (rate limit, audit log) và req.protocol (https)
+app.set('trust proxy', 1);
+
 // Middlewares - Hỗ trợ upload ảnh hợp đồng vật lý dung lượng lớn dạng Base64
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
-// CORS configuration
-app.use(
-  cors({
-    origin: process.env.CLIENT_URL || '*',
-    credentials: true,
-  })
-);
+// CORS configuration (hỗ trợ đa origin: custom domain, www, Vercel, localhost)
+app.use(cors(createExpressCorsOptions()));
 
 // Logging HTTP request khi ở môi trường dev
 if (process.env.NODE_ENV !== 'production') {

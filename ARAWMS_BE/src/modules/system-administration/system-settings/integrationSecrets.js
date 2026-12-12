@@ -9,7 +9,7 @@ import { httpError } from '../../../common/utils/httpError.js';
 // Khóa phải ổn định giữa các lần khởi động; không dùng JWT_SECRET ngẫu nhiên của môi trường dev.
 /** Tạo khóa dẫn xuất ổn định từ cấu hình máy chủ để có thể đọc dữ liệu sau khi ứng dụng khởi động lại. */
 const key = () => {
-  const secret = process.env.SETTINGS_ENCRYPTION_KEY || process.env.JWT_SECRET;
+  const secret = String(process.env.SETTINGS_ENCRYPTION_KEY || process.env.JWT_SECRET || '').trim();
   if (!secret || secret.length < 32) throw httpError(503, 'Cần SETTINGS_ENCRYPTION_KEY hoặc JWT_SECRET ổn định từ 32 ký tự để lưu khóa API.');
   return createHash('sha256').update(`arawms-integrations:${secret}`).digest();
 };

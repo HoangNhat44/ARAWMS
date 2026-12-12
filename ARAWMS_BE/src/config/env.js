@@ -2,25 +2,34 @@ import dotenv from 'dotenv';
 import { randomBytes } from 'node:crypto';
 dotenv.config();
 
-if (process.env.NODE_ENV === 'production' && (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32)) {
+const trimEnv = (value, fallback = '') => {
+  const trimmed = String(value ?? '').trim();
+  return trimmed || fallback;
+};
+
+const normalizedClientUrl = trimEnv(process.env.CLIENT_URL, 'http://localhost:5173').replace(/\/+$/, '');
+const trimmedJwtSecret = trimEnv(process.env.JWT_SECRET);
+
+if (process.env.NODE_ENV === 'production' && (!trimmedJwtSecret || trimmedJwtSecret.length < 32)) {
   throw new Error('JWT_SECRET phải có ít nhất 32 ký tự khi chạy production.');
 }
 
 export const ENV = {
   PORT: process.env.PORT || 5000,
-  NODE_ENV: process.env.NODE_ENV || 'development',
-  MONGODB_URI: process.env.MONGODB_URI,
-  JWT_SECRET: process.env.JWT_SECRET || randomBytes(48).toString('hex'),
-  JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '7d',
-  CLIENT_URL: process.env.CLIENT_URL || 'http://localhost:5173',
-  GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || '',
+  NODE_ENV: trimEnv(process.env.NODE_ENV, 'development'),
+  MONGODB_URI: trimEnv(process.env.MONGODB_URI),
+  JWT_SECRET: trimmedJwtSecret || randomBytes(48).toString('hex'),
+  JWT_EXPIRES_IN: trimEnv(process.env.JWT_EXPIRES_IN, '7d'),
+  CLIENT_URL: normalizedClientUrl,
+  CORS_ALLOWED_ORIGINS: trimEnv(process.env.CORS_ALLOWED_ORIGINS),
+  GOOGLE_CLIENT_ID: trimEnv(process.env.GOOGLE_CLIENT_ID),
   SMTP: {
-    HOST: process.env.SMTP_HOST || '',
+    HOST: trimEnv(process.env.SMTP_HOST),
     PORT: Number(process.env.SMTP_PORT || 587),
-    SECURE: process.env.SMTP_SECURE === 'true',
-    USER: process.env.SMTP_USER || '',
-    PASS: process.env.SMTP_PASS || '',
-    FROM: process.env.SMTP_FROM || '',
+    SECURE: trimEnv(process.env.SMTP_SECURE) === 'true',
+    USER: trimEnv(process.env.SMTP_USER),
+    PASS: trimEnv(process.env.SMTP_PASS),
+    FROM: trimEnv(process.env.SMTP_FROM),
   },
 
   // GHN Configuration
@@ -39,12 +48,12 @@ export const ENV = {
 
   // Facebook Messenger API Configuration
   FB: {
-    APP_ID: process.env.FB_APP_ID,
-    APP_SECRET: process.env.FB_APP_SECRET,
-    PAGE_ACCESS_TOKEN: process.env.FB_PAGE_ACCESS_TOKEN,
-    VERIFY_TOKEN: process.env.FB_VERIFY_TOKEN || 'arawms_fb_verify_token_2026',
-    PAGE_ID: process.env.FB_PAGE_ID,
-    PAGE_NAME: process.env.FB_PAGE_NAME || 'AraStore',
+    APP_ID: trimEnv(process.env.FB_APP_ID),
+    APP_SECRET: trimEnv(process.env.FB_APP_SECRET),
+    PAGE_ACCESS_TOKEN: trimEnv(process.env.FB_PAGE_ACCESS_TOKEN),
+    VERIFY_TOKEN: trimEnv(process.env.FB_VERIFY_TOKEN, 'arawms_fb_verify_token_2026'),
+    PAGE_ID: trimEnv(process.env.FB_PAGE_ID),
+    PAGE_NAME: trimEnv(process.env.FB_PAGE_NAME, 'AraStore'),
 
     // Cấu hình đa Fanpage (đọc động 100% từ biến môi trường .env)
     PAGES: {
