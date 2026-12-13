@@ -160,14 +160,26 @@ export const applyGhnStatusToSalesOrder = async ({
     order.warehouseFulfillment.deliveredAt = order.warehouseFulfillment.deliveredAt || new Date();
     order.paymentStatus = 'PAID';
     const expectedCod = Number(order.financialSummary?.expectedCodAmount || 0);
-    if (codAmount !== undefined && codAmount !== null && codAmount > 0 && expectedCod > 0) {
-      // Lưu ý: GHN chỉ thu tiền hàng (không đẩy 30k ship lên GHN), nên đối chiếu linh hoạt
-      const itemsNet = Math.max(
-        0,
-        Number(order.financialSummary?.itemsSubtotal || 0) - Number(order.financialSummary?.discountAmount || 0)
-      );
-      const isMatched = Number(codAmount) === expectedCod || Number(codAmount) === itemsNet;
-      order.codReconciliationStatus = isMatched ? 'MATCHED' : 'RED_FLAG_DISCREPANCY';
+    if (expectedCod > 0) {
+      if (codAmount !== undefined && codAmount !== null) {
+        const reportedCod = Number(codAmount);
+        order.financialSummary.actualCodCollected = reportedCod;
+        if (reportedCod <= 0) {
+          // Đơn COD nhưng hãng vận chuyển báo thu 0 đ -> gắn cờ đỏ sai lệch để Kế toán đối soát
+          order.codReconciliationStatus = 'RED_FLAG_DISCREPANCY';
+        } else {
+          // Lưu ý: GHN chỉ thu tiền hàng (không đẩy 30k ship lên GHN), nên đối chiếu linh hoạt
+          const itemsNet = Math.max(
+            0,
+            Number(order.financialSummary?.itemsSubtotal || 0) - Number(order.financialSummary?.discountAmount || 0)
+          );
+          const isMatched = reportedCod === expectedCod || reportedCod === itemsNet;
+          order.codReconciliationStatus = isMatched ? 'MATCHED' : 'RED_FLAG_DISCREPANCY';
+        }
+      } else {
+        // Không có số liệu COD thực thu từ webhook/sync -> giữ UNRECONCILED để Kế toán chạy đối soát tự động
+        order.codReconciliationStatus = 'UNRECONCILED';
+      }
     } else {
       order.codReconciliationStatus = 'MATCHED';
     }

@@ -49,8 +49,8 @@ router.post('/tickets/:id/confirm', manageOutbound, confirm);
 router.post('/tickets/:id/cancel', manageOutbound, cancel);
 
 // Quy trình mới theo yêu cầu xuất của Kỹ thuật may
-// UC-059 - Xem danh sách / chi tiết yêu cầu xuất kho
-router.get('/requests', listRequests);
+// UC-059 - Xem danh sách yêu cầu xuất kho chung (chỉ Quản lý kho / Chủ cửa hàng)
+router.get('/requests', manageOutbound, listRequests);
 // Danh sách nhân viên kho để phân công
 router.get('/staff-users', manageOutbound, staffUsers);
 router.get('/requests/:id', requestDetail);

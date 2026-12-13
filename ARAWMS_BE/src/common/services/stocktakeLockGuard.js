@@ -20,10 +20,20 @@ export async function findFrozenStocktake(warehouseType, session = null) {
   }
   const query = StocktakeSession.findOne({
     warehouseType: { $in: [warehouseType, 'ALL'] },
-    status: { $in: ['WAITING', 'FROZEN_COUNTING'] },
     isDeleted: { $ne: true },
-    $or: [{ dueAt: null }, { dueAt: { $gt: now } }],
-  }).select('sessionCode warehouseType status dueAt');
+    $and: [
+      {
+        $or: [
+          { status: 'FROZEN_COUNTING' },
+          {
+            status: 'WAITING',
+            $or: [{ scheduledAt: null }, { scheduledAt: { $lte: now } }],
+          },
+        ],
+      },
+      { $or: [{ dueAt: null }, { dueAt: { $gt: now } }] },
+    ],
+  }).select('sessionCode warehouseType status scheduledAt dueAt');
   if (session) query.session(session);
   return query.lean();
 }

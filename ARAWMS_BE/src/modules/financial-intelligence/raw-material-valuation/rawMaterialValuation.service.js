@@ -76,10 +76,7 @@ export const getRawMaterialValuationSummary = async () => {
           totalQty: { $sum: '$onHandQty' },
           totalValue: {
             $sum: {
-              $multiply: [
-                { $add: ['$onHandQty', { $ifNull: ['$pendingPutawayQty', 0] }] },
-                '$unitCost',
-              ],
+              $multiply: ['$onHandQty', '$unitCost'],
             },
           },
         },
@@ -97,10 +94,7 @@ export const getRawMaterialValuationSummary = async () => {
           totalQty: { $sum: '$onHandQty' },
           totalValue: {
             $sum: {
-              $multiply: [
-                { $add: ['$onHandQty', { $ifNull: ['$pendingPutawayQty', 0] }] },
-                '$unitCost',
-              ],
+              $multiply: ['$onHandQty', '$unitCost'],
             },
           },
         },
@@ -124,7 +118,8 @@ export const getRawMaterialValuationSummary = async () => {
     outOfStockCount: 0,
   };
 
-  const totalAssetValue = stats.totalOnHandValue + stats.totalPendingValue;
+  // onHandQty đã bao gồm cả phần hàng mới nhập đang chờ xếp kệ (pendingPutawayQty), không cộng trùng 2 lần
+  const totalAssetValue = stats.totalOnHandValue;
   const totalAvailableQty = Math.max(0, stats.totalOnHandQty - stats.totalReservedQty);
   const totalAvailableValue = Math.max(0, stats.totalOnHandValue - stats.totalReservedValue);
 
@@ -261,10 +256,7 @@ export const getRawMaterialValuationList = async (query = {}) => {
           $multiply: [{ $ifNull: ['$reservedQty', 0] }, '$unitCost'],
         },
         totalAssetValue: {
-          $multiply: [
-            { $add: ['$onHandQty', { $ifNull: ['$pendingPutawayQty', 0] }] },
-            '$unitCost',
-          ],
+          $multiply: ['$onHandQty', '$unitCost'],
         },
         stockStatus: {
           $cond: [

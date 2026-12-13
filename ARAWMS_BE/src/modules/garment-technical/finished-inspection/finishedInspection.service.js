@@ -146,6 +146,12 @@ export const createFinishedGoodsInboundTicket = async (payload = {}, user) => {
     throw err;
   }
 
+  if (passed <= 0) {
+    const err = new Error('Tổng số lượng đạt kiểm định phải lớn hơn 0');
+    err.status = 400;
+    throw err;
+  }
+
   if (passed + failed !== total) {
     const err = new Error(`Tổng số lượng (${total}) phải bằng số lượng đạt (${passed}) + số lượng lỗi (${failed})`);
     err.status = 400;

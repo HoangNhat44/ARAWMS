@@ -1060,7 +1060,8 @@ export const amendContractVersion = async (contractId, payload, currentUserId) =
     },
     signedContractDocumentUrl: '',
     totalContractAmount,
-    totalPaidAmount: 0,
+    // Kế thừa số tiền đã thanh toán từ phiên bản gốc trong cùng chuỗi hợp đồng để bảo toàn công nợ NCC
+    totalPaidAmount: Number(origContract.totalPaidAmount || 0),
     latePenaltyPercentPerDay: Number(
       payload.latePenaltyPercentPerDay ?? origContract.latePenaltyPercentPerDay ?? 0.5
     ),

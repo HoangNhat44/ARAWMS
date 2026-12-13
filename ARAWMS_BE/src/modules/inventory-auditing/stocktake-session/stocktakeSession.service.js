@@ -173,14 +173,16 @@ async function addSession(config, scheduleId = null, occurrenceKey = null) {
     approverId: config.approverId, instructions: config.instructions, scheduledAt,
     dueAt: new Date(scheduledAt.getTime() + config.durationHours * 3600000),
     status: 'WAITING', totalItemsExpected: 0 });
-  // Tự động đóng băng toàn bộ ô kệ thuộc phạm vi phiên kiểm kê ngay khi khởi tạo
-  const freezeFilter = scopeLocationIds.length > 0
-    ? { _id: { $in: scopeLocationIds }, isDeleted: { $ne: true } }
-    : {
-        ...(config.warehouseType !== 'ALL' ? { warehouseType: config.warehouseType } : {}),
-        isDeleted: { $ne: true },
-      };
-  await WarehouseLocation.updateMany(freezeFilter, { $set: { isFrozenForStocktake: true } });
+  // Chỉ đóng băng các ô kệ thuộc phạm vi phiên khi đã tới giờ bắt đầu kiểm kê (tránh khóa kho sớm nhiều ngày trước lịch hẹn)
+  if (scheduledAt <= new Date()) {
+    const freezeFilter = scopeLocationIds.length > 0
+      ? { _id: { $in: scopeLocationIds }, isDeleted: { $ne: true } }
+      : {
+          ...(config.warehouseType !== 'ALL' ? { warehouseType: config.warehouseType } : {}),
+          isDeleted: { $ne: true },
+        };
+    await WarehouseLocation.updateMany(freezeFilter, { $set: { isFrozenForStocktake: true } });
+  }
   return createdSession;
 }
 // UC-068 - Tạo lệnh kiểm kê: một lần (tạo phiên ngay) hoặc lịch định kỳ
@@ -266,8 +268,53 @@ export async function pauseStocktakeSchedule(idValue, input, user) {
   const result = await StocktakeSchedule.findOneAndUpdate({ _id: idValue, version: Number(input.version), status: { $ne: 'CANCELLED' } },
     { $set: { status: input.status }, $inc: { version: 1 } }, { new: true });
   fail(result, 'Lịch đã thay đổi hoặc đã hủy, hãy tải lại', 'VERSION_CONFLICT', 409);
-  // UC-069 - [CẬP NHẬT LỊCH KIỂM KÊ] Lịch được tiếp tục: sinh ngay phiên cho các lần kiểm trong 7 ngày tới
-  if (result.status === 'ACTIVE') await generateScheduledSessions({ _id: result._id });
+  // UC-069 - [CẬP NHẬT LỊCH KIỂM KÊ] Lịch được tiếp tục: sinh ngay phiên cho các lần kiểm trong 7 ngày tới; tạm dừng/hủy thì hủy các phiên WAITING tương lai và mở khóa ô kệ
+  if (result.status === 'ACTIVE') {
+    await generateScheduledSessions({ _id: result._id });
+  } else if (['PAUSED', 'CANCELLED'].includes(result.status)) {
+    const now = new Date();
+    const futureSessions = await StocktakeSession.find({
+      scheduleId: result._id,
+      status: 'WAITING',
+      scheduledAt: { $gt: now },
+      isDeleted: { $ne: true },
+    }).select('_id warehouseType scopeLocationIds').lean();
+
+    if (futureSessions.length > 0) {
+      const futureIds = futureSessions.map((s) => s._id);
+      await StocktakeSession.updateMany(
+        { _id: { $in: futureIds } },
+        { $set: { status: 'CANCELLED' } }
+      );
+      const otherActive = await StocktakeSession.exists({
+        _id: { $nin: futureIds },
+        isDeleted: { $ne: true },
+        $and: [
+          {
+            $or: [
+              { status: 'FROZEN_COUNTING' },
+              { status: 'WAITING', $or: [{ scheduledAt: null }, { scheduledAt: { $lte: now } }] },
+            ],
+          },
+          { $or: [{ dueAt: null }, { dueAt: { $gt: now } }] },
+        ],
+        ...(result.warehouseType !== 'ALL' ? { warehouseType: { $in: [result.warehouseType, 'ALL'] } } : {}),
+      });
+      if (!otherActive) {
+        const locIds = futureSessions.flatMap((s) => s.scopeLocationIds || []);
+        const unfreezeFilter = {
+          isFrozenForStocktake: true,
+          isDeleted: { $ne: true },
+          ...(locIds.length > 0
+            ? { _id: { $in: locIds } }
+            : result.warehouseType !== 'ALL'
+              ? { warehouseType: result.warehouseType }
+              : {}),
+        };
+        await WarehouseLocation.updateMany(unfreezeFilter, { $set: { isFrozenForStocktake: false } });
+      }
+    }
+  }
   return result;
 }
 

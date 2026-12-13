@@ -337,6 +337,23 @@ export const createDirectOrder = async (orderData, user, req) => {
         ? Number(financialSummary.shippingFee)
         : DEFAULT_INTERNAL_SHIPPING_FEE);
   const discountAmount = Number(financialSummary.discountAmount) || 0;
+  if (!Number.isFinite(shippingFee) || shippingFee < 0) {
+    const err = new Error('Phí vận chuyển không được là số âm.');
+    err.status = 400;
+    throw err;
+  }
+  if (!Number.isFinite(discountAmount) || discountAmount < 0) {
+    const err = new Error('Số tiền giảm giá không được là số âm.');
+    err.status = 400;
+    throw err;
+  }
+  if (discountAmount > itemsSubtotal + shippingFee) {
+    const err = new Error(
+      `Số tiền giảm giá (${discountAmount.toLocaleString('vi-VN')} đ) không được vượt quá tổng giá trị đơn hàng (${(itemsSubtotal + shippingFee).toLocaleString('vi-VN')} đ).`
+    );
+    err.status = 400;
+    throw err;
+  }
   const totalOrderAmount = itemsSubtotal + shippingFee - discountAmount;
   const expectedCodAmount = orderData.paymentMethod === 'BANK_TRANSFER' ? 0 : totalOrderAmount;
 
@@ -1285,23 +1302,50 @@ export const createPosDirectOrder = async (posData, user, req) => {
 
   let itemsSubtotal = 0;
   const processedItems = [];
+  const requestedQtyBySku = new Map();
+  const skuCache = new Map();
 
-  // 1. Kiểm tra tồn kho khả dụng cho toàn bộ SKU trước khi trừ
+  // 1. Cộng gộp số lượng theo từng SKU (chống trùng dòng làm vượt tồn) và kiểm tra tồn khả dụng
   for (const item of items) {
-    const sku = await Sku.findById(item.skuId).populate('productId', 'isActive productCode productName');
-    if (!sku || !sku.isActive || (sku.productId && sku.productId.isActive === false)) {
-      throw new Error(`Sản phẩm SKU ${sku?.skuCode || item.skuId} không tồn tại hoặc đã ngừng kinh doanh`);
+    const skuKey = String(item.skuId);
+    let sku = skuCache.get(skuKey);
+    if (!sku) {
+      sku = await Sku.findById(item.skuId).populate('productId', 'isActive productCode productName');
+      if (!sku || !sku.isActive || (sku.productId && sku.productId.isActive === false)) {
+        const err = new Error(`Sản phẩm SKU ${sku?.skuCode || item.skuId} không tồn tại hoặc đã ngừng kinh doanh`);
+        err.status = 400;
+        throw err;
+      }
+      skuCache.set(skuKey, sku);
     }
 
-    const qty = Math.max(1, Number(item.orderedQty) || 1);
+    const qty = Number(item.orderedQty);
+    if (!Number.isInteger(qty) || qty < 1) {
+      const err = new Error('Số lượng bán tại quầy phải là số nguyên từ 1 trở lên.');
+      err.status = 400;
+      throw err;
+    }
+
+    const totalForSku = (requestedQtyBySku.get(skuKey) || 0) + qty;
+    requestedQtyBySku.set(skuKey, totalForSku);
+
     const available = (sku.onHandQty || 0) - (sku.reservedQty || 0);
-    if (available < qty) {
-      throw new Error(`Sản phẩm ${sku.skuCode} không đủ tồn khả dụng tại quầy (Tồn khả dụng: ${available}, Cần: ${qty})`);
+    if (available < totalForSku) {
+      const err = new Error(
+        `Sản phẩm ${sku.skuCode} không đủ tồn khả dụng tại quầy (Tồn khả dụng: ${available}, Tổng cần: ${totalForSku})`
+      );
+      err.status = 400;
+      throw err;
     }
 
     const salePrice = item.unitSalePrice !== undefined && item.unitSalePrice !== null && !Number.isNaN(Number(item.unitSalePrice))
       ? Number(item.unitSalePrice)
       : sku.retailPrice;
+    if (!Number.isFinite(salePrice) || salePrice < 0) {
+      const err = new Error('Đơn giá bán sản phẩm không được là số âm.');
+      err.status = 400;
+      throw err;
+    }
     itemsSubtotal += qty * salePrice;
 
     processedItems.push({
@@ -1321,6 +1365,13 @@ export const createPosDirectOrder = async (posData, user, req) => {
   }
 
   const discountAmount = Number(financialSummary.discountAmount) || 0;
+  if (!Number.isFinite(discountAmount) || discountAmount < 0 || discountAmount > itemsSubtotal) {
+    const err = new Error(
+      `Số tiền giảm giá (${discountAmount.toLocaleString('vi-VN')} đ) không hợp lệ hoặc vượt quá tiền hàng (${itemsSubtotal.toLocaleString('vi-VN')} đ).`
+    );
+    err.status = 400;
+    throw err;
+  }
   const totalOrderAmount = itemsSubtotal - discountAmount;
 
   // 2. Sinh mã đơn POS-xxxxx
@@ -1371,13 +1422,23 @@ export const createPosDirectOrder = async (posData, user, req) => {
     codReconciliationStatus: 'MATCHED',
   });
 
-  // 4. Trừ trực tiếp onHandQty và ghi nhận InventoryTransaction
+  // 4. Trừ trực tiếp onHandQty có điều kiện nguyên tử chống âm tồn và ghi nhận InventoryTransaction
   for (const it of processedItems) {
-    const sku = await Sku.findByIdAndUpdate(
-      it.skuId,
+    const sku = await Sku.findOneAndUpdate(
+      {
+        _id: it.skuId,
+        $expr: {
+          $gte: [{ $subtract: ['$onHandQty', { $ifNull: ['$reservedQty', 0] }] }, it.orderedQty],
+        },
+      },
       { $inc: { onHandQty: -it.orderedQty } },
       { new: true }
     );
+    if (!sku) {
+      const err = new Error(`Sản phẩm ${it.skuCode} vừa thay đổi tồn kho và không đủ tồn khả dụng để xuất tại quầy.`);
+      err.status = 409;
+      throw err;
+    }
 
     const txCode = await CounterSequence.getNextSequence('INVENTORY_TX', 'TX', 6);
     await InventoryTransaction.create({

@@ -771,13 +771,18 @@ export const updateRawMaterial = async (id, data = {}, user) => {
   }
 
   if (data.unit) {
-    const normalizedUnit = normalizeMaterialUnit(data.unit);
-    if (!isValidMaterialUnitForType(normalizedUnit, material.materialType)) {
-      const error = new Error('Đơn vị tính không phù hợp với loại nguyên phụ liệu hiện tại.');
+    material.unit = normalizeMaterialUnit(data.unit);
+  }
+  if (data.unit !== undefined || data.materialType !== undefined) {
+    if (!isValidMaterialUnitForType(material.unit, material.materialType)) {
+      const error = new Error(
+        material.materialType === 'FABRIC'
+          ? 'Nguyên phụ liệu loại Vải (FABRIC) bắt buộc phải có đơn vị tính là Mét (METER).'
+          : 'Đơn vị tính không phù hợp với loại nguyên phụ liệu hiện tại.'
+      );
       error.status = 400;
       throw error;
     }
-    material.unit = normalizedUnit;
   }
 
   if (data.color !== undefined) material.color = data.color ? data.color.trim() : '';

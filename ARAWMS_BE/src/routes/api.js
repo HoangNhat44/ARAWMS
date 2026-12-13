@@ -98,10 +98,10 @@ router.use('/financial/cod-reconciliation', authenticate, authorizeRole('WAREHOU
 router.use('/financial/debts', authenticate, authorizeRole('WAREHOUSE_ACCOUNTANT', 'OWNER'), debtManagementRoutes);
 
 // Product Inventory Valuation routes (Accountant UC 10 - View Total Inventory Valuation)
-router.use('/financial/inventory-valuation', productValuationRoutes);
+router.use('/financial/inventory-valuation', authenticate, authorizeRole('WAREHOUSE_ACCOUNTANT', 'OWNER'), productValuationRoutes);
 
 // Raw Material Inventory Valuation routes (Accountant UC 11 - View Total Raw Material Inventory Value)
-router.use('/financial/raw-material-valuation', rawMaterialValuationRoutes);
+router.use('/financial/raw-material-valuation', authenticate, authorizeRole('WAREHOUSE_ACCOUNTANT', 'OWNER'), rawMaterialValuationRoutes);
 
 // Accountant Dashboard Summary & Period Comparison API
 router.use('/financial/dashboard', authenticate, authorizeRole('WAREHOUSE_ACCOUNTANT', 'OWNER'), accountantDashboardRoutes);

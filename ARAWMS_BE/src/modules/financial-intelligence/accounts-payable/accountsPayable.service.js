@@ -218,8 +218,20 @@ export const createPaymentVoucher = async (payload, currentUserId) => {
         throw err;
       }
 
+      // Gom toàn bộ các phiên bản hợp đồng trong cùng chuỗi rootContractId để đối chiếu lũy kế thanh toán và đợt chi
+      const rootId = contract.rootContractId || contract._id;
+      const familyContracts = await SupplierContract.find({
+        $or: [{ _id: rootId }, { rootContractId: rootId }],
+        isDeleted: { $ne: true },
+      })
+        .select('_id')
+        .lean();
+      const familyContractIds = familyContracts.length
+        ? familyContracts.map((c) => c._id)
+        : [contract._id];
+
       const existingContractVouchers = await CashFlowVoucher.find({
-        contractId: contract._id,
+        contractId: { $in: familyContractIds },
         flowType: 'CASH_OUT',
         status: { $in: ['DRAFT', 'CONFIRMED', 'PAID'] },
       })
@@ -241,10 +253,10 @@ export const createPaymentVoucher = async (payload, currentUserId) => {
         throw err;
       }
 
-      // Kiểm tra đợt thanh toán hợp đồng (Tránh chi trùng đợt đã thanh toán / đang xử lý)
+      // Kiểm tra đợt thanh toán hợp đồng trên toàn chuỗi phiên bản (tránh chi trùng đợt đã thanh toán ở v1/v2...)
       if (requestedNumbers.length > 0) {
         const existingInstallmentVoucher = await CashFlowVoucher.findOne({
-          contractId: payload.contractId,
+          contractId: { $in: familyContractIds },
           status: { $in: ['DRAFT', 'CONFIRMED', 'PAID'] },
           $or: [
             { installmentNumber: { $in: requestedNumbers } },

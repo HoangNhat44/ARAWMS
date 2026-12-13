@@ -349,18 +349,39 @@ export const verifyInboundPlan = async (planId, payload = {}, user) => {
     ? plan.batches.find((b) => Number(b.batchNumber) === batchNum || (payload.batchId && String(b._id) === String(payload.batchId)))
     : null;
 
-  // Validation ràng buộc toàn vẹn: thực đạt + lỗi/thiếu phải bằng đúng kế hoạch
+  // Chặn xác nhận lặp trên kế hoạch / đợt giao đã nghiệm thu KCS trước đó
+  const alreadyVerifiedStatuses = ['VERIFIED_MATCHED', 'DEVIATION_REPORTED', 'COMPLETED'];
+  if (targetBatch) {
+    if (alreadyVerifiedStatuses.includes(targetBatch.status)) {
+      const err = new Error(`Đợt giao #${targetBatch.batchNumber} của kế hoạch [${plan.planCode}] đã được kiểm định KCS (${targetBatch.status}), không thể xác nhận lặp.`);
+      err.status = 409;
+      throw err;
+    }
+  } else if (alreadyVerifiedStatuses.includes(plan.status)) {
+    const err = new Error(`Kế hoạch [${plan.planCode}] đã được kiểm định KCS (${plan.status}), không thể xác nhận lặp.`);
+    err.status = 409;
+    throw err;
+  }
+
+  // Validation ràng buộc toàn vẹn: số đạt/lỗi không âm và tổng phải bằng đúng kế hoạch
   const itemsToVerify = targetBatch ? targetBatch.expectedItems : plan.expectedItems;
   for (const item of itemsToVerify) {
     const key = String(item.rawMaterialId?._id || item.rawMaterialId);
     if (verifiedMap.has(key)) {
       const v = verifiedMap.get(key);
       const planned = Number(item.plannedQty || 0);
-      const passed = Number(v.actualVerifiedPassedQty || 0);
-      const defective = Number(v.actualDefectiveOrShortQty || 0);
+      const passed = Number(v.actualVerifiedPassedQty);
+      const defective = Number(v.actualDefectiveOrShortQty);
+      const matName = item.materialCodeSnapshot || item.rawMaterialId?.materialName || 'nguyên phụ liệu';
+      if (!Number.isFinite(passed) || !Number.isFinite(defective) || passed < 0 || defective < 0) {
+        const err = new Error(
+          `Mặt hàng [${matName}]: Số lượng đạt chuẩn (${passed}) và số lượng lỗi/thiếu (${defective}) phải là số không âm (>= 0).`
+        );
+        err.status = 400;
+        throw err;
+      }
       const total = passed + defective;
       if (total !== planned) {
-        const matName = item.materialCodeSnapshot || item.rawMaterialId?.materialName || 'nguyên phụ liệu';
         const err = new Error(
           `Mặt hàng [${matName}]: Tổng số lượng thực nhận đạt chuẩn (${passed}) cộng với số lượng lỗi/thiếu (${defective}) bằng ${total}, không khớp với số lượng kế hoạch (${planned}). Vui lòng điều chỉnh để tổng đúng bằng số lượng kế hoạch.`
         );

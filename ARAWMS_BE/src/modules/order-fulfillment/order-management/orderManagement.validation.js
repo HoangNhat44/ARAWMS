@@ -33,10 +33,39 @@ export const validateCreateOrder = (req, res, next) => {
 
   for (const item of items) {
     const qty = Number(item.orderedQty);
-    if (!item.skuId || Number.isNaN(qty) || qty < 1) {
+    if (!item.skuId || !Number.isInteger(qty) || qty < 1) {
       return res.status(400).json({
         success: false,
         message: 'Số lượng đặt mua của mỗi sản phẩm phải là số nguyên từ 1 trở lên.',
+      });
+    }
+    if (item.unitSalePrice !== undefined && item.unitSalePrice !== null && item.unitSalePrice !== '') {
+      const price = Number(item.unitSalePrice);
+      if (!Number.isFinite(price) || price < 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Đơn giá bán sản phẩm không được là số âm.',
+        });
+      }
+    }
+  }
+
+  const fs = req.body.financialSummary || {};
+  if (fs.shippingFee !== undefined && fs.shippingFee !== null && fs.shippingFee !== '') {
+    const ship = Number(fs.shippingFee);
+    if (!Number.isFinite(ship) || ship < 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Phí vận chuyển không được là số âm.',
+      });
+    }
+  }
+  if (fs.discountAmount !== undefined && fs.discountAmount !== null && fs.discountAmount !== '') {
+    const disc = Number(fs.discountAmount);
+    if (!Number.isFinite(disc) || disc < 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Số tiền giảm giá không được là số âm.',
       });
     }
   }

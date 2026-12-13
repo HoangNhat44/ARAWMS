@@ -540,6 +540,18 @@ export async function getOutboundRequestDetail(ticketId, user) {
     .lean();
   requireRule(ticket, 'Không tìm thấy yêu cầu xuất kho', 'TICKET_NOT_FOUND', 404);
 
+  // Nhân viên kho chỉ được xem chi tiết phiếu được phân công cho mình hoặc phiếu chưa phân công
+  const isManagerOrOwner = user?.roleCode === 'OWNER' || user?.roleCode === 'WAREHOUSE_MANAGER' ||
+    user?.roles?.some((r) => ['OWNER', 'ADMIN', 'WAREHOUSE_MANAGER'].includes(r));
+  const assignedId = ticket.assignedStaffId?._id || ticket.assignedStaffId;
+  if (!isManagerOrOwner && assignedId && String(assignedId) !== String(user?._id)) {
+    throw error(
+      `Phiếu xuất ${ticket.ticketCode} được phân công cho nhân viên ${ticket.assignedStaffName || 'khác'}. Bạn không có quyền xem hoặc thao tác phiếu này.`,
+      'FORBIDDEN',
+      403
+    );
+  }
+
   // 1. Lấy tất cả vị trí và sơ đồ của kho NGUYÊN PHỤ LIỆU
   const [locations, layout] = await Promise.all([
     WarehouseLocation.find({
@@ -1620,11 +1632,21 @@ export async function reallocateSources(ticketId, input, user) {
   line.hasDesignatedSources = newDesignated.length > 0;
   line.pickedSources = (line.pickedSources || []).filter((p) => !removedBarcodes.has(p.barcode.toUpperCase()));
 
+  // Khi Quản lý kho đã phân bổ lại nguồn thay thế cho dòng bị báo thiếu -> tự động đóng trạng thái báo thiếu cũ để nhân viên bàn giao được
+  if (line.shortageReport?.reported) {
+    line.shortageReport.reported = false;
+    line.shortageReport.approvedByManagerId = user._id;
+    line.shortageReport.approvedAt = new Date();
+  }
+
   ticket.outboundScanRecords = (ticket.outboundScanRecords || []).filter(
     (r) => !(r.lineIndex === lineIndex && removedBarcodes.has(r.barcode.toUpperCase()))
   );
 
-  ticket.status = 'PICKING';
+  const stillHasShortage = (ticket.lines || []).some(
+    (l) => l.shortageReport?.reported && !l.shortageReport?.approvedByManagerId
+  );
+  ticket.status = stillHasShortage ? 'WAITING_DISCREPANCY' : 'PICKING';
   ticket.version = (ticket.version || 0) + 1;
   ticket.updatedByUserId = user._id;
 
