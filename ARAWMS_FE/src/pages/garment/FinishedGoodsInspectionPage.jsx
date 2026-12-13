@@ -398,7 +398,7 @@ export default function FinishedGoodsInspectionPage() {
             }}
             style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}
           >
-            <Plus size={16} /> Lập Phiếu Kiểm Định & Yêu Cầu Nhập Kho
+            <Plus size={16} /> Lập phiếu kiểm định & Yêu cầu nhập kho
           </button>
         </div>
       </div>

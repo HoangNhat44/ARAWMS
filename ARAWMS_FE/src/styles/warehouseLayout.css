@@ -212,6 +212,27 @@
 .layout-area-defect .layout-area-heading i{background:#dc2626}
 .layout-area-defect .layout-rack-top strong{color:#b91c1c}
 .layout-area-defect .layout-progress span{background:#dc2626}
-.layout-zone-modal{max-width:520px}
-.layout-zone-modal .layout-panel-fields small{display:block;margin-top:4px;color:#6b7280;font-size:.75rem;font-weight:400}
-.layout-zone-modal-note{margin:10px 0 0;color:#b45309;font-size:.8rem}
+.layout-zone-modal{width:min(580px,100%);max-width:580px;padding:0;overflow:hidden;border:1px solid #e5ddd2;border-radius:16px;background:#fff;box-shadow:0 24px 64px rgba(20,18,16,.22)}
+.layout-zone-modal .layout-modal-heading{align-items:center;padding:18px 24px 16px;background:#faf7f2;border-bottom:1px solid #ede6dc}
+.layout-zone-modal .layout-modal-heading small{display:block;color:#8a6a46;font-size:.7rem;font-weight:700;letter-spacing:.12em}
+.layout-zone-modal .layout-modal-heading h2{margin:4px 0 0;color:#141210;font-size:1.25rem;font-weight:700;line-height:1.3}
+.layout-zone-modal .layout-modal-heading button{width:34px;height:34px;border:1px solid #e5ddd2;border-radius:8px;background:#fff;color:#574f46;font-size:1.2rem;line-height:1;display:grid;place-items:center;transition:background .15s ease,color .15s ease,border-color .15s ease}
+.layout-zone-modal .layout-modal-heading button:hover:not(:disabled){background:#f2ebe1;border-color:#d6cbc0;color:#141210}
+.layout-zone-modal .layout-panel-fields{margin:0;padding:22px 24px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 18px;align-items:start}
+.layout-zone-modal .layout-panel-fields label{display:flex;flex-direction:column;gap:6px;margin:0;color:#2c251e;font-size:.84rem;font-weight:600}
+.layout-zone-modal .layout-panel-fields > label:last-child:nth-child(odd){grid-column:1 / -1}
+.layout-zone-modal .layout-panel-fields input,.layout-zone-modal .layout-panel-fields select{width:100%;height:40px;min-width:0;padding:8px 12px;border:1px solid #d6cbc0;border-radius:9px;background:#fff;color:#141210;font:inherit;font-size:.88rem;font-weight:400;box-sizing:border-box;transition:border-color .15s ease,box-shadow .15s ease}
+.layout-zone-modal .layout-panel-fields input::placeholder{color:#9a9085}
+.layout-zone-modal .layout-panel-fields input:focus,.layout-zone-modal .layout-panel-fields select:focus{outline:none;border-color:#8a6a46;box-shadow:0 0 0 3px rgba(138,106,70,.14)}
+.layout-zone-modal .layout-panel-fields input:disabled,.layout-zone-modal .layout-panel-fields select:disabled{background:#f5f1eb;color:#7a7167;cursor:not-allowed}
+.layout-zone-modal .layout-panel-fields small{display:block;margin-top:2px;color:#7a7167;font-size:.75rem;font-weight:400;line-height:1.45}
+.layout-zone-modal .layout-modal-actions{margin:0;padding:14px 24px;background:#faf7f2;border-top:1px solid #ede6dc;display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.layout-zone-modal .layout-modal-actions button{height:38px;padding:0 16px;border-radius:9px;font-size:.84rem;font-weight:600;transition:background .15s ease,border-color .15s ease,color .15s ease}
+.layout-zone-modal .layout-modal-actions button:not(.primary):not(.danger){background:#fff;border-color:#d6cbc0;color:#3f3a34}
+.layout-zone-modal .layout-modal-actions button:not(.primary):not(.danger):hover:not(:disabled){background:#f4eee6;border-color:#c4b6a6;color:#141210}
+.layout-zone-modal .layout-modal-actions button.primary{background:#77513a;border-color:#77513a;color:#fff}
+.layout-zone-modal .layout-modal-actions button.primary:hover:not(:disabled){background:#61402c;border-color:#61402c}
+.layout-zone-modal .layout-modal-actions button.danger{margin-right:auto;background:#fff;border-color:#fecaca;color:#b91c1c}
+.layout-zone-modal .layout-modal-actions button.danger:hover:not(:disabled){background:#fef2f2;border-color:#f87171}
+.layout-zone-modal-note{margin:0;padding:10px 24px 14px;background:#fffbeb;border-top:1px solid #fde68a;color:#92400e;font-size:.78rem}
+@media(max-width:600px){.layout-zone-modal .layout-panel-fields{grid-template-columns:1fr;padding:18px}}

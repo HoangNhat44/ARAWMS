@@ -1715,7 +1715,12 @@ export default function WarehouseLayoutPage() {
                 </label>
                 <label>
                   Tên khu
-                  <input value={zoneForm.name} disabled={busy} onChange={(event) => changeZone({ name: event.target.value })} />
+                  <input
+                    value={zoneForm.name}
+                    disabled={busy}
+                    placeholder="Ví dụ: Khu thành phẩm C"
+                    onChange={(event) => changeZone({ name: event.target.value })}
+                  />
                 </label>
                 <label>
                   Thuộc kho
@@ -1744,7 +1749,12 @@ export default function WarehouseLayoutPage() {
                 )}
                 <label>
                   Ghi chú
-                  <input value={zoneForm.note} disabled={busy} onChange={(event) => changeZone({ note: event.target.value })} />
+                  <input
+                    value={zoneForm.note}
+                    disabled={busy}
+                    placeholder="Mô tả ngắn mục đích lưu trữ..."
+                    onChange={(event) => changeZone({ note: event.target.value })}
+                  />
                 </label>
               </div>
               <div className="layout-modal-actions">
