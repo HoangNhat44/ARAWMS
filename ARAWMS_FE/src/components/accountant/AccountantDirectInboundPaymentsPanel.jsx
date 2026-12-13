@@ -10,6 +10,7 @@
  *     và bấm "Xác nhận đã chi & Lập phiếu chi" để gửi ngược lại cho Garment.
  */
 import React, { useCallback, useEffect, useState } from 'react';
+import { notifyFeedback } from '../../utils/globalToast';
 import MaterialImageThumb from '../common/MaterialImageThumb';
 import {
   CheckCircle2,
@@ -79,7 +80,7 @@ export default function AccountantDirectInboundPaymentsPanel({
   const [statusFilter, setStatusFilter] = useState('PENDING_ACCOUNTANT');
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [feedback, setFeedback] = useState(null);
+  const setFeedback = notifyFeedback;
 
   // Modal chi tiết & Xác nhận đã chi (kèm ảnh chứng từ gửi lại Garment)
   const [selectedTicket, setSelectedTicket] = useState(null);
@@ -279,29 +280,6 @@ export default function AccountantDirectInboundPaymentsPanel({
           </button>
         </div>
       </div>
-
-      {feedback && (
-        <div
-          style={{
-            padding: '10px 14px',
-            marginBottom: '14px',
-            borderRadius: '8px',
-            background: feedback.type === 'error' ? '#FEF2F2' : '#ECFDF5',
-            border: `1px solid ${feedback.type === 'error' ? '#FECACA' : '#A7F3D0'}`,
-            color: feedback.type === 'error' ? '#B91C1C' : '#047857',
-            fontSize: '13px',
-            fontWeight: 600,
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-          }}
-        >
-          <span>{feedback.text}</span>
-          <button type="button" onClick={() => setFeedback(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
-            <X size={15} />
-          </button>
-        </div>
-      )}
 
       <div style={{ overflowX: 'auto' }}>
         <table className="wms-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>

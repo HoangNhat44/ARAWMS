@@ -20,7 +20,7 @@ import {
   useSearchParams,
   useNavigate,
 } from "react-router-dom";
-import { ArrowRightLeft, CirclePlus, QrCode, RefreshCw } from "lucide-react";
+import { ArrowRightLeft, CirclePlus, FileEdit, QrCode, RefreshCw, Trash2 } from "lucide-react";
 import { printOutboundQr } from "../../utils/outboundQrPrint";
 import { productService } from "../../services/productService";
 import { useAuth } from "../../hooks/useAuth";
@@ -70,7 +70,6 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
   const [localCatalog, setLocalCatalog] = useState([]);
   const [products, setProducts] = useState([]);
   const [cacheTime, setCacheTime] = useState(null);
-  const [pendingConfirmations, setPendingConfirmations] = useState([]);
   const [savedDrafts, setSavedDrafts] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -197,32 +196,6 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
       loadProducts();
       loadRecentStockDocuments();
     }
-  }, [ownerId]);
-
-  useEffect(() => {
-    if (!ownerId) {
-      setPendingConfirmations([]);
-      return undefined;
-    }
-    // Tải lại dữ liệu khi có sự kiện thay đổi từ vai trò khác
-    const refresh = () =>
-      finishedGoodsOffline
-        .confirmations(ownerId)
-        .then((items) =>
-          setPendingConfirmations(
-            items.filter(
-              (item) => !["DONE", "SUPERSEDED"].includes(item.status),
-            ),
-          ),
-        )
-        .catch(() => {});
-    refresh();
-    const unsubscribe = finishedGoodsOffline.subscribe(refresh);
-    window.addEventListener("arawms-finished-goods-synced", refresh);
-    return () => {
-      unsubscribe();
-      window.removeEventListener("arawms-finished-goods-synced", refresh);
-    };
   }, [ownerId]);
 
   useEffect(() => {
@@ -479,59 +452,108 @@ export default function FinishedGoodsPage({ isStaffMode = false }) {
 
       {/* Phiếu nháp lưu offline */}
       {!isStaff && bulkDirection !== "IN" && savedDrafts.OUT && (
-        <section style={panel} aria-label="Phiếu đang lưu trên thiết bị">
-          <h2>Phiếu đang lưu trên thiết bị</h2>
-          {["OUT"]
-            .filter((direction) => savedDrafts[direction])
-            .map((direction) => (
-              <button
-                key={direction}
-                className="btn-ara-secondary"
-                type="button"
-                style={{ marginRight: ".5rem" }}
-                onClick={() => {
-                  setBulkDirection(direction);
-                  setInitialProductId("");
-                  setHandoffSkuIds([]);
-                }}
-              >
-                Mở nháp {direction === "IN" ? "nhập" : "xuất"} ·{" "}
-                {savedDrafts[direction].documentCode || "Chưa có mã"}
-              </button>
-            ))}
+        <section
+          aria-label="Phiếu đang lưu trên thiết bị"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: "0.85rem 1.25rem",
+            padding: "0.85rem 1.25rem",
+            marginBottom: "1.15rem",
+            background: "#FFFDF9",
+            border: "1px solid #E5D7C3",
+            borderLeft: "4px solid #8A6D46",
+            borderRadius: "10px",
+            boxShadow: "0 2px 6px rgba(42, 35, 28, 0.04)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", minWidth: 0 }}>
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: 36,
+                height: 36,
+                borderRadius: 8,
+                background: "#F5ECE0",
+                color: "#7A5B36",
+                flexShrink: 0,
+              }}
+            >
+              <FileEdit size={18} />
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: "0.92rem", color: "#1F1B17", lineHeight: 1.3 }}>
+                Bản nháp phiếu xuất đang lưu trên thiết bị
+              </div>
+              <div style={{ fontSize: "0.8rem", color: "#6B5E50", marginTop: 2 }}>
+                Mã phiếu: <strong>{savedDrafts.OUT.documentCode || "Chưa có mã"}</strong>
+                {savedDrafts.OUT.updatedAt && (
+                  <> · Lưu lúc {new Date(savedDrafts.OUT.updatedAt).toLocaleString("vi-VN")}</>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", flexShrink: 0 }}>
+            <button
+              className="btn-ara-secondary"
+              type="button"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "0.48rem 0.9rem",
+                fontSize: "0.84rem",
+                fontWeight: 600,
+                borderColor: "#CBB598",
+                background: "#FFFFFF",
+                color: "#5C4327",
+              }}
+              onClick={() => {
+                setBulkDirection("OUT");
+                setInitialProductId("");
+                setHandoffSkuIds([]);
+              }}
+            >
+              <FileEdit size={15} />
+              Mở nháp xuất
+            </button>
+            <button
+              className="btn-ara-secondary"
+              type="button"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "0.48rem 0.85rem",
+                fontSize: "0.84rem",
+                fontWeight: 600,
+                color: "#B91C1C",
+                borderColor: "#FECACA",
+                background: "#FEF2F2",
+              }}
+              onClick={async () => {
+                if (!window.confirm("Xóa bản nháp phiếu xuất đang lưu trên thiết bị?")) return;
+                await finishedGoodsOffline.removeDraft(ownerId, "OUT").catch(() => {});
+                await finishedGoodsOffline.clearReviewConfirmations(ownerId, "OUT").catch(() => {});
+              }}
+            >
+              <Trash2 size={14} />
+              Hủy nháp
+            </button>
+          </div>
         </section>
       )}
 
-      {bulkDirection !== "IN" && cacheTime && (
-        <p role="status">
-          Dữ liệu tồn tải lần cuối lúc{" "}
-          {new Date(cacheTime).toLocaleString("vi-VN")}. Kiểm tra lại trước khi
-          xác nhận xuất kho.
-        </p>
-      )}
       {!navigator.onLine && (
         <p role="status">
           Mất kết nối — bản nháp đang mở có thể lưu trên thiết bị; cần kết nối
           để xác nhận phiếu kho.
         </p>
-      )}
-
-      {/* Dữ liệu chờ đồng bộ */}
-      {pendingConfirmations.length > 0 && (
-        <section style={panel} aria-label="Dữ liệu kho chờ đồng bộ">
-          <h2>Dữ liệu chờ đồng bộ</h2>
-          {pendingConfirmations.map((item) => (
-            <p key={item.operationId}>
-              {item.payload.documentCode} ·{" "}
-              {item.status === "REVIEW"
-                ? "Cần kiểm tra"
-                : item.status === "SYNCING"
-                  ? "Đang gửi lên máy chủ"
-                  : "Chưa được máy chủ xác nhận"}
-              {item.lastError && ` · ${item.lastError}`}
-            </p>
-          ))}
-        </section>
       )}
 
       {/* Dialog xuất kho hàng loạt */}

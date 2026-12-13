@@ -234,9 +234,16 @@ const resolveLotFields = async (lotType, payload) => {
       throw makeError('Vui lòng chọn SKU thành phẩm cho lô', 400, 'SKU_REQUIRED');
     }
     const sku = await Sku.findOne({ _id: payload.skuId, isDeleted: { $ne: true } })
-      .populate('productId', 'productName productCode')
+      .populate('productId', 'productName productCode isActive')
       .lean();
     if (!sku) throw makeError('Không tìm thấy SKU thành phẩm', 404, 'SKU_NOT_FOUND');
+    if (sku.isActive === false || (sku.productId && sku.productId.isActive === false)) {
+      throw makeError(
+        `SKU "${sku.skuCode}" hoặc sản phẩm cha đã ngừng kinh doanh, không thể tạo hoặc cập nhật lô`,
+        400,
+        'SKU_OR_PRODUCT_INACTIVE'
+      );
+    }
 
     const passedQty = Number(payload.quantity);
     const failedQty = payload.failedQty !== undefined && payload.failedQty !== '' ? Number(payload.failedQty) : 0;
@@ -282,6 +289,13 @@ const resolveLotFields = async (lotType, payload) => {
     }
     const material = await RawMaterial.findOne({ _id: payload.rawMaterialId, isDeleted: { $ne: true } }).lean();
     if (!material) throw makeError('Không tìm thấy nguyên phụ liệu', 404, 'MATERIAL_NOT_FOUND');
+    if (material.isActive === false) {
+      throw makeError(
+        `Nguyên phụ liệu "${material.materialName || material.materialCode}" đã ngừng sử dụng, không thể tạo lô mới`,
+        400,
+        'MATERIAL_INACTIVE'
+      );
+    }
 
     const qty = roundQty(payload.quantity);
     if (!Number.isFinite(qty) || qty <= 0 || qty > 1_000_000) {
@@ -294,11 +308,15 @@ const resolveLotFields = async (lotType, payload) => {
     if (!payload.supplierId || !mongoose.Types.ObjectId.isValid(payload.supplierId)) {
       throw makeError('Vui lòng chọn Nhà cung cấp cho lô nguyên phụ liệu', 400, 'SUPPLIER_REQUIRED');
     }
-    const supplierDoc = await Supplier.findOne({ _id: payload.supplierId, isDeleted: { $ne: true } })
+    const supplierDoc = await Supplier.findOne({
+      _id: payload.supplierId,
+      isActive: { $ne: false },
+      isDeleted: { $ne: true },
+    })
       .select('_id supplierName')
       .lean();
     if (!supplierDoc) {
-      throw makeError('Nhà cung cấp không tồn tại hoặc đã ngừng hoạt động', 404, 'SUPPLIER_NOT_FOUND');
+      throw makeError('Nhà cung cấp không tồn tại hoặc đã ngừng hoạt động', 400, 'SUPPLIER_NOT_FOUND');
     }
 
     const packageCount =

@@ -62,7 +62,6 @@ export default function OwnerPlanDeviationsPage() {
       deviationPlans.sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
       setPlans(deviationPlans);
     } catch (err) {
-      console.error('Lỗi khi tải danh sách sai lệch kế hoạch:', err);
       setError(err.response?.data?.message || 'Không thể tải danh sách kế hoạch sai lệch');
     } finally {
       setLoading(false);

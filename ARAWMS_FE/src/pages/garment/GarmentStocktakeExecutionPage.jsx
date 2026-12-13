@@ -7,6 +7,7 @@
  * Step 1: Scan shelf/rack barcode -> Step 2: Scan product barcodes on that shelf.
  */
 import React, { useState, useEffect, useRef } from 'react';
+import { toastSuccess, toastWarning } from '../../utils/globalToast';
 import {
   ScanBarcode,
   Search,
@@ -283,7 +284,7 @@ export default function GarmentStocktakeExecutionPage() {
     }
     lastSeenRef.current = { code, at: now };
 
-    if (!verifiedLocation) {
+    if (!verifiedLocation || /^LOC-/i.test(String(code || '').trim())) {
       handleVerifyShelf(code);
     } else {
       handleSubmitProductBarcode(code);
@@ -293,11 +294,12 @@ export default function GarmentStocktakeExecutionPage() {
   // Handle form submission for barcode gun / manual typing
   const handleManualSubmit = (e) => {
     e.preventDefault();
-    if (!manualCode.trim()) return;
-    if (!verifiedLocation) {
-      handleVerifyShelf(manualCode.trim());
+    const trimmed = manualCode.trim();
+    if (!trimmed) return;
+    if (!verifiedLocation || /^LOC-/i.test(trimmed)) {
+      handleVerifyShelf(trimmed);
     } else {
-      handleSubmitProductBarcode(manualCode.trim());
+      handleSubmitProductBarcode(trimmed);
     }
   };
 
@@ -325,16 +327,16 @@ export default function GarmentStocktakeExecutionPage() {
     if (!editingRecord) return;
     const val = Number(editQtyValue);
     if (Number.isNaN(val) || val < 0) {
-      alert('Vui lòng nhập số lượng hợp lệ (>= 0)');
+      toastWarning('Vui lòng nhập số lượng hợp lệ (>= 0)');
       return;
     }
     const damaged = Number(editDamagedValue || 0);
     if (Number.isNaN(damaged) || damaged < 0 || damaged > val) {
-      alert('Số lượng hỏng phải từ 0 đến số lượng đã đếm');
+      toastWarning('Số lượng hỏng phải từ 0 đến số lượng đã đếm');
       return;
     }
     if (damaged > 0 && editConditionNote.trim().length < 3) {
-      alert('Ghi rõ tình trạng hàng hỏng (vd: ố vàng do để lâu)');
+      toastWarning('Ghi rõ tình trạng hàng hỏng (vd: ố vàng do để lâu)');
       return;
     }
     setBusy(true);
@@ -371,8 +373,8 @@ export default function GarmentStocktakeExecutionPage() {
       stopCamera();
       setShowSubmitModal(false);
       setSubmitNote('');
-      alert(
-        `Đã hoàn thành kiểm kê thành công!\nTổng số mặt hàng dự kiến: ${data.summary?.totalItemsExpected || 0}\nSố mặt hàng có chênh lệch: ${data.summary?.totalDiscrepancies || 0}\nKết quả đã được gửi cho Quản lý kho xem xét.`
+      toastSuccess(
+        `Đã hoàn thành kiểm kê thành công! Tổng dự kiến: ${data.summary?.totalItemsExpected || 0}, chênh lệch: ${data.summary?.totalDiscrepancies || 0}. Kết quả đã gửi cho Quản lý kho xem xét.`
       );
       setActiveTab('SESSIONS');
       setSelectedSession(null);

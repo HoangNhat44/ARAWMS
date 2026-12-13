@@ -199,15 +199,44 @@ export const createFinishedGoodsInboundTicket = async (payload = {}, user) => {
       throw err;
     }
 
-    const sku = await Sku.findById(item.skuId);
+    const sku = await Sku.findOne({ _id: item.skuId, isDeleted: { $ne: true } })
+      .populate('productId', 'isActive productCode productName');
     if (!sku) {
       const err = new Error(`Không tìm thấy SKU với mã ID: ${item.skuId}`);
       err.status = 404;
       throw err;
     }
+    if (sku.isActive === false || (sku.productId && sku.productId.isActive === false)) {
+      const err = new Error(
+        `SKU "${sku.skuCode}" hoặc sản phẩm cha đã ngừng kinh doanh, không thể lập yêu cầu nhập kho.`
+      );
+      err.status = 400;
+      err.code = 'SKU_OR_PRODUCT_INACTIVE';
+      throw err;
+    }
 
     let locationId = item.designatedFifoLocationId;
-    if (!locationId || !mongoose.Types.ObjectId.isValid(locationId)) {
+    if (locationId) {
+      if (!mongoose.Types.ObjectId.isValid(locationId)) {
+        const err = new Error('Mã vị trí kệ phân bổ không hợp lệ');
+        err.status = 400;
+        err.code = 'INVALID_LOCATION_ID';
+        throw err;
+      }
+      const designatedLoc = await WarehouseLocation.findOne({
+        _id: locationId,
+        warehouseType: 'FINISHED_GOODS',
+        status: 'ACTIVE',
+        isDeleted: { $ne: true },
+      }).lean();
+      if (!designatedLoc) {
+        const err = new Error('Vị trí kệ phân bổ không tồn tại, đã ngừng hoạt động hoặc không thuộc kho thành phẩm.');
+        err.status = 400;
+        err.code = 'INVALID_FIFO_LOCATION';
+        throw err;
+      }
+      locationId = designatedLoc._id;
+    } else {
       if (!defaultLocation) {
         const err = new Error('Hệ thống chưa có vị trí kho hoạt động để phân bổ thành phẩm');
         err.status = 400;

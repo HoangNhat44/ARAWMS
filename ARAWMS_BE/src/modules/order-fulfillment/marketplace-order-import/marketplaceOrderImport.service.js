@@ -531,10 +531,22 @@ export const processImportOrders = async (ordersData, sourceInfo, user, req) => 
     let rejectReason = items.length ? '' : 'Đơn không có sản phẩm';
     for (const item of items) {
       const skuDoc = item?.skuId && mongoose.isValidObjectId(item.skuId)
-        ? await Sku.findOne({ _id: item.skuId, isDeleted: { $ne: true } }) : null;
+        ? await Sku.findOne({ _id: item.skuId, isDeleted: { $ne: true } })
+            .populate('productId', 'isActive productCode productName')
+        : null;
       const label = item?.rawProductName || item?.skuCode || 'không rõ tên';
       if (!skuDoc) { rejectReason = `Sản phẩm "${label}" chưa khớp SKU trong kho`; break; }
       if (!skuDoc.isActive) { rejectReason = `SKU ${skuDoc.skuCode} đã ngừng bán`; break; }
+      if (skuDoc.productId && skuDoc.productId.isActive === false) {
+        rejectReason = `Sản phẩm "${skuDoc.productId.productName || skuDoc.skuCode}" đã ngừng bán`;
+        break;
+      }
+      const reqQty = Number(item.quantity) || 1;
+      const availQty = Math.max(0, Number(skuDoc.onHandQty || 0) - Number(skuDoc.reservedQty || 0));
+      if (availQty < reqQty) {
+        rejectReason = `SKU ${skuDoc.skuCode} không đủ tồn khả dụng (còn ${availQty}, yêu cầu ${reqQty})`;
+        break;
+      }
       skuDocs.push(skuDoc);
     }
     if (rejectReason) {

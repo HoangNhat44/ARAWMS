@@ -11,6 +11,7 @@ import {
 } from '../../../models/index.js';
 import ReturnRequest from '../../../models/ReturnRequest.model.js';
 import SystemSetting from '../../../models/SystemSetting.model.js';
+import { getBankAccountNoError, normalizeBankAccountNo } from '../../../common/utils/bankAccountValidation.js';
 
 /**
  * 1. LẤY TỔNG QUAN CÔNG NỢ NHÀ CUNG CẤP (SUPPLIER DEBT OVERVIEW & AGING)
@@ -600,6 +601,34 @@ export const settleCarrierCodPayment = async (payload = {}, currentUserId) => {
     throw err;
   }
 
+  let normalizedCodAccountNo = normalizeBankAccountNo(bankInfo?.accountNo);
+  if (paymentMethod === 'BANK_TRANSFER') {
+    if (!bankInfo?.bankName || !String(bankInfo.bankName).trim()) {
+      const err = new Error('Vui lòng nhập Tên ngân hàng nhận tiền khi chọn Chuyển khoản.');
+      err.statusCode = 400;
+      throw err;
+    }
+    const accErr = getBankAccountNoError(bankInfo?.accountNo, {
+      required: true,
+      label: 'Số tài khoản ngân hàng nhận tiền',
+    });
+    if (accErr) {
+      const err = new Error(accErr);
+      err.statusCode = 400;
+      throw err;
+    }
+  } else if (normalizedCodAccountNo) {
+    const accErr = getBankAccountNoError(normalizedCodAccountNo, {
+      required: false,
+      label: 'Số tài khoản ngân hàng nhận tiền',
+    });
+    if (accErr) {
+      const err = new Error(accErr);
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+
   let carrier = await ShippingCarrier.findOne({ carrierCode: 'GHN' });
   if (!carrier) {
     carrier = await ShippingCarrier.findOne();
@@ -637,10 +666,10 @@ export const settleCarrierCodPayment = async (payload = {}, currentUserId) => {
     amount: settleAmount,
     paymentMethod,
     bankInfo: {
-      bankName: bankInfo.bankName || 'Ngân hàng TMCP Quân Đội (MB)',
-      accountNo: bankInfo.accountNo || '0988888888',
-      accountHolder: bankInfo.accountHolder || 'ARA STORE CO., LTD',
-      branchName: bankInfo.branchName || 'Hội sở chính',
+      bankName: String(bankInfo.bankName || '').trim() || 'Ngân hàng TMCP Quân Đội (MB)',
+      accountNo: normalizedCodAccountNo || '',
+      accountHolder: String(bankInfo.accountHolder || '').trim() || 'ARA STORE CO., LTD',
+      branchName: String(bankInfo.branchName || '').trim() || 'Hội sở chính',
     },
     status: 'PAID',
     transactionReference: transactionReference.trim(),
@@ -704,6 +733,39 @@ export const settleCarrierShippingFeePayment = async (payload = {}, currentUserI
     throw err;
   }
 
+  let normalizedShipAccountNo = normalizeBankAccountNo(bankInfo?.accountNo);
+  if (paymentMethod === 'BANK_TRANSFER') {
+    if (!bankInfo?.bankName || !String(bankInfo.bankName).trim()) {
+      const err = new Error('Vui lòng nhập Tên ngân hàng thụ hưởng khi chọn Chuyển khoản.');
+      err.statusCode = 400;
+      throw err;
+    }
+    const accErr = getBankAccountNoError(bankInfo?.accountNo, {
+      required: true,
+      label: 'Số tài khoản ngân hàng thụ hưởng',
+    });
+    if (accErr) {
+      const err = new Error(accErr);
+      err.statusCode = 400;
+      throw err;
+    }
+    if (!bankInfo?.accountHolder || !String(bankInfo.accountHolder).trim()) {
+      const err = new Error('Vui lòng nhập Tên chủ tài khoản thụ hưởng khi chọn Chuyển khoản.');
+      err.statusCode = 400;
+      throw err;
+    }
+  } else if (normalizedShipAccountNo) {
+    const accErr = getBankAccountNoError(normalizedShipAccountNo, {
+      required: false,
+      label: 'Số tài khoản ngân hàng thụ hưởng',
+    });
+    if (accErr) {
+      const err = new Error(accErr);
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+
   let carrier = await ShippingCarrier.findOne({ carrierCode: 'GHN' });
   if (!carrier) {
     carrier = await ShippingCarrier.findOne();
@@ -745,10 +807,10 @@ export const settleCarrierShippingFeePayment = async (payload = {}, currentUserI
     amount: settleAmount,
     paymentMethod,
     bankInfo: {
-      bankName: bankInfo.bankName || 'Ngân hàng TMCP Việt Nam Thịnh Vượng (VPBank)',
-      accountNo: bankInfo.accountNo || '12345678999',
-      accountHolder: bankInfo.accountHolder || 'CONG TY CO PHAN DICH VU GIAO HANG NHANH',
-      branchName: bankInfo.branchName || 'Chi nhánh TP.HCM',
+      bankName: String(bankInfo.bankName || '').trim() || 'Ngân hàng TMCP Việt Nam Thịnh Vượng (VPBank)',
+      accountNo: normalizedShipAccountNo || '',
+      accountHolder: String(bankInfo.accountHolder || '').trim() || 'CONG TY CO PHAN DICH VU GIAO HANG NHANH',
+      branchName: String(bankInfo.branchName || '').trim() || 'Chi nhánh TP.HCM',
     },
     status: 'PAID',
     transactionReference: transactionReference.trim(),

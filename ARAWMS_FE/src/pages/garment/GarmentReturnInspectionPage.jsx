@@ -16,6 +16,7 @@
  */
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { extractErrorMessage, toastError } from '../../utils/globalToast';
 import {
   RotateCcw,
   Search,
@@ -364,7 +365,7 @@ export default function GarmentReturnInspectionPage() {
         return next;
       });
     } catch (err) {
-      console.error('Lỗi tải danh sách chờ phân loại:', err);
+      toastError(extractErrorMessage(err, 'Không thể tải danh sách đơn hoàn chờ kiểm định.'));
     } finally {
       setLoadingPending(false);
     }

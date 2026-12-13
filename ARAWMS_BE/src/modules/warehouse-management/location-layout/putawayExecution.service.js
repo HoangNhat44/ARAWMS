@@ -23,6 +23,7 @@ import SystemLog from '../../../models/SystemLog.model.js';
 import { publishRealtime } from '../../../common/services/realtime.js';
 import { notifyWorkflow, ROLE_PAGES } from '../../../common/services/workflowNotify.js';
 import { code128DataUrl } from '../../../common/services/codeImageRenderer.js';
+import { assertWarehouseUnlockedForStocktake } from '../../../common/services/stocktakeLockGuard.js';
 import { remainingQuantity } from './allocation.service.js';
 
 /**
@@ -262,6 +263,7 @@ export async function scanPutawayUnit(user, allocationId, lineId, input) {
   try {
     let result;
     await session.withTransaction(async () => {
+      await assertWarehouseUnlockedForStocktake('FINISHED_GOODS', 'xếp thành phẩm lên kệ', session);
       const allocation = await PutawayAllocation.findOne({ _id: allocationId,
         status: 'CONFIRMED' }).session(session);
       const lineIndex = allocation?.lines.findIndex((item) => id(item.lineId) === id(lineId));
@@ -420,6 +422,7 @@ export async function bulkPlaceUnits(user, receiptId, input = {}) {
   let outcome;
   try {
     await session.withTransaction(async () => {
+      await assertWarehouseUnlockedForStocktake('FINISHED_GOODS', 'xếp hàng loạt thành phẩm lên kệ', session);
       const allocations = await PutawayAllocation.find({ sourceReceiptId: receiptId, status: 'CONFIRMED' })
         .sort({ confirmedAt: 1, _id: 1 }).session(session);
       if (!allocations.length) fail('RECEIPT_NOT_ASSIGNED', 'Phiếu chưa có hàng được giao xếp', 404);
@@ -502,6 +505,7 @@ export async function resolvePutawayShortage(user, allocationId, lineId, accept)
   let reporterId = null;
   try {
     await session.withTransaction(async () => {
+      await assertWarehouseUnlockedForStocktake('FINISHED_GOODS', 'xếp thành phẩm lên kệ', session);
       const allocation = await PutawayAllocation.findOne({ _id: allocationId,
         status: 'CONFIRMED' }).session(session);
       const index = allocation?.lines.findIndex((line) => id(line.lineId) === id(lineId));

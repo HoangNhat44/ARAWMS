@@ -12,6 +12,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { extractErrorMessage, toastWarning } from '../../utils/globalToast';
 import { Card, Form, InputGroup, Button, Badge, Alert, Row, Col, ListGroup, CloseButton, Stack } from 'react-bootstrap';
 import { sellerService } from '../../services/sellerService';
 import { SkeletonBlock } from '../common/Skeleton';
@@ -69,7 +70,7 @@ const CustomerProfilePanel = ({ customer, conversationId, onCustomerUpdated }) =
         if (onCustomerUpdated) onCustomerUpdated(res.data);
       }
     } catch (err) {
-      console.warn('Lỗi gắn nhãn nhanh:', err.message);
+      toastWarning(extractErrorMessage(err, 'Không thể gắn nhãn nhanh cho khách hàng.'));
     } finally {
       setSaving(false);
     }
@@ -115,7 +116,7 @@ const CustomerProfilePanel = ({ customer, conversationId, onCustomerUpdated }) =
         setInteractionHistory(res.data || []);
       }
     } catch (err) {
-      console.warn('Lỗi tải lịch sử tương tác:', err.message);
+      toastWarning(extractErrorMessage(err, 'Không thể tải lịch sử tương tác khách hàng.'));
     } finally {
       setLoadingHistory(false);
     }

@@ -13,6 +13,7 @@ import WarehouseLayout from '../../../models/WarehouseLayout.model.js';
 import RawMaterial from '../../../models/RawMaterial.model.js';
 import Sku from '../../../models/Sku.model.js';
 import { notifyStocktakeScheduled, publishStocktakeChanged } from './stocktakeNotice.service.js';
+import { autoCloseExpiredStocktakeSessions } from '../../../common/services/stocktakeExpiry.service.js';
 import { createNotification } from '../../notifications/notification.service.js';
 import User from '../../../models/User.model.js';
 
@@ -41,7 +42,15 @@ function validate(input, { allowUnchangedPastStart = false } = {}) {
   fail(input.scopeType !== 'ITEM' || mongoose.isValidObjectId(input.itemId), 'Chọn mặt hàng cần kiểm kê');
   fail(['ONCE', 'WEEKLY', 'MONTHLY', 'QUARTERLY'].includes(input.recurrence), 'Chọn thời gian kiểm');
   fail(input.recurrence !== 'WEEKLY' || Number.isInteger(Number(input.weekday)) && input.weekday >= 0 && input.weekday <= 6, 'Chọn thứ trong tuần');
-  fail(input.recurrence !== 'MONTHLY' || input.monthEnd === true || Number(input.monthDay) >= 1 && Number(input.monthDay) <= 31, 'Chọn ngày trong tháng');
+  if (input.recurrence === 'MONTHLY') {
+    const hasMonthDay = input.monthDay !== undefined && input.monthDay !== null && String(input.monthDay).trim() !== '';
+    const monthDayNum = Number(input.monthDay);
+    fail(
+      (input.monthEnd === true && !hasMonthDay) ||
+      (hasMonthDay && Number.isInteger(monthDayNum) && monthDayNum >= 1 && monthDayNum <= 31),
+      'Ngày trong tháng phải là số nguyên từ 1 đến 31'
+    );
+  }
   fail(input.recurrence !== 'QUARTERLY' || [1, 2, 3].includes(Number(input.quarterMonth)), 'Chọn tháng trong quý');
   const startDate = asDate(input.startDate);
   fail(startDate && /^([01]\d|2[0-3]):[0-5]\d$/.test(input.startTime || ''), 'Chọn ngày bắt đầu và giờ');
@@ -144,6 +153,7 @@ async function validateAssignees(config) {
 }
 // UC-070 - Xem danh sách lịch và phiên kiểm kê
 export async function listStocktake(query = {}) {
+  await autoCloseExpiredStocktakeSessions();
   const [sessions, schedules] = await Promise.all([
     // UC-069 - [CẬP NHẬT LỊCH KIỂM KÊ] Bỏ các phiên đã xóa mềm (phiên tự sinh bị thay khi sửa lịch định kỳ)
     StocktakeSession.find({ isDeleted: { $ne: true }, ...(query.tab === 'reports' ? { status: { $nin: ['WAITING', 'FROZEN_COUNTING'] } } : {}) }).sort({ scheduledAt: -1, createdAt: -1 }).limit(300).populate('inspectorId', 'fullName employeeCode').lean(),
@@ -156,13 +166,22 @@ async function addSession(config, scheduleId = null, occurrenceKey = null) {
   const scopeLocationIds = await resolveScope(config);
   const scheduledAt = new Date(`${new Date(config.startDate).toISOString().slice(0, 10)}T${config.startTime}:00+07:00`);
   const sessionCode = await CounterSequence.getNextSequence('STOCKTAKE_SESSION', 'KK', 6);
-  return StocktakeSession.create({ sessionCode, name: config.name, scheduleId, occurrenceKey,
+  const createdSession = await StocktakeSession.create({ sessionCode, name: config.name, scheduleId, occurrenceKey,
     warehouseType: config.warehouseType, scopeType: config.scopeType, zoneCode: config.zoneCode,
     rackId: config.rackId, itemType: config.itemType, itemId: config.itemId,
     scopeLocationIds, createdByManagerId: config.createdByUserId, inspectorId: config.inspectorId,
     approverId: config.approverId, instructions: config.instructions, scheduledAt,
     dueAt: new Date(scheduledAt.getTime() + config.durationHours * 3600000),
     status: 'WAITING', totalItemsExpected: 0 });
+  // Tự động đóng băng toàn bộ ô kệ thuộc phạm vi phiên kiểm kê ngay khi khởi tạo
+  const freezeFilter = scopeLocationIds.length > 0
+    ? { _id: { $in: scopeLocationIds }, isDeleted: { $ne: true } }
+    : {
+        ...(config.warehouseType !== 'ALL' ? { warehouseType: config.warehouseType } : {}),
+        isDeleted: { $ne: true },
+      };
+  await WarehouseLocation.updateMany(freezeFilter, { $set: { isFrozenForStocktake: true } });
+  return createdSession;
 }
 // UC-068 - Tạo lệnh kiểm kê: một lần (tạo phiên ngay) hoặc lịch định kỳ
 export async function createStocktake(input, user) {
@@ -210,8 +229,32 @@ export async function setStocktakeSchedule(idValue, input, user) {
   fail(result, 'Lịch đã thay đổi, hãy tải lại', 'VERSION_CONFLICT', 409);
   // UC-069 - [CẬP NHẬT LỊCH KIỂM KÊ] Phiên đã sinh từ lịch mà còn chờ và chưa tới giờ: hủy, xóa mềm và bỏ occurrenceKey để sinh lại theo cấu hình mới;
   // phiên đã tới giờ hoặc đã kiểm giữ nguyên.
+  const pendingSessions = await StocktakeSession.find({
+    scheduleId: result._id,
+    status: 'WAITING',
+    scheduledAt: { $gt: new Date() },
+  }).select('_id warehouseType scopeLocationIds').lean();
+
   await StocktakeSession.updateMany({ scheduleId: result._id, status: 'WAITING', scheduledAt: { $gt: new Date() } },
     { $set: { status: 'CANCELLED', isDeleted: true, deletedAt: new Date() }, $unset: { occurrenceKey: 1 } });
+
+  for (const cancelledSess of pendingSessions) {
+    const otherActive = await StocktakeSession.exists({
+      _id: { $ne: cancelledSess._id },
+      status: { $in: ['WAITING', 'FROZEN_COUNTING'] },
+      ...(cancelledSess.warehouseType !== 'ALL' ? { warehouseType: { $in: [cancelledSess.warehouseType, 'ALL'] } } : {}),
+      isDeleted: { $ne: true },
+    });
+    if (!otherActive) {
+      const unfreezeFilter = Array.isArray(cancelledSess.scopeLocationIds) && cancelledSess.scopeLocationIds.length > 0
+        ? { _id: { $in: cancelledSess.scopeLocationIds } }
+        : {
+            ...(cancelledSess.warehouseType !== 'ALL' ? { warehouseType: cancelledSess.warehouseType } : {}),
+            isFrozenForStocktake: true,
+          };
+      await WarehouseLocation.updateMany(unfreezeFilter, { $set: { isFrozenForStocktake: false } });
+    }
+  }
   await generateScheduledSessions({ _id: result._id });
   return result;
 }
@@ -278,6 +321,31 @@ export async function updateStocktakeSession(idValue, input, user) {
     scheduledAt: { $gt: new Date() } },
   { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) }, { new: true, runValidators: true });
   fail(session, 'Phiên kiểm kê đã thay đổi hoặc đã tới giờ thực hiện, hãy tải lại', 'VERSION_CONFLICT', 409);
+
+  // Mở băng các ô kệ thuộc phạm vi cũ (nếu không còn phiên kiểm kê active khác) và đóng băng phạm vi mới
+  const otherActiveOld = await StocktakeSession.exists({
+    _id: { $ne: session._id },
+    status: { $in: ['WAITING', 'FROZEN_COUNTING'] },
+    ...(existing.warehouseType !== 'ALL' ? { warehouseType: { $in: [existing.warehouseType, 'ALL'] } } : {}),
+    isDeleted: { $ne: true },
+  });
+  if (!otherActiveOld) {
+    const oldUnfreezeFilter = Array.isArray(existing.scopeLocationIds) && existing.scopeLocationIds.length > 0
+      ? { _id: { $in: existing.scopeLocationIds } }
+      : {
+          ...(existing.warehouseType !== 'ALL' ? { warehouseType: existing.warehouseType } : {}),
+          isFrozenForStocktake: true,
+        };
+    await WarehouseLocation.updateMany(oldUnfreezeFilter, { $set: { isFrozenForStocktake: false } });
+  }
+  const newFreezeFilter = scopeLocationIds.length > 0
+    ? { _id: { $in: scopeLocationIds }, isDeleted: { $ne: true } }
+    : {
+        ...(config.warehouseType !== 'ALL' ? { warehouseType: config.warehouseType } : {}),
+        isDeleted: { $ne: true },
+      };
+  await WarehouseLocation.updateMany(newFreezeFilter, { $set: { isFrozenForStocktake: true } });
+
   // Gửi lại lịch mới cho nhân viên kỹ thuật được giao và nhân viên kho.
   await notifyStocktakeScheduled(session, user);
   return session;
@@ -297,6 +365,22 @@ export async function cancelStocktakeSession(idValue, input, user) {
   const session = await StocktakeSession.findOneAndUpdate({ _id: idValue, status: 'WAITING', scheduledAt: { $gt: new Date() } },
     { $set: { status: 'CANCELLED' } }, { new: true });
   fail(session, 'Phiên kiểm kê đã tới giờ thực hiện hoặc đã bắt đầu kiểm, hãy tải lại', 'VERSION_CONFLICT', 409);
+  // Mở khóa các ô kệ trong phạm vi nếu không còn phiên kiểm kê nào khác đang mở cho loại kho này
+  const otherActive = await StocktakeSession.exists({
+    _id: { $ne: session._id },
+    warehouseType: { $in: [session.warehouseType, 'ALL'] },
+    status: { $in: ['WAITING', 'FROZEN_COUNTING'] },
+    isDeleted: { $ne: true },
+  });
+  if (!otherActive) {
+    const unfreezeFilter = Array.isArray(session.scopeLocationIds) && session.scopeLocationIds.length > 0
+      ? { _id: { $in: session.scopeLocationIds }, isDeleted: { $ne: true } }
+      : {
+          ...(session.warehouseType !== 'ALL' ? { warehouseType: session.warehouseType } : {}),
+          isDeleted: { $ne: true },
+        };
+    await WarehouseLocation.updateMany(unfreezeFilter, { $set: { isFrozenForStocktake: false } });
+  }
   if (session.inspectorId) {
     await createNotification({ type: 'STOCKTAKE_SCHEDULED', priority: 'NORMAL', senderUserId: user?._id, senderRole: user?.roleCode,
       recipientRole: 'GARMENT_TECHNICIAN', recipientUserId: session.inspectorId, targetUrl: '/garment/stocktake-execution',
@@ -394,10 +478,15 @@ export async function generateScheduledSessions(filter = {}, now = new Date()) {
   return { created };
 }
 
-/** UC-068 - [CẬP NHẬT LỊCH KIỂM KÊ] Chạy sinh phiên từ lịch định kỳ ngay khi server khởi động và sau đó mỗi 15 phút. */
+/** UC-068 - [CẬP NHẬT LỊCH KIỂM KÊ] Chạy sinh phiên từ lịch định kỳ ngay khi server khởi động và sau đó mỗi 15 phút; đồng thời tự động kết thúc các đợt kiểm kê quá hạn mỗi 1 phút. */
 export function startStocktakeScheduleRunner() {
-  const run = () => generateScheduledSessions()
+  const runSchedule = () => generateScheduledSessions()
     .catch((error) => console.error('[stocktake] Lỗi sinh phiên từ lịch định kỳ:', error?.message));
-  run();
-  return setInterval(run, SCHEDULE_RUN_INTERVAL_MS);
+  const runExpiry = () => autoCloseExpiredStocktakeSessions()
+    .catch((error) => console.error('[stocktake] Lỗi tự động kết thúc phiên kiểm kê quá hạn:', error?.message));
+  runExpiry();
+  runSchedule();
+  const expiryTimer = setInterval(runExpiry, 60 * 1000);
+  const scheduleTimer = setInterval(runSchedule, SCHEDULE_RUN_INTERVAL_MS);
+  return { expiryTimer, scheduleTimer };
 }

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import CurrencyInput from '../../components/common/CurrencyInput.jsx';
+import { notifyFeedback, toastWarning } from '../../utils/globalToast';
 import {
   FileText,
   Plus,
@@ -34,7 +35,7 @@ import {
   Check,
 } from 'lucide-react';
 import accountantProcurementApi from '../../services/accountantProcurementApi.js';
-import { validatePaymentVoucherForm } from '../../utils/procurementValidation.js';
+import { validatePaymentVoucherForm, validateBankAccountNo, validateVnPhone } from '../../utils/procurementValidation.js';
 import AccountantRefundRequestsPanel from '../../components/accountant/AccountantRefundRequestsPanel.jsx';
 import AccountantDirectInboundPaymentsPanel from '../../components/accountant/AccountantDirectInboundPaymentsPanel.jsx';
 import './paymentVoucher.css';
@@ -314,7 +315,7 @@ const PaymentVoucherPage = () => {
   const [contracts, setContracts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState(null);
+  const setFeedback = notifyFeedback;
 
   // Filters
   const [searchTerm, setSearchTerm] = useState('');
@@ -446,7 +447,6 @@ const PaymentVoucherPage = () => {
         }
       }
     } catch (err) {
-      console.error(err);
       setFeedback({
         type: 'error',
         text: err.response?.data?.message || 'Không thể tải danh sách phiếu chi tiền.',
@@ -925,8 +925,7 @@ const PaymentVoucherPage = () => {
           supportingDocuments: [...prev.supportingDocuments, ...readyDocs],
         }));
       }
-    } catch (err) {
-      console.error('Lỗi xử lý tệp:', err);
+    } catch {
       setFeedback({ type: 'error', text: 'Có lỗi xảy ra khi nén hoặc tải ảnh lên.' });
     }
 
@@ -1009,7 +1008,6 @@ const PaymentVoucherPage = () => {
         setActiveTab('VOUCHER_LIST');
       }
     } catch (err) {
-      console.error(err);
       setFeedback({
         type: 'error',
         text: err.response?.data?.message || `Có lỗi xảy ra khi tạo ${isCashIn ? 'phiếu thu' : 'phiếu chi'}.`,
@@ -1035,7 +1033,6 @@ const PaymentVoucherPage = () => {
         setSelectedVoucherForDetail(res.data);
       }
     } catch (err) {
-      console.error(err);
       setFeedback({
         type: 'error',
         text: err.response?.data?.message || 'Không thể xác nhận phiếu chi.',
@@ -1078,7 +1075,6 @@ const PaymentVoucherPage = () => {
         setSelectedVoucherForDetail(res.data);
       }
     } catch (err) {
-      console.error(err);
       setFeedback({
         type: 'error',
         text: err.response?.data?.message || 'Không thể xác nhận chi tiền.',
@@ -1100,7 +1096,7 @@ const PaymentVoucherPage = () => {
     e.preventDefault();
     if (!cancelModalVoucher) return;
     if (!cancellationReason.trim()) {
-      alert('Vui lòng nhập lý do hủy phiếu chi.');
+      toastWarning('Vui lòng nhập lý do hủy phiếu chi.');
       return;
     }
     const voucherId = cancelModalVoucher._id || cancelModalVoucher.id;
@@ -1120,7 +1116,6 @@ const PaymentVoucherPage = () => {
         setSelectedVoucherForDetail(res.data);
       }
     } catch (err) {
-      console.error(err);
       setFeedback({
         type: 'error',
         text: err.response?.data?.message || 'Không thể hủy phiếu chi.',
@@ -1313,20 +1308,6 @@ const PaymentVoucherPage = () => {
           )}
         </div>
       </section>
-
-      {/* Thông báo Feedback */}
-      {feedback && (
-        <div className={`wms-feedback-banner ${feedback.type}`} role="alert">
-          <span>{feedback.text}</span>
-          <button
-            type="button"
-            className="wms-btn wms-btn-default wms-btn-sm"
-            onClick={() => setFeedback(null)}
-          >
-            Đóng
-          </button>
-        </div>
-      )}
 
       {/* Tabs Navigation */}
       <div className="wms-tabs-bar" role="tablist">
@@ -2234,16 +2215,31 @@ const PaymentVoucherPage = () => {
                 <input
                   id="pv-rec-phone"
                   type="tel"
-                  className="wms-input"
+                  inputMode="tel"
+                  maxLength={15}
+                  className={`wms-input ${formErrors.recipientPhone ? 'wms-input-error' : ''}`}
                   placeholder="0912345678"
                   value={voucherForm.recipient.phone}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const phoneErr = validateVnPhone(val, {
+                      required: false,
+                      allowHotline: true,
+                      label: 'Số điện thoại liên hệ',
+                    });
+                    setFormErrors((prev) => {
+                      const n = { ...prev };
+                      if (phoneErr) n.recipientPhone = phoneErr;
+                      else delete n.recipientPhone;
+                      return n;
+                    });
                     setVoucherForm((prev) => ({
                       ...prev,
-                      recipient: { ...prev.recipient, phone: e.target.value },
-                    }))
-                  }
+                      recipient: { ...prev.recipient, phone: val },
+                    }));
+                  }}
                 />
+                {formErrors.recipientPhone && <span className="wms-error-text">{formErrors.recipientPhone}</span>}
               </div>
 
               <div className="wms-form-group">
@@ -2316,18 +2312,26 @@ const PaymentVoucherPage = () => {
                     <input
                       id="pv-bank-no"
                       type="text"
+                      inputMode="numeric"
+                      maxLength={20}
                       className={`wms-input ${formErrors.accountNo ? 'wms-input-error' : ''}`}
-                      placeholder="Nhập số tài khoản..."
+                      placeholder="6 - 20 chữ số (VD: 0123456789)"
                       value={voucherForm.bankInfo.accountNo}
                       onChange={(e) => {
+                        const val = e.target.value;
+                        const accErr = validateBankAccountNo(val, {
+                          required: voucherForm.paymentMethod === 'BANK_TRANSFER',
+                          label: 'Số tài khoản ngân hàng',
+                        });
                         setFormErrors((prev) => {
                           const n = { ...prev };
-                          delete n.accountNo;
+                          if (accErr) n.accountNo = accErr;
+                          else delete n.accountNo;
                           return n;
                         });
                         setVoucherForm((prev) => ({
                           ...prev,
-                          bankInfo: { ...prev.bankInfo, accountNo: e.target.value },
+                          bankInfo: { ...prev.bankInfo, accountNo: val },
                         }));
                       }}
                     />

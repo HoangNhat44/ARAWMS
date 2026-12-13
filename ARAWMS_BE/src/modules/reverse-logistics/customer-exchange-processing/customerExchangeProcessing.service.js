@@ -17,6 +17,7 @@ import Sku from '../../../models/Sku.model.js';
 import CounterSequence from '../../../models/CounterSequence.model.js';
 import SystemLog from '../../../models/SystemLog.model.js';
 import { ghnService } from '../../ghn/ghn.service.js';
+import { assertWarehouseUnlockedForStocktake } from '../../../common/services/stocktakeLockGuard.js';
 
 /**
  * Ghi SystemLog kiểm toán nội bộ cho thao tác tạo đơn đổi sản phẩm mới.
@@ -58,11 +59,16 @@ const recordSystemLog = async ({ actor, majorFeature, subFeature, action, target
  * @businessRule GBR-13 Tạo mã vận đơn GHN mới độc lập cho kiện hàng đổi
  */
 export const createExchangeOrder = async (rmaId, exchangeData, user, req) => {
+  await assertWarehouseUnlockedForStocktake('FINISHED_GOODS', 'tạo đơn đổi hàng');
   const { newItems, shippingRecipient } = exchangeData;
 
   const rma = await ReturnRequest.findById(rmaId);
   if (!rma) {
     throw new Error('Phiếu RMA không tồn tại');
+  }
+
+  if (['REJECTED', 'COMPLETED', 'CANCELLED'].includes(rma.status)) {
+    throw new Error(`Không thể tạo đơn đổi hàng cho phiếu RMA đang ở trạng thái "${rma.status}".`);
   }
 
   if (rma.returnType !== 'EXCHANGE_PRODUCT') {
@@ -81,9 +87,10 @@ export const createExchangeOrder = async (rmaId, exchangeData, user, req) => {
   const processedItems = [];
 
   for (const item of newItems) {
-    const sku = await Sku.findById(item.skuId);
-    if (!sku || !sku.isActive) {
-      throw new Error(`Sản phẩm SKU ${item.skuId} không tồn tại hoặc đã ngừng kinh doanh`);
+    const sku = await Sku.findOne({ _id: item.skuId, isDeleted: { $ne: true } })
+      .populate('productId', 'isActive productCode productName');
+    if (!sku || !sku.isActive || (sku.productId && sku.productId.isActive === false)) {
+      throw new Error(`Sản phẩm SKU ${sku?.skuCode || item.skuId} không tồn tại hoặc đã ngừng kinh doanh`);
     }
 
     const available = (sku.onHandQty || 0) - (sku.reservedQty || 0);

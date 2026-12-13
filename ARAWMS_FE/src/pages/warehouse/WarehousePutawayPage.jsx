@@ -5,6 +5,7 @@
  * Mô tả: UC-056, UC-063, UC-064, UC-057 - Hướng dẫn Nhân viên kho từ phân bổ đã xác nhận qua các bước quét mã vị trí và barcode sản phẩm để xếp hàng lên kệ. Hiển thị tiến độ do máy chủ xác nhận và giữ requestId cố định khi gửi lại sau lỗi mạng.
  */
 import React, { useEffect, useRef, useState } from 'react';
+import { toastError, toastSuccess } from '../../utils/globalToast';
 import { Link } from 'react-router-dom';
 import { Package, RefreshCw, Search, Shirt } from 'lucide-react';
 import { warehousePutawayService as api } from '../../services/warehousePutawayService';
@@ -38,8 +39,8 @@ function FinishedGoodsPutawayPanel() {
   const [loading, setLoading] = useState(true);
   const [verifiedLocation, setVerifiedLocation] = useState('');
   const [manualCode, setManualCode] = useState('');
-  const [notice, setNotice] = useState('');
-  const [error, setError] = useState('');
+  const setNotice = (msg) => { if (msg) toastSuccess(msg); };
+  const setError = (msg) => { if (msg) toastError(msg); };
   const [busy, setBusy] = useState(false);
   const [printingReceiptId, setPrintingReceiptId] = useState('');
   const [printDialog, setPrintDialog] = useState(null);
@@ -367,10 +368,6 @@ function FinishedGoodsPutawayPanel() {
         </button>
       </div>
     </header>
-    {error && <div className="putaway-toast putaway-toast-error" role="alert">{error}
-      <button type="button" aria-label="Đóng thông báo lỗi" onClick={() => setError('')}>×</button></div>}
-    {notice && <div className="putaway-toast" role="status">{notice}
-      <button type="button" aria-label="Đóng thông báo" onClick={() => setNotice('')}>×</button></div>}
 
     {lastPrinted && !bulk && <div className="putaway-bulk-bar" role="status">
       <span>Vừa in <strong>{lastPrinted.barcodes.length} tem</strong> của phiếu {lastPrinted.receipt.code}. Dán tem xong, đặt hàng lên kệ rồi quét mã ô một lần.</span>

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { notifyFeedback } from '../../utils/globalToast';
 import { useSearchParams, Link } from 'react-router-dom';
 import { formatMaterialUnit } from '../../utils/materialUnits';
 import { extractInboundLineRolls } from '../../utils/fabricRollDisplay';
@@ -386,7 +387,7 @@ const InboundPlanningPage = () => {
   const [contracts, setContracts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState(null);
+  const setFeedback = notifyFeedback;
   const [reportingOwner, setReportingOwner] = useState(false);
 
   // [UC-041] Report Contract Deviation - Trình báo biên bản sai lệch KCS lên Chủ sở hữu (Owner)
@@ -1028,7 +1029,6 @@ const InboundPlanningPage = () => {
         }));
       }
     } catch (err) {
-      console.error('Lỗi xử lý ảnh:', err);
       setFeedback({ type: 'error', text: 'Có lỗi xảy ra khi nén hoặc tải ảnh lên.' });
     }
 
@@ -1063,8 +1063,8 @@ const InboundPlanningPage = () => {
         if (Array.isArray(versions) && versions.length > 0) {
           setPlanVersions(versions);
         }
-      } catch (err) {
-        console.warn('Lấy chi tiết kế hoạch qua API không thành công, hiển thị bản ghi đã tải:', err);
+      } catch {
+        // Giữ dữ liệu kế hoạch đã tải trên bảng
       }
     }
   };
@@ -1080,8 +1080,8 @@ const InboundPlanningPage = () => {
         if (full) {
           setSelectedPlanForDetail(full);
         }
-      } catch (e) {
-        console.warn('Lỗi tải chi tiết phiên bản:', e);
+      } catch {
+        // Bỏ qua nếu không tải được chi tiết phiên bản phụ
       }
     }
   };
@@ -1113,8 +1113,8 @@ const InboundPlanningPage = () => {
         if (detail && Array.isArray(detail.contractedMaterials) && detail.contractedMaterials.length > 0) {
           targetContract = detail;
         }
-      } catch (err) {
-        console.warn('Không thể tải chi tiết hợp đồng cho kế hoạch:', err);
+      } catch {
+        // Giữ dữ liệu hợp đồng đã tải sẵn trên kế hoạch
       }
     }
 
@@ -1589,19 +1589,6 @@ const InboundPlanningPage = () => {
           </button>
         </div>
       </section>
-
-      {feedback && (
-        <div className={`wms-feedback-banner ${feedback.type}`} role="alert">
-          <span>{feedback.text}</span>
-          <button
-            type="button"
-            className="wms-btn wms-btn-default wms-btn-sm"
-            onClick={() => setFeedback(null)}
-          >
-            Đóng
-          </button>
-        </div>
-      )}
 
       {/* KPI Summary Strip */}
       <section className="wms-kpi-strip" aria-label="Thống kê kế hoạch tiếp nhận">

@@ -43,12 +43,46 @@ export const finishedGoodsOffline = {
     await store.remove('drafts', ownerId, ownKey('draft', direction));
     notify();
   },
+  /** Removes one queued confirmation record (used when discarding a failed/REVIEW submission). */
+  async removeConfirmation(ownerId, operationId) {
+    if (!ownerId || !operationId) return;
+    await store.remove('operations', ownerId, ownKey('confirmation', operationId));
+    await store.remove('operations', ownerId, operationId).catch(() => {});
+    notify();
+  },
+  /** Clears stale REVIEW confirmation entries for a direction so failed retries never pile up. */
+  async clearReviewConfirmations(ownerId, direction) {
+    if (!ownerId) return;
+    const all = await this.confirmations(ownerId);
+    for (const item of all) {
+      if (item.status === 'REVIEW' && (!direction || item.payload?.direction === direction)) {
+        await store.remove('operations', ownerId, ownKey('confirmation', item.operationId));
+        await store.remove('operations', ownerId, item.operationId).catch(() => {});
+      }
+    }
+    notify();
+  },
   /** Fixes one confirmed payload to one ID so retries cannot submit altered stock movements. */
   async queueConfirmation(ownerId, payload) {
     const operationId = payload.confirmationKey;
     const key = ownKey('confirmation', operationId);
     const prior = await store.get('operations', ownerId, key);
     if (prior) {
+      if (prior.status === 'REVIEW') {
+        const updated = {
+          ...prior,
+          payload,
+          status: 'PENDING',
+          retryCount: 0,
+          lastError: '',
+          errorCode: '',
+          nextRetryAt: null,
+          updatedAt: Date.now(),
+        };
+        await store.put('operations', ownerId, key, updated);
+        notify();
+        return updated;
+      }
       if (JSON.stringify(prior.payload) !== JSON.stringify(payload))
         throw new Error('Mã xác nhận đã gắn với nội dung khác. Hãy đối chiếu phiếu trước khi tiếp tục.');
       return prior;

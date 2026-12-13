@@ -14,6 +14,7 @@ import { useRealtimeRefresh } from '../../hooks/useRealtimeRefresh';
 // Khung căn lề chuẩn của trang kho (lề theo tỷ lệ màn hình, rộng tối đa 1440px)
 import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
 import WarehousePageTitle from '../../components/warehouse/WarehousePageTitle';
+import { toastError, toastSuccess } from '../../utils/globalToast';
 
 // Loại mặt hàng kiểm kê theo loại kho; ngày hôm nay; form trống mặc định
 const itemTypeForWarehouse = (warehouseType) => warehouseType === 'FINISHED_GOODS' ? 'SKU' : 'RAW_MATERIAL';
@@ -57,8 +58,12 @@ export default function StocktakePage() {
   const [form, setForm] = useState(empty);
   // null = tạo mới; { kind: 'schedule' | 'session', id, version?, updatedAt?, originalStartDate } = đang sửa.
   const [editing, setEditing] = useState(null);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [error, setErrorState] = useState('');
+  const setError = useCallback((msg) => {
+    setErrorState(msg || '');
+    if (msg) toastError(msg);
+  }, []);
+  const setNotice = useCallback((msg) => { if (msg) toastSuccess(msg); }, []);
   const [busy, setBusy] = useState(false);
   // Tự tải lại khi role khác thay đổi dữ liệu liên quan (không cần reload trang)
   useRealtimeRefresh(['arawms-stocktake-realtime'], () => load());
@@ -93,6 +98,14 @@ export default function StocktakePage() {
   async function submit(event) {
     event.preventDefault(); setError('');
     const keepsPastStart = editing && form.startDate === editing.originalStartDate;
+    if (form.recurrence === 'MONTHLY') {
+      const hasMonthDay = form.monthDay !== '' && form.monthDay !== null && form.monthDay !== undefined;
+      const md = Number(form.monthDay);
+      if ((!form.monthEnd && !hasMonthDay) || (hasMonthDay && (!Number.isInteger(md) || md < 1 || md > 31))) {
+        setError('Ngày trong tháng phải là số nguyên từ 1 đến 31.');
+        return;
+      }
+    }
     if (form.startDate < localDate() && !keepsPastStart) { setError('Ngày bắt đầu không được ở trong quá khứ.'); return; }
     if (form.endDate && form.endDate < form.startDate) { setError('Ngày kết thúc phải từ ngày bắt đầu trở đi.'); return; }
     if (!form.endTime || form.endTime <= form.startTime) { setError('Giờ kết thúc phải sau giờ bắt đầu (trong cùng ngày).'); return; }
@@ -174,7 +187,6 @@ export default function StocktakePage() {
   return <main className="stocktake-page" style={PAGE_CONTAINER_STYLE}>
     <header className="wms-page-header"><div><nav><Link to="/">Trang chủ</Link> / Kiểm kê kho</nav><WarehousePageTitle icon="stocktake" eyebrow="VẬN HÀNH KHO / KIỂM KÊ" title="Kiểm kê kho" /></div><div className="stocktake-actions"><span>Kho nguyên phụ liệu và thành phẩm</span>
         <button onClick={() => load().catch((e) => setError(e.message))}>Làm mới</button>{canManageStocktake && <button className="primary" disabled={busy} onClick={openCreate}>Tạo lệnh kiểm kê</button>}</div></header>
-    {error && !open && <p className="stocktake-error" role="alert">{error}</p>}{notice && <p className="stocktake-notice">{notice}</p>}
     <nav className="stocktake-tabs"><button className={tab === 'sessions' ? 'active' : ''} onClick={() => setTab('sessions')}>Phiên kiểm kê</button>
       <button className={tab === 'schedules' ? 'active' : ''} onClick={() => setTab('schedules')}>Lịch định kỳ</button>
       <button className={tab === 'reports' ? 'active' : ''} onClick={() => setTab('reports')}>Báo cáo</button></nav>
@@ -198,17 +210,22 @@ export default function StocktakePage() {
       <header><div><h2>{editing?.kind === 'schedule' ? 'Sửa lịch định kỳ' : editing?.kind === 'session' ? 'Sửa phiên kiểm kê' : 'Tạo lệnh kiểm kê'}</h2><p>Chọn phạm vi, thời gian và người phụ trách.</p></div><button type="button" aria-label="Đóng" onClick={closeForm}>×</button></header>
       {/* Lỗi khi lưu phải hiện trong modal, nếu không sẽ bị lớp phủ che mất. */}
       {error && <p className="stocktake-error" role="alert" style={{ margin: '0 1.25rem' }}>{error}</p>}
-      <div className="stocktake-form-body"><section className="stocktake-card"><label className="wide">Tên lệnh *<input required minLength="2" maxLength="160" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-        <label className="wide">Phạm vi kiểm kê *<select required value={form.scopeType} onChange={(e) => { const scopeType = e.target.value; setForm({ ...form, scopeType, warehouseType: scopeType === 'WAREHOUSE' ? 'ALL' : '', itemType: '', zoneCode: '', rackId: '', itemId: '' }); }}><option value="">Chọn chính xác phạm vi</option><option value="WAREHOUSE">Toàn kho (nguyên phụ liệu + thành phẩm)</option><option value="ZONE">Một khu</option><option value="RACK">Một kệ</option></select></label>
+      <div className="stocktake-form-body"><section className="stocktake-card"><label className="wide">Tên lệnh *<input required minLength="2" maxLength="160" placeholder="VD: Kiểm kê định kỳ tuần 2 tháng 12" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+        <label>Phạm vi kiểm kê *<select required value={form.scopeType} onChange={(e) => { const scopeType = e.target.value; setForm({ ...form, scopeType, warehouseType: scopeType === 'WAREHOUSE' ? 'ALL' : '', itemType: '', zoneCode: '', rackId: '', itemId: '' }); }}><option value="">Chọn chính xác phạm vi</option><option value="WAREHOUSE">Toàn kho (nguyên phụ liệu + thành phẩm)</option><option value="ZONE">Một khu</option><option value="RACK">Một kệ</option></select></label>
+        <label>Tần suất kiểm kê *<select value={form.recurrence} disabled={editing?.kind === 'session'} onChange={(e) => setForm({ ...form, recurrence: e.target.value })}>{editing?.kind !== 'schedule' && <option value="ONCE">Một lần</option>}<option value="WEEKLY">Hằng tuần</option><option value="MONTHLY">Hằng tháng</option><option value="QUARTERLY">Mỗi quý</option></select></label>
         {['ZONE', 'RACK', 'ITEM'].includes(form.scopeType) && <label>Loại kho *<select required value={form.warehouseType} onChange={(e) => setForm({ ...form, warehouseType: e.target.value, itemType: itemTypeForWarehouse(e.target.value), zoneCode: '', rackId: '', itemId: '' })}><option value="">Chọn kho nguyên phụ liệu hoặc thành phẩm</option>{options.warehouses.map((warehouse) => <option key={warehouse.code} value={warehouse.code}>{warehouse.name}</option>)}</select></label>}
         {form.scopeType === 'ZONE' && <label>Khu *<select required value={form.zoneCode} onChange={(e) => setForm({ ...form, zoneCode: e.target.value })}><option value="">Chọn khu</option>{zones.map((zone) => <option key={zone}>{zone}</option>)}</select></label>}
         {form.scopeType === 'RACK' && <label>Kệ *<select required value={form.rackId} onChange={(e) => { const rack = racks.find((item) => String(item.id) === e.target.value); setForm({ ...form, rackId: e.target.value, zoneCode: rack?.zoneCode || '' }); }}><option value="">Chọn kệ</option>{racks.map((rack) => <option key={String(rack.id)} value={String(rack.id)}>{rack.zoneCode} · {rack.code} · {rack.floors} tầng × {rack.binsPerFloor} ô</option>)}</select></label>}
         {form.scopeType === 'ITEM' && <label>Mặt hàng *<select required value={form.itemId} onChange={(e) => setForm({ ...form, itemId: e.target.value })}><option value="">Chọn mặt hàng</option>{items.map((item) => <option key={item._id} value={item._id}>{item.materialCode || item.skuCode} · {item.materialName || item.productName}</option>)}</select></label>}
-        <label>Thời gian *<select value={form.recurrence} disabled={editing?.kind === 'session'} onChange={(e) => setForm({ ...form, recurrence: e.target.value })}>{editing?.kind !== 'schedule' && <option value="ONCE">Một lần</option>}<option value="WEEKLY">Hằng tuần</option><option value="MONTHLY">Hằng tháng</option><option value="QUARTERLY">Mỗi quý</option></select></label>
         {form.recurrence === 'WEEKLY' && <label>Thứ *<select value={form.weekday} onChange={(e) => setForm({ ...form, weekday: Number(e.target.value) })}>{weekdays.map((day, i) => <option key={day} value={i}>{day}</option>)}</select></label>}
-        {form.recurrence === 'MONTHLY' && <><label>Ngày trong tháng<input type="number" min="1" max="31" value={form.monthDay} onChange={(e) => setForm({ ...form, monthDay: Number(e.target.value), monthEnd: false })} /></label><label className="check"><input type="checkbox" checked={form.monthEnd} onChange={(e) => setForm({ ...form, monthEnd: e.target.checked })} />Ngày cuối tháng nếu ngày đã chọn không tồn tại</label></>}
+        {form.recurrence === 'MONTHLY' && <><label>Ngày trong tháng (1 – 31)<input required={!form.monthEnd} type="number" min="1" max="31" step="1" value={form.monthDay} onChange={(e) => {
+          const raw = e.target.value;
+          if (raw === '') { setForm({ ...form, monthDay: '', monthEnd: false }); return; }
+          const n = Math.trunc(Number(raw));
+          if (!Number.isNaN(n)) setForm({ ...form, monthDay: Math.min(31, Math.max(1, n)), monthEnd: false });
+        }} /></label><label className="check wide"><input type="checkbox" checked={form.monthEnd} onChange={(e) => setForm({ ...form, monthEnd: e.target.checked })} />Ngày cuối tháng nếu ngày đã chọn không tồn tại</label></>}
         {form.recurrence === 'QUARTERLY' && <label>Tháng trong quý<select value={form.quarterMonth} onChange={(e) => setForm({ ...form, quarterMonth: Number(e.target.value) })}><option value="1">Tháng đầu quý</option><option value="2">Tháng giữa quý</option><option value="3">Tháng cuối quý</option></select></label>}
-        <fieldset className="wide stocktake-window"><legend>Thời gian kiểm kê *</legend>
+        <div className="wide stocktake-window"><div className="stocktake-window-title">Thời gian kiểm kê *</div>
           <label>{form.recurrence === 'ONCE' ? 'Ngày kiểm kê' : 'Áp dụng từ ngày'}<input required type="date" min={editing?.originalStartDate && editing.originalStartDate < localDate() ? editing.originalStartDate : localDate()} value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value, endDate: e.target.value && form.endDate < e.target.value ? '' : form.endDate })} /></label>
           <label>Từ giờ<input required type="time" value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })} /></label>
           <label>Đến giờ<input required type="time" min={form.startTime} value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })} /></label>
@@ -216,12 +233,12 @@ export default function StocktakePage() {
           <p>{form.recurrence === 'ONCE' ? 'Kiểm kê' : 'Mỗi lần kiểm'} {form.startDate ? `ngày ${new Date(`${form.startDate}T00:00`).toLocaleDateString('vi-VN')} ` : ''}từ {form.startTime || '--:--'} đến {form.endTime || '--:--'}.
             {['FINISHED_GOODS', 'ALL'].includes(form.warehouseType) && ' Trong khung giờ này chỉ chức năng đóng hàng bị khóa (bàn giao đơn vẫn bình thường); đơn đang đóng dở sẽ không được ghi nhận và phải đóng lại.'}
             {' '}Nhân viên kỹ thuật được giao và nhân viên kho sẽ nhận thông báo.</p>
-        </fieldset>
+        </div>
         <label>Người kiểm kê (Kỹ thuật xưởng) *<select required value={form.inspectorId} onChange={(e) => setForm({ ...form, inspectorId: e.target.value })}><option value="">Chọn nhân viên kỹ thuật xưởng</option>{options.inspectors.map((person) => <option key={person._id} value={person._id}>{person.employeeCode} · {person.fullName}</option>)}</select></label>
         <label>Người duyệt (Quản lý kho/Owner) *<select required value={form.approverId} onChange={(e) => setForm({ ...form, approverId: e.target.value })}><option value="">Chọn quản lý kho hoặc Owner</option>{options.approvers.map((person) => <option key={person._id} value={person._id}>{person.employeeCode} · {person.fullName} · {person.roleCode === 'OWNER' ? 'Owner' : 'Quản lý kho'}</option>)}</select></label>
-        <label className="wide">Hướng dẫn<textarea maxLength="1000" value={form.instructions} onChange={(e) => setForm({ ...form, instructions: e.target.value })} /></label>
+        <label className="wide">Hướng dẫn<textarea maxLength="1000" placeholder="Ghi chú lưu ý cho nhân viên kỹ thuật khi kiểm đếm..." value={form.instructions} onChange={(e) => setForm({ ...form, instructions: e.target.value })} /></label>
         <label className="check wide"><input type="checkbox" checked={form.hideSystemQty} onChange={(e) => setForm({ ...form, hideSystemQty: e.target.checked })} />Ẩn số tồn hệ thống với người kiểm</label>
-        <p className="wide">{scopeName(form)} · {warehouseLabel(form.warehouseType)} · {recurrenceLabel[form.recurrence]} · {form.startDate} · {form.startTime} – {form.endTime}</p>
+        <p className="wide stocktake-summary-bar">{scopeName(form)} · {warehouseLabel(form.warehouseType)} · {recurrenceLabel[form.recurrence]} · {form.startDate} · {form.startTime} – {form.endTime}</p>
       </section></div><footer><button type="button" onClick={closeForm}>Đóng</button><button className="primary" disabled={busy}>{busy ? 'Đang lưu…' : editing ? 'Lưu thay đổi' : form.recurrence === 'ONCE' ? 'Phát lệnh' : 'Tạo lịch định kỳ'}</button></footer>
     </form></div>}
   </main>;

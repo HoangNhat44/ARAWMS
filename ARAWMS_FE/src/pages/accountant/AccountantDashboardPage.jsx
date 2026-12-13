@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { extractErrorMessage, toastError } from '../../utils/globalToast';
 import { Link } from 'react-router-dom';
 import {
   RefreshCw,
@@ -72,7 +73,7 @@ const AccountantDashboardPage = () => {
       const list = await accountantProcurementApi.getCashFlowReports();
       setSubmittedReports(Array.isArray(list) ? list : []);
     } catch (err) {
-      console.error('Lỗi tải lịch sử báo cáo dòng tiền:', err);
+      toastError(extractErrorMessage(err, 'Không thể tải lịch sử báo cáo dòng tiền.'));
     } finally {
       setLoadingReports(false);
     }

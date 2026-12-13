@@ -17,7 +17,11 @@ export const validFullName = (value) => value.length >= 2 && value.length <= 100
   && /^[\p{L}\p{M}][\p{L}\p{M} .'-]*$/u.test(value)
   && (value.match(/\p{L}/gu) || []).length >= 2;
 
-// UC-04: Chỉ nhận đúng 10 chữ số và bắt đầu bằng 0.
+import { VN_MOBILE_PHONE_REGEX, normalizeVnPhone } from '../../../common/utils/phoneValidation.js';
+
+// UC-04: Chỉ nhận số di động Việt Nam hợp lệ (10 chữ số, đúng đầu số nhà mạng).
 export const normalizePhone = (value) => {
-  return typeof value === 'string' && value.length === 10 && /^0\d{9}$/.test(value) ? value : null;
+  if (typeof value !== 'string') return null;
+  const clean = normalizeVnPhone(value);
+  return VN_MOBILE_PHONE_REGEX.test(clean) ? clean : null;
 };

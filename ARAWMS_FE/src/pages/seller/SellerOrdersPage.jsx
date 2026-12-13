@@ -13,6 +13,7 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { extractErrorMessage, toastWarning } from '../../utils/globalToast';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Container, Row, Col, Table, Badge, Button, ButtonGroup, Form,
@@ -215,7 +216,7 @@ const SellerOrdersPage = () => {
         }
       }
     } catch (err) {
-      console.warn('Lỗi tải danh sách đơn:', err.message);
+      toastWarning(extractErrorMessage(err, 'Không thể tải danh sách đơn hàng.'));
     } finally {
       setLoading(false);
     }
@@ -702,10 +703,10 @@ const SellerOrdersPage = () => {
               <col style={{ width: '16%' }} />
               <col style={{ width: '10%' }} />
               <col style={{ width: '16%' }} />
-              <col style={{ width: '21%' }} />
+              <col style={{ width: '18%' }} />
               <col style={{ width: '10%' }} />
-              <col style={{ width: '12%' }} />
-              <col style={{ width: '12%' }} />
+              <col style={{ width: '16%' }} />
+              <col style={{ width: '11%' }} />
             </colgroup>
             <thead className="sticky-top shadow-sm" style={{ zIndex: 10 }}>
               <tr>

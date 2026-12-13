@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import CurrencyInput from '../../components/common/CurrencyInput.jsx';
+import { notifyFeedback, toastError, toastWarning } from '../../utils/globalToast';
 import {
   Wallet,
   Receipt,
@@ -29,6 +30,10 @@ import {
   History,
 } from 'lucide-react';
 import accountantProcurementApi from '../../services/accountantProcurementApi.js';
+import {
+  normalizeBankAccountNo,
+  validateBankAccountNo,
+} from '../../utils/procurementValidation.js';
 
 const AGING_BADGE = {
   IN_TERM: {
@@ -87,7 +92,7 @@ const SupplierDebtPage = () => {
   const [activeTab, setActiveTab] = useState('SUPPLIERS');
 
   const [loading, setLoading] = useState(true);
-  const [feedback, setFeedback] = useState(null);
+  const setFeedback = notifyFeedback;
 
   // Dữ liệu Công nợ NCC
   const [supplierDebtData, setSupplierDebtData] = useState({
@@ -149,6 +154,7 @@ const SupplierDebtPage = () => {
   const [settlePaymentMethod, setSettlePaymentMethod] = useState('BANK_TRANSFER');
   const [settleBankName, setSettleBankName] = useState('Ngân hàng TMCP Quân Đội (MB Bank)');
   const [settleAccountNo, setSettleAccountNo] = useState('0988888888');
+  const [settleAccountNoError, setSettleAccountNoError] = useState('');
   const [settleTransactionReference, setSettleTransactionReference] = useState('');
   const [settleNotes, setSettleNotes] = useState('');
   const [settleDate, setSettleDate] = useState('');
@@ -160,6 +166,7 @@ const SupplierDebtPage = () => {
   const [settleShippingPaymentMethod, setSettleShippingPaymentMethod] = useState('BANK_TRANSFER');
   const [settleShippingBankName, setSettleShippingBankName] = useState('Ngân hàng TMCP Việt Nam Thịnh Vượng (VPBank)');
   const [settleShippingAccountNo, setSettleShippingAccountNo] = useState('12345678999');
+  const [settleShippingAccountNoError, setSettleShippingAccountNoError] = useState('');
   const [settleShippingAccountHolder, setSettleShippingAccountHolder] = useState('CONG TY CO PHAN DICH VU GIAO HANG NHANH');
   const [settleShippingTransactionReference, setSettleShippingTransactionReference] = useState('');
   const [settleShippingNotes, setSettleShippingNotes] = useState('');
@@ -177,11 +184,11 @@ const SupplierDebtPage = () => {
       setLoading(true);
       const [supRes, carRes] = await Promise.all([
         accountantProcurementApi.getSupplierDebtOverview().catch((err) => {
-          console.warn('Lỗi lấy công nợ NCC:', err);
+          toastError(err?.response?.data?.message || 'Không thể tải dữ liệu công nợ nhà cung cấp.');
           return null;
         }),
         accountantProcurementApi.getCarrierDebtOverview().catch((err) => {
-          console.warn('Lỗi lấy công nợ GHN:', err);
+          toastError(err?.response?.data?.message || 'Không thể tải dữ liệu công nợ GHN.');
           return null;
         }),
       ]);
@@ -193,8 +200,7 @@ const SupplierDebtPage = () => {
           setConfiguredShippingFee(carRes.carrier.baseShippingFee);
         }
       }
-    } catch (err) {
-      console.error('Lỗi tải dữ liệu công nợ:', err);
+    } catch {
       setFeedback({
         type: 'error',
         text: 'Không thể tải báo cáo công nợ. Vui lòng thử lại sau.',
@@ -214,7 +220,7 @@ const SupplierDebtPage = () => {
     e.preventDefault();
     const fee = Number(configuredShippingFee);
     if (isNaN(fee) || fee < 0) {
-      alert('Vui lòng nhập mức cước phí thỏa thuận hợp lệ (số không âm).');
+      toastWarning('Vui lòng nhập mức cước phí thỏa thuận hợp lệ (số không âm).');
       return;
     }
 
@@ -232,7 +238,7 @@ const SupplierDebtPage = () => {
       setShowCarrierConfigModal(false);
       await loadData();
     } catch (err) {
-      alert(err.response?.data?.message || 'Không thể lưu cấu hình cước phí.');
+      toastError(err.response?.data?.message || 'Không thể lưu cấu hình cước phí.');
     } finally {
       setSavingCarrierConfig(false);
     }
@@ -246,6 +252,7 @@ const SupplierDebtPage = () => {
     const todayStr = new Date().toISOString().split('T')[0];
     setSettleDate(todayStr);
     setSettleTransactionReference('');
+    setSettleAccountNoError('');
     setSettleNotes('Thanh toán tiền COD kỳ đối soát Giao Hàng Nhanh sau bù trừ cước phí vận chuyển');
     setShowSettleCodModal(true);
   };
@@ -256,12 +263,29 @@ const SupplierDebtPage = () => {
     e.preventDefault();
     const amountNum = Number(settleAmount);
     if (isNaN(amountNum) || amountNum <= 0) {
-      alert('Vui lòng nhập số tiền thanh toán hợp lệ (lớn hơn 0).');
+      toastWarning('Vui lòng nhập số tiền thanh toán hợp lệ (lớn hơn 0).');
       return;
     }
 
+    if (settlePaymentMethod === 'BANK_TRANSFER') {
+      if (!String(settleBankName || '').trim()) {
+        toastWarning('Vui lòng nhập Tên ngân hàng nhận tiền.');
+        return;
+      }
+      const accErr = validateBankAccountNo(settleAccountNo, {
+        required: true,
+        label: 'Số tài khoản nhận tiền',
+      });
+      if (accErr) {
+        setSettleAccountNoError(accErr);
+        toastWarning(accErr);
+        return;
+      }
+    }
+    setSettleAccountNoError('');
+
     if (!settleTransactionReference.trim()) {
-      alert('Vui lòng nhập mã giao dịch ngân hàng / số tham chiếu chứng từ.');
+      toastWarning('Vui lòng nhập mã giao dịch ngân hàng / số tham chiếu chứng từ.');
       return;
     }
 
@@ -271,8 +295,8 @@ const SupplierDebtPage = () => {
         amount: amountNum,
         paymentMethod: settlePaymentMethod,
         bankInfo: {
-          bankName: settleBankName,
-          accountNo: settleAccountNo,
+          bankName: String(settleBankName || '').trim(),
+          accountNo: normalizeBankAccountNo(settleAccountNo),
           accountHolder: 'ARA STORE CO., LTD',
         },
         transactionReference: settleTransactionReference.trim(),
@@ -287,7 +311,7 @@ const SupplierDebtPage = () => {
       setShowSettleCodModal(false);
       await loadData();
     } catch (err) {
-      alert(err.response?.data?.message || 'Không thể xác nhận nhận tiền COD.');
+      toastError(err.response?.data?.message || 'Không thể xác nhận nhận tiền COD.');
     } finally {
       setSubmittingSettle(false);
     }
@@ -301,6 +325,7 @@ const SupplierDebtPage = () => {
     const todayStr = new Date().toISOString().split('T')[0];
     setSettleShippingDate(todayStr);
     setSettleShippingTransactionReference('');
+    setSettleShippingAccountNoError('');
     setSettleShippingNotes('Thanh toán cước phí vận chuyển nợ đối tác Giao Hàng Nhanh (GHN)');
     setShowSettleShippingModal(true);
   };
@@ -311,12 +336,33 @@ const SupplierDebtPage = () => {
     e.preventDefault();
     const amountNum = Number(settleShippingAmount);
     if (isNaN(amountNum) || amountNum <= 0) {
-      alert('Vui lòng nhập số tiền thanh toán cước hợp lệ (lớn hơn 0).');
+      toastWarning('Vui lòng nhập số tiền thanh toán cước hợp lệ (lớn hơn 0).');
       return;
     }
 
+    if (settleShippingPaymentMethod === 'BANK_TRANSFER') {
+      if (!String(settleShippingBankName || '').trim()) {
+        toastWarning('Vui lòng nhập Tên ngân hàng thụ hưởng.');
+        return;
+      }
+      const accErr = validateBankAccountNo(settleShippingAccountNo, {
+        required: true,
+        label: 'Số tài khoản thụ hưởng',
+      });
+      if (accErr) {
+        setSettleShippingAccountNoError(accErr);
+        toastWarning(accErr);
+        return;
+      }
+      if (!String(settleShippingAccountHolder || '').trim()) {
+        toastWarning('Vui lòng nhập Tên chủ tài khoản thụ hưởng.');
+        return;
+      }
+    }
+    setSettleShippingAccountNoError('');
+
     if (!settleShippingTransactionReference.trim()) {
-      alert('Vui lòng nhập mã giao dịch ngân hàng / số chứng từ ủy nhiệm chi.');
+      toastWarning('Vui lòng nhập mã giao dịch ngân hàng / số chứng từ ủy nhiệm chi.');
       return;
     }
 
@@ -326,9 +372,9 @@ const SupplierDebtPage = () => {
         amount: amountNum,
         paymentMethod: settleShippingPaymentMethod,
         bankInfo: {
-          bankName: settleShippingBankName,
-          accountNo: settleShippingAccountNo,
-          accountHolder: settleShippingAccountHolder,
+          bankName: String(settleShippingBankName || '').trim(),
+          accountNo: normalizeBankAccountNo(settleShippingAccountNo),
+          accountHolder: String(settleShippingAccountHolder || '').trim(),
         },
         transactionReference: settleShippingTransactionReference.trim(),
         notes: settleShippingNotes.trim(),
@@ -342,7 +388,7 @@ const SupplierDebtPage = () => {
       setShowSettleShippingModal(false);
       await loadData();
     } catch (err) {
-      alert(err.response?.data?.message || 'Không thể xác nhận thanh toán cước GHN.');
+      toastError(err.response?.data?.message || 'Không thể xác nhận thanh toán cước GHN.');
     } finally {
       setSubmittingSettleShipping(false);
     }
@@ -402,7 +448,6 @@ const SupplierDebtPage = () => {
       const data = await accountantProcurementApi.getSupplierDebtLedger(supplier.supplierId);
       setLedgerData(data);
     } catch (err) {
-      console.error('Lỗi lấy sổ chi tiết công nợ:', err);
       setFeedback({
         type: 'error',
         text: 'Không thể lấy sổ chi tiết công nợ của nhà cung ứng này.',
@@ -438,19 +483,6 @@ const SupplierDebtPage = () => {
           </button>
         </div>
       </section>
-
-      {feedback && (
-        <div className={`wms-feedback-banner ${feedback.type}`} role="alert">
-          <span>{feedback.text}</span>
-          <button
-            type="button"
-            className="wms-btn wms-btn-default wms-btn-sm"
-            onClick={() => setFeedback(null)}
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
 
       {/* KPI Financial Overview Strip (4 thẻ chỉ số tài chính) */}
       <section className="wms-kpi-strip">
@@ -1890,18 +1922,31 @@ const SupplierDebtPage = () => {
                       />
                     </div>
 
-                    <div className="wms-field">
+                    <div className={`wms-field ${settleAccountNoError ? 'has-error' : ''}`}>
                       <label htmlFor="settle-account-no" className="wms-label">
-                        Số Tài Khoản Nhận
+                        Số Tài Khoản Nhận <span className="wms-required">*</span>
                       </label>
                       <input
                         id="settle-account-no"
                         type="text"
-                        className="wms-input"
+                        inputMode="numeric"
+                        maxLength={20}
+                        className={`wms-input ${settleAccountNoError ? 'wms-input-error' : ''}`}
                         value={settleAccountNo}
-                        onChange={(e) => setSettleAccountNo(e.target.value)}
-                        placeholder="Số TK ngân hàng"
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setSettleAccountNo(val);
+                          setSettleAccountNoError(
+                            validateBankAccountNo(val, { required: true, label: 'Số tài khoản nhận tiền' })
+                          );
+                        }}
+                        placeholder="6 - 20 chữ số (VD: 0988888888)"
                       />
+                      {settleAccountNoError && (
+                        <div className="wms-error-text" style={{ marginTop: '4px', fontSize: '12px' }}>
+                          {settleAccountNoError}
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
@@ -2102,15 +2147,31 @@ const SupplierDebtPage = () => {
                           style={{ fontSize: '12px' }}
                         />
                       </div>
-                      <div className="wms-field">
-                        <label className="wms-label" style={{ fontSize: '11px' }}>Số Tài Khoản</label>
+                      <div className={`wms-field ${settleShippingAccountNoError ? 'has-error' : ''}`}>
+                        <label className="wms-label" style={{ fontSize: '11px' }}>
+                          Số Tài Khoản <span className="wms-required">*</span>
+                        </label>
                         <input
                           type="text"
-                          className="wms-input"
+                          inputMode="numeric"
+                          maxLength={20}
+                          className={`wms-input ${settleShippingAccountNoError ? 'wms-input-error' : ''}`}
                           value={settleShippingAccountNo}
-                          onChange={(e) => setSettleShippingAccountNo(e.target.value)}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setSettleShippingAccountNo(val);
+                            setSettleShippingAccountNoError(
+                              validateBankAccountNo(val, { required: true, label: 'Số tài khoản thụ hưởng' })
+                            );
+                          }}
+                          placeholder="6 - 20 chữ số"
                           style={{ fontSize: '12px' }}
                         />
+                        {settleShippingAccountNoError && (
+                          <div className="wms-error-text" style={{ marginTop: '3px', fontSize: '11px' }}>
+                            {settleShippingAccountNoError}
+                          </div>
+                        )}
                       </div>
                     </div>
                     <div className="wms-field" style={{ marginTop: '8px' }}>

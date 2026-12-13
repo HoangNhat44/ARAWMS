@@ -11,6 +11,7 @@ import FinishedGoodsBatch from '../../../models/FinishedGoodsBatch.model.js';
 import WarehouseLocation from '../../../models/WarehouseLocation.model.js';
 import InventoryTransaction from '../../../models/InventoryTransaction.model.js';
 import { PackingError } from './packingVerification.service.js';
+import { assertWarehouseUnlockedForStocktake } from '../../../common/services/stocktakeLockGuard.js';
 
 /** Trừ đúng các sản phẩm thật đã quét của đơn đã đóng gói xong.
  * Kiểm tra lại từng barcode với SKU của dòng đơn, lô đã giữ, vị trí
@@ -19,6 +20,7 @@ import { PackingError } from './packingVerification.service.js';
  * và đánh dấu barcode không còn khả dụng, bên trong transaction MongoDB của hàm gọi.
  */
 export const consumePackedStock = async (packing, order, dbSession) => {
+  await assertWarehouseUnlockedForStocktake('FINISHED_GOODS', 'xác nhận trừ tồn đóng gói đơn hàng', dbSession);
   if (!packing.items.length || packing.scannedUnits.length !== packing.items.reduce((n, item) => n + item.quantity, 0)) {
     throw new PackingError('SCAN_INCOMPLETE');
   }
@@ -68,8 +70,11 @@ export const consumePackedStock = async (packing, order, dbSession) => {
     }, { $inc: { onHandQty: -group.quantity, reservedQty: -group.quantity } },
     { new: true, session: dbSession });
     if (!sku) throw new PackingError('SKU_STOCK_CHANGED');
-    const location = await WarehouseLocation.updateOne({ _id: group.locationId, currentOccupancy: { $gte: group.quantity } },
-      { $inc: { currentOccupancy: -group.quantity } }, { session: dbSession });
+    const location = await WarehouseLocation.updateOne(
+      { _id: group.locationId, isFrozenForStocktake: false, currentOccupancy: { $gte: group.quantity } },
+      { $inc: { currentOccupancy: -group.quantity } },
+      { session: dbSession }
+    );
     if (location.matchedCount !== 1) throw new PackingError('LOCATION_STOCK_CHANGED');
     await InventoryTransaction.create([{
       transactionCode: `FGP-${randomUUID()}`,

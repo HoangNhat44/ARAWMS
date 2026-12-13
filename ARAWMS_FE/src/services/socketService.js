@@ -12,8 +12,10 @@
 
 import { io } from 'socket.io-client';
 import { API_BASE_URL } from '../utils/constants';
+import { toastWarning } from '../utils/globalToast';
 
 let socket = null;
+let hasNotifiedDisconnect = false;
 
 /**
  * Lấy hoặc khởi tạo instance Socket.io kết nối tới máy chủ Backend
@@ -36,15 +38,14 @@ export const getSocket = () => {
     });
 
     socket.on('connect', () => {
-      console.log('⚡ [Socket.io Client] Đã kết nối WebSocket tới Server:', socket.id);
+      hasNotifiedDisconnect = false;
     });
 
-    socket.on('disconnect', (reason) => {
-      console.log('🔌 [Socket.io Client] Ngắt kết nối:', reason);
-    });
-
-    socket.on('connect_error', (err) => {
-      console.warn('⚠️ [Socket.io Client] Đang kết nối lại tới máy chủ Backend (port 5000):', err.message);
+    socket.on('connect_error', () => {
+      if (!hasNotifiedDisconnect) {
+        hasNotifiedDisconnect = true;
+        toastWarning('Kết nối thời gian thực đang bị gián đoạn. Hệ thống đang tự động kết nối lại...');
+      }
     });
   }
 

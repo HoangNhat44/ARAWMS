@@ -22,6 +22,8 @@ import FabricRoll from '../../../models/FabricRoll.model.js';
 import MaterialTicket from '../../../models/MaterialTicket.model.js';
 import MaterialInboundPlan from '../../../models/MaterialInboundPlan.model.js';
 import CounterSequence from '../../../models/CounterSequence.model.js';
+import SystemSetting from '../../../models/SystemSetting.model.js';
+import { validateFabricGsm, validateFabricWidthCm } from '../../../common/utils/fabricSpecValidation.js';
 import {
   MATERIAL_UNIT_OPTIONS,
   normalizeMaterialUnit,
@@ -593,6 +595,22 @@ export const createRawMaterial = async (data = {}, user) => {
     throw error;
   }
 
+  const normalizedCategoryCode = data.category.trim().toUpperCase();
+  const matchedCategory = await MaterialCategory.findOne({
+    categoryCode: normalizedCategoryCode,
+    isDeleted: { $ne: true },
+  }).lean();
+  if (matchedCategory && matchedCategory.isActive === false) {
+    const error = new Error(`Danh mục nguyên phụ liệu "${matchedCategory.categoryName || normalizedCategoryCode}" đã ngừng hoạt động.`);
+    error.status = 400;
+    throw error;
+  }
+  if (!matchedCategory && !['FABRIC', 'ACCESSORY', 'AUXILIARY'].includes(normalizedCategoryCode)) {
+    const error = new Error(`Danh mục nguyên phụ liệu "${normalizedCategoryCode}" không tồn tại.`);
+    error.status = 400;
+    throw error;
+  }
+
   const normalizedUnit = normalizeMaterialUnit(data.unit || (data.materialType === 'FABRIC' ? 'METER' : 'PIECE'));
   if (!isValidMaterialUnitForType(normalizedUnit, data.materialType)) {
     const error = new Error(
@@ -600,6 +618,19 @@ export const createRawMaterial = async (data = {}, user) => {
         ? 'Nguyên phụ liệu loại Vải (FABRIC) bắt buộc phải có đơn vị tính là Mét (METER).'
         : 'Đơn vị tính không hợp lệ đối với loại phụ liệu.'
     );
+    error.status = 400;
+    throw error;
+  }
+
+  const widthErr = validateFabricWidthCm(data.widthCm, { allowEmpty: true, allowZero: false, label: 'Khổ rộng (cm)' });
+  if (widthErr) {
+    const error = new Error(widthErr);
+    error.status = 400;
+    throw error;
+  }
+  const gsmErr = validateFabricGsm(data.gsm, { allowEmpty: true, allowZero: false, label: 'Định lượng vải (g/m²)' });
+  if (gsmErr) {
+    const error = new Error(gsmErr);
     error.status = 400;
     throw error;
   }
@@ -617,16 +648,34 @@ export const createRawMaterial = async (data = {}, user) => {
   const isTechnician = user?.roleCode === 'GARMENT_TECHNICIAN';
 
   let supplierId = null;
-  if (!isTechnician && data.supplierId && mongoose.Types.ObjectId.isValid(data.supplierId)) {
-    const supExists = await Supplier.findById(data.supplierId);
-    if (supExists) supplierId = data.supplierId;
+  if (!isTechnician && data.supplierId) {
+    if (!mongoose.Types.ObjectId.isValid(data.supplierId)) {
+      const error = new Error('Mã nhà cung cấp không hợp lệ.');
+      error.status = 400;
+      throw error;
+    }
+    const supExists = await Supplier.findOne({
+      _id: data.supplierId,
+      isDeleted: { $ne: true },
+    }).lean();
+    if (!supExists || supExists.isActive === false) {
+      const error = new Error('Nhà cung cấp không tồn tại hoặc đã ngừng hoạt động.');
+      error.status = 400;
+      throw error;
+    }
+    supplierId = supExists._id;
   }
+
+  const globalSetting = await SystemSetting.findOne({ settingKey: 'GLOBAL_CONFIG' })
+    .select('defaultFifoAgingAlertDays')
+    .lean();
+  const defaultFifoDays = Math.max(1, Number(globalSetting?.defaultFifoAgingAlertDays) || 90);
 
   const normalizedImages = normalizeMaterialImages(data);
   const newMaterial = new RawMaterial({
     materialName: data.materialName.trim(),
     materialType: data.materialType,
-    category: data.category.trim().toUpperCase(),
+    category: normalizedCategoryCode,
     unit: normalizedUnit,
     color: data.color ? data.color.trim() : '',
     gsm: data.gsm ? Math.max(0, Number(data.gsm)) : undefined,
@@ -636,7 +685,9 @@ export const createRawMaterial = async (data = {}, user) => {
     images: normalizedImages,
     unitCost: isTechnician ? 0 : Math.max(0, Number(data.unitCost) || 0),
     safetyStockThreshold: isTechnician ? 0 : Math.max(0, Number(data.safetyStockThreshold) || 0),
-    fifoAgingThresholdDays: isTechnician ? 90 : Math.max(1, Number(data.fifoAgingThresholdDays) || 90),
+    fifoAgingThresholdDays: isTechnician
+      ? defaultFifoDays
+      : Math.max(1, Number(data.fifoAgingThresholdDays) || defaultFifoDays),
     supplierId: isTechnician ? null : supplierId,
     isActive: data.isActive !== undefined ? Boolean(data.isActive) : true,
     onHandQty: 0,
@@ -701,7 +752,22 @@ export const updateRawMaterial = async (id, data = {}, user) => {
   }
 
   if (data.category) {
-    material.category = data.category.trim().toUpperCase();
+    const normalizedCat = data.category.trim().toUpperCase();
+    const matchedCat = await MaterialCategory.findOne({
+      categoryCode: normalizedCat,
+      isDeleted: { $ne: true },
+    }).lean();
+    if (matchedCat && matchedCat.isActive === false) {
+      const error = new Error(`Danh mục nguyên phụ liệu "${matchedCat.categoryName || normalizedCat}" đã ngừng hoạt động.`);
+      error.status = 400;
+      throw error;
+    }
+    if (!matchedCat && !['FABRIC', 'ACCESSORY', 'AUXILIARY'].includes(normalizedCat)) {
+      const error = new Error(`Danh mục nguyên phụ liệu "${normalizedCat}" không tồn tại.`);
+      error.status = 400;
+      throw error;
+    }
+    material.category = normalizedCat;
   }
 
   if (data.unit) {
@@ -715,8 +781,24 @@ export const updateRawMaterial = async (id, data = {}, user) => {
   }
 
   if (data.color !== undefined) material.color = data.color ? data.color.trim() : '';
-  if (data.gsm !== undefined) material.gsm = data.gsm ? Math.max(0, Number(data.gsm)) : undefined;
-  if (data.widthCm !== undefined) material.widthCm = data.widthCm ? Math.max(0, Number(data.widthCm)) : undefined;
+  if (data.gsm !== undefined) {
+    const gsmErr = validateFabricGsm(data.gsm, { allowEmpty: true, allowZero: false, label: 'Định lượng vải (g/m²)' });
+    if (gsmErr) {
+      const error = new Error(gsmErr);
+      error.status = 400;
+      throw error;
+    }
+    material.gsm = data.gsm !== '' && data.gsm !== null ? Number(data.gsm) : undefined;
+  }
+  if (data.widthCm !== undefined) {
+    const widthErr = validateFabricWidthCm(data.widthCm, { allowEmpty: true, allowZero: false, label: 'Khổ rộng (cm)' });
+    if (widthErr) {
+      const error = new Error(widthErr);
+      error.status = 400;
+      throw error;
+    }
+    material.widthCm = data.widthCm !== '' && data.widthCm !== null ? Number(data.widthCm) : undefined;
+  }
   let removedPublicIds = [];
   if (data.images !== undefined || data.imageUrl !== undefined) {
     const oldPublicIds = [
@@ -741,9 +823,22 @@ export const updateRawMaterial = async (id, data = {}, user) => {
       material.fifoAgingThresholdDays = Math.max(1, Number(data.fifoAgingThresholdDays) || 90);
 
     if (data.supplierId !== undefined) {
-      if (data.supplierId && mongoose.Types.ObjectId.isValid(data.supplierId)) {
-        const supExists = await Supplier.findById(data.supplierId);
-        if (supExists) material.supplierId = data.supplierId;
+      if (data.supplierId) {
+        if (!mongoose.Types.ObjectId.isValid(data.supplierId)) {
+          const error = new Error('Mã nhà cung cấp không hợp lệ.');
+          error.status = 400;
+          throw error;
+        }
+        const supExists = await Supplier.findOne({
+          _id: data.supplierId,
+          isDeleted: { $ne: true },
+        }).lean();
+        if (!supExists || supExists.isActive === false) {
+          const error = new Error('Nhà cung cấp không tồn tại hoặc đã ngừng hoạt động.');
+          error.status = 400;
+          throw error;
+        }
+        material.supplierId = supExists._id;
       } else {
         material.supplierId = null;
       }

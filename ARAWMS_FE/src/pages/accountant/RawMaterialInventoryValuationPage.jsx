@@ -12,6 +12,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import MaterialImageThumb from '../../components/common/MaterialImageThumb';
+import { toastError, toastSuccess } from '../../utils/globalToast';
 import {
   Layers,
   Scissors,
@@ -133,7 +134,7 @@ export default function RawMaterialInventoryValuationPage() {
       setSummaryData(sumRes);
       setMetadata(metaRes || { categories: [], suppliers: [] });
     } catch (err) {
-      console.error('Lỗi tải báo cáo tổng hợp định giá nguyên phụ liệu:', err);
+      toastError(err?.response?.data?.message || 'Không thể tải báo cáo tổng hợp định giá nguyên phụ liệu.');
     } finally {
       setLoadingSummary(false);
     }
@@ -165,7 +166,7 @@ export default function RawMaterialInventoryValuationPage() {
           }));
         }
       } catch (err) {
-        console.error('Lỗi tải danh sách định giá nguyên phụ liệu:', err);
+        toastError(err?.response?.data?.message || 'Không thể tải danh sách định giá nguyên phụ liệu.');
       } finally {
         setLoadingList(false);
       }
@@ -408,9 +409,9 @@ export default function RawMaterialInventoryValuationPage() {
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
+      toastSuccess('Đã xuất tệp Excel báo cáo định giá tồn kho nguyên phụ liệu.');
     } catch (err) {
-      console.error('Lỗi khi xuất file Excel:', err);
-      alert('Có lỗi xảy ra khi tạo tệp Excel: ' + err.message);
+      toastError('Có lỗi xảy ra khi tạo tệp Excel: ' + (err?.message || 'Vui lòng thử lại.'));
     } finally {
       setExportingExcel(false);
     }

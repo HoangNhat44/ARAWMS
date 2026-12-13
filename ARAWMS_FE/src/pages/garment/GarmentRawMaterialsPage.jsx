@@ -14,6 +14,15 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { extractErrorMessage, notifyFeedback, toastError } from '../../utils/globalToast';
+import {
+  FABRIC_GSM_MAX,
+  FABRIC_GSM_MIN,
+  FABRIC_WIDTH_CM_MAX,
+  FABRIC_WIDTH_CM_MIN,
+  validateFabricGsm,
+  validateFabricWidthCm,
+} from '../../utils/fabricSpecValidation';
 import {
   Package,
   Plus,
@@ -151,11 +160,9 @@ export default function GarmentRawMaterialsPage() {
     };
   }, [showCreateModal, editingMaterial, form.materialType, form.materialName]);
 
-  // State: Alerts
-  const [alert, setAlert] = useState(null);
+  // Thông báo đồng bộ qua hệ thống floating toast toàn cục
   const showAlert = (type, message) => {
-    setAlert({ type, message });
-    setTimeout(() => setAlert(null), 7000);
+    notifyFeedback({ type, text: message });
   };
 
   // 1. Tải siêu dữ liệu (Suppliers, Units, Categories)
@@ -166,7 +173,7 @@ export default function GarmentRawMaterialsPage() {
         setMeta(res.data);
       }
     } catch (err) {
-      console.error('Lỗi nạp siêu dữ liệu NPL:', err);
+      toastError(extractErrorMessage(err, 'Không thể tải dữ liệu danh mục nguyên phụ liệu.'));
     }
   };
 
@@ -375,6 +382,18 @@ export default function GarmentRawMaterialsPage() {
       return;
     }
 
+    const widthErr = validateFabricWidthCm(form.widthCm, { allowEmpty: true, allowZero: false, label: 'Khổ rộng (cm)' });
+    if (widthErr) {
+      setFormError(widthErr);
+      return;
+    }
+
+    const gsmErr = validateFabricGsm(form.gsm, { allowEmpty: true, allowZero: false, label: 'Định lượng vải (g/m²)' });
+    if (gsmErr) {
+      setFormError(gsmErr);
+      return;
+    }
+
     // Kiểm tra nhanh trùng cả 4 trường (Tên, Màu sắc, Khổ rộng, Định lượng vải) với danh sách hiện có
     const targetName = normalizeSpecText(form.materialName);
     const targetColor = normalizeSpecText(form.color);
@@ -561,34 +580,6 @@ export default function GarmentRawMaterialsPage() {
 
   return (
     <div style={{ maxWidth: '1440px', margin: '0 auto', padding: '1.75rem 1.25rem', width: '100%', minHeight: '85vh' }}>
-      {/* Alert Banner */}
-      {alert && (
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.75rem',
-          padding: '0.9rem 1.2rem',
-          borderRadius: 'var(--radius-md)',
-          marginBottom: '1.25rem',
-          background: alert.type === 'error' ? '#FDF2F2' : '#F1F8F5',
-          border: `1px solid ${alert.type === 'error' ? '#F87171' : '#34D399'}`,
-          color: alert.type === 'error' ? '#991B1B' : '#065F46',
-          fontSize: '0.92rem',
-          fontWeight: 500,
-          boxShadow: 'var(--ara-shadow-sm)',
-        }}>
-          {alert.type === 'error' ? <ShieldAlert size={20} /> : <CheckCircle2 size={20} />}
-          <div style={{ flex: 1 }}>{alert.message}</div>
-          <button
-            type="button"
-            onClick={() => setAlert(null)}
-            style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'inherit' }}
-          >
-            <X size={16} />
-          </button>
-        </div>
-      )}
-
       {/* Header */}
       <div className="grm-header">
         <div>
@@ -1546,11 +1537,13 @@ export default function GarmentRawMaterialsPage() {
                     </div>
 
                     <div className="grm-field">
-                      <label className="grm-label">Khổ rộng (cm)</label>
+                      <label className="grm-label">Khổ rộng (cm) <span style={{ color: '#71675c', fontWeight: 400, fontSize: '0.76rem' }}>({FABRIC_WIDTH_CM_MIN} – {FABRIC_WIDTH_CM_MAX} cm)</span></label>
                       <input
                         type="number"
                         className="grm-input"
-                        min="0"
+                        min={FABRIC_WIDTH_CM_MIN}
+                        max={FABRIC_WIDTH_CM_MAX}
+                        step="any"
                         placeholder="160"
                         value={form.widthCm}
                         onChange={(e) => setForm({ ...form, widthCm: e.target.value })}
@@ -1558,11 +1551,13 @@ export default function GarmentRawMaterialsPage() {
                     </div>
 
                     <div className="grm-field">
-                      <label className="grm-label">Định lượng vải (g/m²)</label>
+                      <label className="grm-label">Định lượng vải (g/m²) <span style={{ color: '#71675c', fontWeight: 400, fontSize: '0.76rem' }}>({FABRIC_GSM_MIN} – {FABRIC_GSM_MAX} g/m²)</span></label>
                       <input
                         type="number"
                         className="grm-input"
-                        min="0"
+                        min={FABRIC_GSM_MIN}
+                        max={FABRIC_GSM_MAX}
+                        step="any"
                         placeholder="220"
                         value={form.gsm}
                         onChange={(e) => setForm({ ...form, gsm: e.target.value })}

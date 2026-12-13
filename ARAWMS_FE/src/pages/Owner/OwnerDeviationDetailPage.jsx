@@ -56,8 +56,7 @@ export default function OwnerDeviationDetailPage() {
       const detail = await accountantProcurementApi.getContractDetail(cId);
       setFullContractDetail(detail || plan.contractId);
       setIsContractModalOpen(true);
-    } catch (err) {
-      console.warn('Không thể tải chi tiết hợp đồng, dùng dữ liệu có sẵn:', err);
+    } catch {
       setFullContractDetail(plan.contractId);
       setIsContractModalOpen(true);
     } finally {
@@ -75,7 +74,6 @@ export default function OwnerDeviationDetailPage() {
         const data = await accountantProcurementApi.getInboundPlanDetail(planId);
         setPlan(data);
       } catch (err) {
-        console.error('Lỗi khi tải chi tiết sai lệch:', err);
         setError(err.response?.data?.message || 'Không thể tải chi tiết kế hoạch và sai lệch KCS.');
       } finally {
         setLoading(false);

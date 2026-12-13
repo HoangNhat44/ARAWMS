@@ -16,6 +16,7 @@
  */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { extractErrorMessage, toastWarning } from '../../utils/globalToast';
 import { Modal, Card, Alert, Button, Badge, Spinner, ButtonGroup, ToggleButton } from 'react-bootstrap';
 import { sellerService } from '../../services/sellerService';
 import { Icon } from './SellerUi';
@@ -286,7 +287,7 @@ const QuickOrderModal = ({
             try {
               await sellerService.sendOrderConfirmationReceipt(orderId);
             } catch (notifyErr) {
-              console.warn('⚠️ Không thể gửi tự động phiếu xác nhận đơn:', notifyErr.message);
+              toastWarning(extractErrorMessage(notifyErr, 'Không thể gửi tự động phiếu xác nhận đơn hàng.'));
             }
           }
         }

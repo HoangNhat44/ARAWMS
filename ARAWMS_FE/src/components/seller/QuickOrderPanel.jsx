@@ -14,6 +14,7 @@
  */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { extractErrorMessage, toastWarning } from '../../utils/globalToast';
 import { Card, Alert, Button, Badge, Spinner, ButtonGroup, ToggleButton, Stack } from 'react-bootstrap';
 import { sellerService } from '../../services/sellerService';
 import { useToast } from '../../context/ToastContext';
@@ -96,7 +97,7 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
         setDefaultSkus(items);
       }
     } catch (err) {
-      console.warn('Lỗi tải danh sách sản phẩm:', err.message);
+      toastWarning(extractErrorMessage(err, 'Không thể tải danh sách sản phẩm.'));
       if (!globalCachedSkus) setDefaultSkus([]);
     } finally {
       setLoadingDefaultSkus(false);
@@ -283,7 +284,7 @@ const QuickOrderPanel = ({ customer, conversationId, onOrderCreated }) => {
                 );
               }
             } catch (notifyErr) {
-              console.warn('⚠️ Lỗi gửi phiếu xác nhận đơn:', notifyErr.message);
+              toastWarning(extractErrorMessage(notifyErr, 'Không thể gửi phiếu xác nhận đơn hàng.'));
             }
           }
         }

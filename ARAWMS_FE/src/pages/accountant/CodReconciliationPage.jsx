@@ -10,6 +10,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import accountantProcurementApi from '../../services/accountantProcurementApi.js';
+import { notifyFeedback, toastError, toastWarning } from '../../utils/globalToast';
 import './codReconciliation.css';
 
 // Định dạng số tiền sang đơn vị ₫ theo chuẩn Việt Nam
@@ -55,7 +56,7 @@ const CodReconciliationPage = () => {
 
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
-  const [feedback, setFeedback] = useState(null);
+  const setFeedback = notifyFeedback;
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -193,11 +194,11 @@ const CodReconciliationPage = () => {
     e.preventDefault();
     if (!resolveModalItem) return;
     if (!resolvedFaultParty) {
-      alert('Vui lòng chọn nguồn gốc sai lệch (Lệch do ARA Store hoặc do GHN).');
+      toastWarning('Vui lòng chọn nguồn gốc sai lệch (Lệch do ARA Store hoặc do GHN).');
       return;
     }
     if (!resolveReason.trim()) {
-      alert('Vui lòng nhập lý do / phương án xử lý chi tiết.');
+      toastWarning('Vui lòng nhập lý do / phương án xử lý chi tiết.');
       return;
     }
 
@@ -222,7 +223,7 @@ const CodReconciliationPage = () => {
       setResolveReason('');
       await loadData();
     } catch (err) {
-      alert(err.response?.data?.message || 'Không thể cập nhật trạng thái.');
+      toastError(err.response?.data?.message || 'Không thể cập nhật trạng thái.');
     } finally {
       setSubmittingResolve(false);
     }
@@ -251,22 +252,7 @@ const CodReconciliationPage = () => {
         </div>
       </section>
 
-      {/* 2. FEEDBACK BANNER ĐỒNG BỘ */}
-      {feedback && (
-        <div className={`wms-feedback-banner ${feedback.type}`} role="alert">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {feedback.type === 'error' ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
-            <span>{feedback.text}</span>
-          </div>
-          <button
-            type="button"
-            className="wms-btn wms-btn-default wms-btn-sm"
-            onClick={() => setFeedback(null)}
-          >
-            Đóng
-          </button>
-        </div>
-      )}
+
 
       {/* 3. KPI SUMMARY STRIP CHUẨN KẾ TOÁN */}
       <section className="ara-cod-kpi-grid" aria-label="Thống kê đối soát COD">

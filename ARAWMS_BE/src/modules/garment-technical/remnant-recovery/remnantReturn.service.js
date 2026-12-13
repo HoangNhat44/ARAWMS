@@ -11,6 +11,7 @@ import SystemSetting from '../../../models/SystemSetting.model.js';
 import { publishRealtime } from '../../../common/services/realtime.js';
 import { notifyWorkflow, ROLE_PAGES } from '../../../common/services/workflowNotify.js';
 import { syncRawMaterialUnitCost } from '../../../common/services/materialCostBreakdown.service.js';
+import { assertWarehouseUnlockedForStocktake } from '../../../common/services/stocktakeLockGuard.js';
 
 const id = (value) => String(value?._id || value || '');
 
@@ -628,6 +629,7 @@ export async function confirmRemnantReturn(requestId, input, user) {
   try {
     let result;
     await session.withTransaction(async () => {
+      await assertWarehouseUnlockedForStocktake('RAW_MATERIAL', 'xác nhận nhập lại vải thừa', session);
       const request = await RemnantRecoveryRequest.findById(requestId).session(session);
       fail(request, 'Không tìm thấy yêu cầu', 'REQUEST_NOT_FOUND', 404);
       if (returned.includes(request.status)) {
@@ -667,7 +669,25 @@ export async function confirmRemnantReturn(requestId, input, user) {
           roll.currentLengthMeters > 0)
         fail(!input.locationId || id(input.locationId) === id(roll.locationId),
           'Cây còn tồn phải xếp lại đúng vị trí hiện có', 'ORIGINAL_ROLL_LOCATION', 409);
-      const receiptCode = await CounterSequence.getNextSequence('MATERIAL_INBOUND_TICKET', 'PNTH', 6);
+      // Đồng bộ dùng chung đúng mã yêu cầu vải thừa gốc (THVL-...) giữa Kỹ thuật may và Quản lý kho, không nhảy bộ đếm PNNL/PNTH mới
+      let receiptCode = String(request.requestCode || '').trim();
+      if (receiptCode) {
+        const taken = await MaterialTicket.exists({ ticketCode: receiptCode }).session(session);
+        if (taken) {
+          let attempt = 1;
+          while (attempt <= 99) {
+            const candidate = `${receiptCode}-N${attempt}`;
+            if (!(await MaterialTicket.exists({ ticketCode: candidate }).session(session))) {
+              receiptCode = candidate;
+              break;
+            }
+            attempt += 1;
+          }
+        }
+      }
+      if (!receiptCode) {
+        receiptCode = await CounterSequence.getNextSequence('REMNANT_RECOVERY_REQUEST', 'THVL', 6);
+      }
       const [receipt] = await MaterialTicket.create([{ ticketCode: receiptCode,
         ticketType: 'INBOUND_FROM_REMNANT', receiptSource: 'DIRECT', status: 'COMPLETED',
         remnantRequestId: request._id, parentOutboundTicketId: ticket._id,

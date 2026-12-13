@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { toastError, toastSuccess } from '../../utils/globalToast';
 import BarcodeScanner from '../../components/scanner/BarcodeScanner';
 import { productService } from '../../services/productService';
 import '../../styles/finishedGoods.css';
@@ -29,7 +30,8 @@ export default function BarcodeTrackingPage({ isStaffMode = false }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const setError = useCallback((msg) => { if (msg) toastError(msg); }, []);
+  const setNotice = useCallback((msg) => { if (msg) toastSuccess(msg); }, []);
   const productBase = isStaffMode ? '/warehouse/staff/finished-goods' : '/warehouse/finished-goods';
   const activeBarcode = searchParams.get('barcode') || '';
   // UC-043 - Quản lý kho tra được cả barcode cây vải / lô nguyên phụ liệu trên cùng màn hình
@@ -41,14 +43,23 @@ export default function BarcodeTrackingPage({ isStaffMode = false }) {
   const lookup = useCallback(async (barcode) => {
     const value = String(barcode || '').trim();
     if (!value) return;
-    setLoading(true); setError(''); setMaterialResult(null);
-    try { setResult((await productService.barcodeTimeline(value)).data); }
+    setLoading(true); setError(''); setNotice(''); setMaterialResult(null);
+    try {
+      const data = (await productService.barcodeTimeline(value)).data;
+      setResult(data);
+      setNotice(`Quét thành công: ${data?.barcode || value.toUpperCase()}${data?.product?.productName ? ` · ${data.product.productName}` : ''}`);
+    }
     catch (requestError) {
       setResult(null);
       // UC-067, UC-043 - Không phải barcode thành phẩm: tra tiếp trong kho nguyên phụ liệu.
       // Quyền truy vết NPL do backend kiểm tra (chỉ Quản lý kho); bị từ chối thì báo rõ thay vì lỗi thành phẩm.
       if (requestError.status === 404) {
-        try { setMaterialResult((await materialStockService.barcodeTimeline(value)).data); }
+        try {
+          const matData = (await materialStockService.barcodeTimeline(value)).data;
+          setMaterialResult(matData);
+          const matName = matData?.material?.materialName || matData?.roll?.materialName || '';
+          setNotice(`Quét thành công: ${matData?.barcode || value.toUpperCase()}${matName ? ` · ${matName}` : ''}`);
+        }
         catch (materialError) {
           if (materialError.status === 404) setError(`Không tìm thấy barcode ${value.toUpperCase()} trong thành phẩm lẫn nguyên phụ liệu.`);
           else if (materialError.status === 403) setError(`Barcode ${value.toUpperCase()} không phải thành phẩm. Truy vết barcode nguyên phụ liệu chỉ dành cho Quản lý kho.`);
@@ -58,6 +69,12 @@ export default function BarcodeTrackingPage({ isStaffMode = false }) {
     }
     finally { setLoading(false); }
   }, []);
+
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = window.setTimeout(() => setNotice(''), 4000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   // Barcode được lưu trên URL để có thể chia sẻ hoặc mở lại kết quả tra cứu.
   useEffect(() => { if (activeBarcode) lookup(activeBarcode); }, [activeBarcode, lookup]);
@@ -88,7 +105,6 @@ export default function BarcodeTrackingPage({ isStaffMode = false }) {
         cameraHint='Camera chưa mở. Bấm "Mở camera" rồi hướng vào tem barcode sản phẩm.' />
     </section>
 
-    {error && <p className="finished-goods-message error" role="alert">{error}</p>}
     {loading && !result && <p className="fg-empty">Đang tra cứu barcode...</p>}
 
     {/* UC-043 - Kết quả truy vết barcode nguyên phụ liệu (chỉ Quản lý kho) */}

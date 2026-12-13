@@ -1,0 +1,225 @@
+/*
+ * File: globalToast.css
+ * Description: Prominent, viewport-fixed floating toast notifications for ARAWMS.
+ *              Rendered via React Portal into document.body with maximum z-index
+ *              so notifications are always visible without scrolling or clipping.
+ */
+
+.ara-global-toast-root {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 2147483647;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(430px, calc(100vw - 32px));
+  pointer-events: none;
+  font-family: inherit;
+}
+
+.ara-global-toast-card {
+  position: relative;
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 14px 15px 14px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-left-width: 5px;
+  box-shadow:
+    0 18px 40px -10px rgba(15, 23, 42, 0.28),
+    0 6px 16px -4px rgba(15, 23, 42, 0.16),
+    0 0 0 1px rgba(255, 255, 255, 0.65) inset;
+  overflow: hidden;
+  animation: araGlobalToastIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  backdrop-filter: blur(8px);
+}
+
+.ara-global-toast-card--success {
+  background: linear-gradient(135deg, #f0fdf4 0%, #ffffff 58%);
+  border-color: #bbf7d0;
+  border-left-color: #16a34a;
+}
+
+.ara-global-toast-card--danger {
+  background: linear-gradient(135deg, #fef2f2 0%, #ffffff 58%);
+  border-color: #fecaca;
+  border-left-color: #dc2626;
+}
+
+.ara-global-toast-card--warning {
+  background: linear-gradient(135deg, #fffbeb 0%, #ffffff 58%);
+  border-color: #fde68a;
+  border-left-color: #d97706;
+}
+
+.ara-global-toast-card--info {
+  background: linear-gradient(135deg, #eff6ff 0%, #ffffff 58%);
+  border-color: #bfdbfe;
+  border-left-color: #2563eb;
+}
+
+.ara-global-toast-icon {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.05rem;
+  margin-top: 1px;
+}
+
+.ara-global-toast-card--success .ara-global-toast-icon {
+  background: #16a34a;
+  color: #ffffff;
+  box-shadow: 0 4px 10px rgba(22, 163, 74, 0.3);
+}
+
+.ara-global-toast-card--danger .ara-global-toast-icon {
+  background: #dc2626;
+  color: #ffffff;
+  box-shadow: 0 4px 10px rgba(220, 38, 38, 0.3);
+}
+
+.ara-global-toast-card--warning .ara-global-toast-icon {
+  background: #d97706;
+  color: #ffffff;
+  box-shadow: 0 4px 10px rgba(217, 119, 6, 0.3);
+}
+
+.ara-global-toast-card--info .ara-global-toast-icon {
+  background: #2563eb;
+  color: #ffffff;
+  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.3);
+}
+
+.ara-global-toast-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.ara-global-toast-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+
+.ara-global-toast-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+
+.ara-global-toast-card--success .ara-global-toast-title {
+  color: #14532d;
+}
+
+.ara-global-toast-card--danger .ara-global-toast-title {
+  color: #7f1d1d;
+}
+
+.ara-global-toast-card--warning .ara-global-toast-title {
+  color: #78350f;
+}
+
+.ara-global-toast-card--info .ara-global-toast-title {
+  color: #1e3a8a;
+}
+
+.ara-global-toast-message {
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: #1e293b;
+  font-weight: 500;
+  word-break: break-word;
+}
+
+.ara-global-toast-close {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #64748b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+  padding: 0;
+  font-size: 0.9rem;
+}
+
+.ara-global-toast-close:hover {
+  background: rgba(15, 23, 42, 0.08);
+  color: #0f172a;
+}
+
+.ara-global-toast-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  transform-origin: left center;
+  animation: araGlobalToastProgress linear forwards;
+  opacity: 0.85;
+}
+
+.ara-global-toast-card--success .ara-global-toast-progress {
+  background: #16a34a;
+}
+
+.ara-global-toast-card--danger .ara-global-toast-progress {
+  background: #dc2626;
+}
+
+.ara-global-toast-card--warning .ara-global-toast-progress {
+  background: #d97706;
+}
+
+.ara-global-toast-card--info .ara-global-toast-progress {
+  background: #2563eb;
+}
+
+.ara-global-toast-card:hover .ara-global-toast-progress {
+  animation-play-state: paused;
+}
+
+@keyframes araGlobalToastIn {
+  from {
+    opacity: 0;
+    transform: translate3d(28px, -6px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes araGlobalToastProgress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@media (max-width: 640px) {
+  .ara-global-toast-root {
+    top: 12px;
+    right: 12px;
+    left: 12px;
+    width: auto;
+  }
+}

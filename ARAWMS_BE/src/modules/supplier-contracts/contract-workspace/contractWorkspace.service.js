@@ -289,6 +289,16 @@ export const checkAndAutoTerminateExpiredContracts = async () => {
         : '—';
       contract.terminationReason = `Hệ thống tự động chấm dứt do quá ngày kết thúc hiệu lực hợp đồng (Hết hạn ngày ${expDateStr}).`;
       await contract.save();
+
+  // Đồng bộ hủy toàn bộ kế hoạch tiếp nhận chưa hoàn tất thuộc hợp đồng vừa chấm dứt
+  await MaterialInboundPlan.updateMany(
+    {
+      contractId: contract._id,
+      status: { $in: ['SCHEDULED', 'IN_INSPECTION', 'DEVIATION_REPORTED'] },
+      isDeleted: { $ne: true },
+    },
+    { $set: { status: 'CANCELLED' } }
+  );
     }
   }
 };
@@ -436,8 +446,16 @@ export async function normalizeContractMaterialsAndTotals(payload) {
 
   for (let i = 0; i < processedContractedMaterials.length; i += 1) {
     const rawId = processedContractedMaterials[i]?.rawMaterialId?._id || processedContractedMaterials[i]?.rawMaterialId?.id || processedContractedMaterials[i]?.rawMaterialId;
-    if (!rawId || !materialMap.has(String(rawId))) {
+    const dbMat = rawId ? materialMap.get(String(rawId)) : null;
+    if (!dbMat || dbMat.isDeleted === true) {
       const err = new Error(`Dòng ${i + 1}: Nguyên phụ liệu được chọn không tồn tại trong danh mục.`);
+      err.statusCode = 400;
+      throw err;
+    }
+    if (dbMat.isActive === false) {
+      const err = new Error(
+        `Dòng ${i + 1}: Nguyên phụ liệu "${dbMat.materialName || dbMat.materialCode}" đã ngừng sử dụng, không thể đưa vào hợp đồng.`
+      );
       err.statusCode = 400;
       throw err;
     }
@@ -448,7 +466,8 @@ export async function normalizeContractMaterialsAndTotals(payload) {
   let vatAmount = 0;
 
   const normalizedMaterials = processedContractedMaterials.map((item) => {
-    const dbMat = materialMap.get(String(item.rawMaterialId));
+    const rawId = item.rawMaterialId?._id || item.rawMaterialId?.id || item.rawMaterialId;
+    const dbMat = materialMap.get(String(rawId));
     const rawRolls = Array.isArray(item.rollDetails) ? item.rollDetails : [];
     const rollDetails = rawRolls.map((r, rIdx) => ({
       rollIndex: Number(r.rollIndex || rIdx + 1),
@@ -489,14 +508,17 @@ export async function normalizeContractMaterialsAndTotals(payload) {
     vatAmount += lineVat;
 
     return {
-      rawMaterialId: item.rawMaterialId?._id || item.rawMaterialId?.id || item.rawMaterialId,
-      materialCodeSnapshot: item.materialCodeSnapshot || dbMat?.materialCode || '',
-      materialNameSnapshot: item.materialNameSnapshot || dbMat?.materialName || '',
-      unitSnapshot: item.unitSnapshot || dbMat?.unit || 'METER',
-      composition: item.composition || (dbMat?.materialType === 'FABRIC' ? '100% Combed Cotton' : 'Tiêu chuẩn may xuất khẩu'),
-      colorSpec: item.colorSpec || dbMat?.color || 'Theo bảng màu chuẩn (Swatch Card)',
-      widthCm: Number(item.widthCm ?? dbMat?.widthCm ?? 160),
-      gsm: Number(item.gsm ?? dbMat?.gsm ?? 200),
+      rawMaterialId: rawId,
+      // Khóa cứng 5 thông số kỹ thuật & định danh từ bản ghi RawMaterial gốc trong DB, không cho client tự ghi đè
+      materialCodeSnapshot: dbMat?.materialCode || '',
+      materialNameSnapshot: dbMat?.materialName || '',
+      unitSnapshot: dbMat?.unit || 'METER',
+      composition:
+        dbMat?.composition ||
+        (dbMat?.materialType === 'FABRIC' ? '100% Combed Cotton' : 'Tiêu chuẩn may xuất khẩu'),
+      colorSpec: dbMat?.color || '',
+      widthCm: Number(dbMat?.widthCm ?? 0),
+      gsm: Number(dbMat?.gsm ?? 0),
       leadTimeDays: Number(item.leadTimeDays ?? 7),
       contractedQty: qty,
       rollCount: rollCount,
@@ -889,6 +911,24 @@ export const amendContractVersion = async (contractId, payload, currentUserId) =
     throw err;
   }
 
+  if (['TERMINATED', 'CANCELLED', 'SUPERSEDED', 'EXPIRED'].includes(origContract.status)) {
+    const err = new Error(
+      `Không thể tạo phiên bản phụ lục từ hợp đồng đang ở trạng thái "${origContract.status}".`
+    );
+    err.statusCode = 409;
+    throw err;
+  }
+
+  const contractSupplier = await Supplier.findOne({
+    _id: origContract.supplierId,
+    isDeleted: { $ne: true },
+  }).lean();
+  if (!contractSupplier || contractSupplier.isActive === false) {
+    const err = new Error('Nhà cung cấp của hợp đồng không tồn tại hoặc đã ngừng hoạt động.');
+    err.statusCode = 400;
+    throw err;
+  }
+
   const rootId = origContract.rootContractId || origContract._id;
   const allVersions = await SupplierContract.find({
     $or: [{ _id: rootId }, { rootContractId: rootId }],
@@ -1044,8 +1084,20 @@ export const amendContractVersion = async (contractId, payload, currentUserId) =
   await origContract.save();
 
   try {
+    // Tính lại tổng công nợ NCC chỉ trên các hợp đồng còn hiệu lực (tránh cộng trùng bản SUPERSEDED)
+    const activeSupplierContracts = await SupplierContract.find({
+      supplierId: origContract.supplierId,
+      status: { $in: ['ACTIVE', 'DEVIATION_FLAGGED'] },
+      isDeleted: { $ne: true },
+    })
+      .select('totalContractAmount totalPaidAmount')
+      .lean();
+    const recomputedDebt = activeSupplierContracts.reduce(
+      (sum, c) => sum + Math.max(0, Number(c.totalContractAmount || 0) - Number(c.totalPaidAmount || 0)),
+      0
+    );
     await Supplier.findByIdAndUpdate(origContract.supplierId, {
-      $inc: { totalPayableDebt: Math.max(0, totalContractAmount - newVersion.totalPaidAmount) },
+      $set: { totalPayableDebt: recomputedDebt },
     });
   } catch (syncErr) {
     console.error('Lỗi cập nhật công nợ khi tạo version mới:', syncErr);
@@ -1461,16 +1513,37 @@ export const updateContractStatus = async (contractId, payload, currentUserId) =
         { $set: { status: 'SUPERSEDED' } }
       );
     }
-
-    const unpaid = Math.max(0, (contract.totalContractAmount || 0) - (contract.totalPaidAmount || 0));
-    if (unpaid > 0) {
-      await Supplier.findByIdAndUpdate(contract.supplierId, {
-        $inc: { totalPayableDebt: unpaid },
-      });
-    }
   }
 
   await contract.save();
+
+  if (['ACTIVE', 'CANCELLED', 'TERMINATED'].includes(nextStatus)) {
+    const activeSupplierContracts = await SupplierContract.find({
+      supplierId: contract.supplierId,
+      status: { $in: ['ACTIVE', 'DEVIATION_FLAGGED'] },
+      isDeleted: { $ne: true },
+    })
+      .select('totalContractAmount totalPaidAmount')
+      .lean();
+    const recomputedDebt = activeSupplierContracts.reduce(
+      (sum, c) => sum + Math.max(0, Number(c.totalContractAmount || 0) - Number(c.totalPaidAmount || 0)),
+      0
+    );
+    await Supplier.findByIdAndUpdate(contract.supplierId, {
+      $set: { totalPayableDebt: recomputedDebt },
+    });
+  }
+
+  if (['CANCELLED', 'TERMINATED'].includes(nextStatus)) {
+    await MaterialInboundPlan.updateMany(
+      {
+        contractId: contract._id,
+        status: { $in: ['SCHEDULED', 'IN_INSPECTION', 'DEVIATION_REPORTED'] },
+        isDeleted: { $ne: true },
+      },
+      { $set: { status: 'CANCELLED' } }
+    );
+  }
   return getContractById(contract._id);
 };
 
@@ -1513,6 +1586,16 @@ export const terminateContract = async (contractId, payload, currentUserId) => {
   contract.isAutoTerminated = false;
 
   await contract.save();
+
+  // Đồng bộ hủy toàn bộ kế hoạch tiếp nhận chưa hoàn tất thuộc hợp đồng vừa chấm dứt
+  await MaterialInboundPlan.updateMany(
+    {
+      contractId: contract._id,
+      status: { $in: ['SCHEDULED', 'IN_INSPECTION', 'DEVIATION_REPORTED'] },
+      isDeleted: { $ne: true },
+    },
+    { $set: { status: 'CANCELLED' } }
+  );
 
   // Nghiệp vụ Option 2: Công nợ chỉ tính trên các hợp đồng ACTIVE -> Cập nhật giảm nợ ngay khi chấm dứt HĐ
   try {

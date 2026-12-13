@@ -1407,7 +1407,7 @@ export default function WarehouseLayoutPage() {
                         { length: Number(rackForm.floors) || 0 },
                         (_, index) => index + 1,
                       ).map((floor) => (
-                        <div key={floor} className="layout-floor-section">
+                        <div key={floor} className={`layout-floor-section${openFloor === floor ? " is-open" : ""}`}>
                           <button
                             type="button"
                             className="layout-floor-toggle"
@@ -1415,8 +1415,11 @@ export default function WarehouseLayoutPage() {
                               setOpenFloor(openFloor === floor ? 0 : floor)
                             }
                           >
-                            Tầng {floor}
-                            <span>{openFloor === floor ? "−" : "+"}</span>
+                            <span className="layout-floor-toggle-label">
+                              <span className="layout-floor-badge">Tầng {floor}</span>
+                              <small>{Number(rackForm.binsPerFloor) || 0} ô trong tầng</small>
+                            </span>
+                            <span className="layout-floor-toggle-sign">{openFloor === floor ? "−" : "+"}</span>
                           </button>
                           {openFloor === floor && (
                             <div className="layout-floor-bins">

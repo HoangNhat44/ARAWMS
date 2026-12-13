@@ -8,6 +8,9 @@
 import { STORAGE_KEYS } from './constants';
 
 export const AUTH_EXPIRED_EVENT = 'arawms:auth-expired';
+let loggingOutFlag = false;
+export const isLoggingOut = () => loggingOutFlag;
+export const setLoggingOut = (flag) => { loggingOutFlag = Boolean(flag); };
 export const getToken = () => sessionStorage.getItem(STORAGE_KEYS.TOKEN) || localStorage.getItem(STORAGE_KEYS.TOKEN);
 export const getStoredProfile = () => {
   const storage = sessionStorage.getItem(STORAGE_KEYS.TOKEN) ? sessionStorage : localStorage;
@@ -23,6 +26,7 @@ export const clearAuth = () => {
 };
 // UC-01: Ghi nhớ thì lưu localStorage, ngược lại chỉ lưu sessionStorage.
 export const saveAuth = (user, token, rememberMe) => {
+  loggingOutFlag = false;
   clearAuth();
   const storage = rememberMe ? localStorage : sessionStorage;
   storage.setItem(STORAGE_KEYS.TOKEN, token);

@@ -4,6 +4,7 @@
  * Description: Kiểm định chất lượng nhiều loại thành phẩm may từ xưởng gia công, lập biên bản KCS và gửi yêu cầu nhập kho thành phẩm tới Quản lý kho duyệt.
  */
 import React, { useState, useEffect, useMemo } from 'react';
+import { extractErrorMessage, toastError } from '../../utils/globalToast';
 import {
   Sparkles,
   CheckCircle2,
@@ -106,7 +107,7 @@ export default function FinishedGoodsInspectionPage() {
           setOptions(res.data);
         }
       })
-      .catch((err) => console.error('Lỗi tải danh mục options thành phẩm:', err));
+      .catch((err) => toastError(extractErrorMessage(err, 'Không thể tải danh mục thành phẩm.')));
   }, []);
 
   // Fetch tickets

@@ -14,6 +14,7 @@
  */
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { extractErrorMessage, toastError } from '../../utils/globalToast';
 import {
   Layers,
   Plus,
@@ -143,7 +144,7 @@ export default function GarmentLotManagementPage() {
       .then((res) => {
         if (res?.data) setOptions(res.data);
       })
-      .catch((err) => console.error('Lỗi tải danh mục quản lý lô:', err));
+      .catch((err) => toastError(extractErrorMessage(err, 'Không thể tải danh mục quản lý lô.')));
   }, []);
 
   // Load lots list

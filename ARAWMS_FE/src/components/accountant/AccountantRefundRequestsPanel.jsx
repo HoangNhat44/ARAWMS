@@ -9,6 +9,7 @@
  *   - Cho phép đính kèm hình ảnh chuyển khoản (UNC / biên lai) và bấm "Xác nhận đã chi".
  */
 import React, { useCallback, useEffect, useState } from 'react';
+import { notifyFeedback } from '../../utils/globalToast';
 import {
   CheckCircle2,
   XCircle,
@@ -76,7 +77,7 @@ export default function AccountantRefundRequestsPanel({
   const [statusFilter, setStatusFilter] = useState('PENDING_ACCOUNTANT');
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [feedback, setFeedback] = useState(null);
+  const setFeedback = notifyFeedback;
 
   // Modal chi tiết & Xác nhận đã chi (kèm đính kèm ảnh chuyển khoản)
   const [selectedRma, setSelectedRma] = useState(null);
@@ -254,19 +255,6 @@ export default function AccountantRefundRequestsPanel({
 
   return (
     <div>
-      {feedback && (
-        <div className={`wms-feedback-banner ${feedback.type}`} role="alert" style={{ marginBottom: 14 }}>
-          <span>{feedback.text}</span>
-          <button
-            type="button"
-            className="wms-btn wms-btn-default wms-btn-sm"
-            onClick={() => setFeedback(null)}
-          >
-            Đóng
-          </button>
-        </div>
-      )}
-
       <div className="wms-filter-bar" style={{ marginBottom: 14 }}>
         <div className="wms-filter-group" style={{ display: 'flex', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
           <div className="wms-filter-field" style={{ minWidth: 220 }}>

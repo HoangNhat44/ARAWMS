@@ -7,6 +7,15 @@ import { materialInboundService as api } from '../../services/materialInboundSer
 import { MATERIAL_UNIT_OPTIONS, isFractionalMaterialUnit, materialUnitLabel } from '../../utils/materialUnits';
 import { toId as id } from '../../utils/warehouseFormat';
 import MaterialImageThumb from '../common/MaterialImageThumb';
+import {
+  FABRIC_GSM_MAX,
+  FABRIC_GSM_MIN,
+  FABRIC_WIDTH_CM_MAX,
+  FABRIC_WIDTH_CM_MIN,
+  validateFabricGsm,
+  validateFabricWidthCm,
+} from '../../utils/fabricSpecValidation';
+import { toastWarning } from '../../utils/globalToast';
 
 const field = { width: '100%', padding: '10px', border: '1px solid #ded0bf', borderRadius: 8, background: '#fff' };
 const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 14 };
@@ -170,7 +179,7 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
   const [newMaterialOpen, setNewMaterialOpen] = useState(false);
   const [newMaterial, setNewMaterial] = useState({
     materialCode: '', materialName: '', materialType: 'AUXILIARY',
-    category: 'BUTTON', unit: 'PIECE', unitCost: 0, color: '', widthCm: ''
+    category: 'BUTTON', unit: 'PIECE', unitCost: 0, color: '', widthCm: '', gsm: ''
   });
   const [putaway, setPutaway] = useState({ objectBarcode: '', locationBarcode: '', quantity: '' });
   const [availableLocations, setAvailableLocations] = useState(options.locations);
@@ -567,8 +576,22 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
               <option key={id(item)} value={`${item.materialCode} · ${item.materialName}`} />)}</datalist></label>
             <button type="button" className="btn-ara-secondary" onClick={() => setNewMaterialOpen((value) => !value)}>Tạo nguyên phụ liệu mới</button></div>}
           {newMaterialOpen && !locked && <div className="material-line" style={grid}>
-            {['materialCode', 'materialName', 'color', 'widthCm'].map((key) => <label key={key}>{({ materialCode: 'Mã', materialName: 'Tên', color: 'Màu', widthCm: 'Khổ vải (cm)' })[key]}
-              <input style={field} value={newMaterial[key]} onChange={(event) => setNewMaterial({ ...newMaterial, [key]: event.target.value })} /></label>)}
+            {['materialCode', 'materialName', 'color', 'widthCm', 'gsm'].map((key) => <label key={key}>{({
+              materialCode: 'Mã',
+              materialName: 'Tên',
+              color: 'Màu',
+              widthCm: `Khổ vải (cm) (${FABRIC_WIDTH_CM_MIN}–${FABRIC_WIDTH_CM_MAX})`,
+              gsm: `Định lượng (g/m²) (${FABRIC_GSM_MIN}–${FABRIC_GSM_MAX})`,
+            })[key]}
+              <input
+                style={field}
+                type={key === 'widthCm' || key === 'gsm' ? 'number' : 'text'}
+                min={key === 'widthCm' ? FABRIC_WIDTH_CM_MIN : key === 'gsm' ? FABRIC_GSM_MIN : undefined}
+                max={key === 'widthCm' ? FABRIC_WIDTH_CM_MAX : key === 'gsm' ? FABRIC_GSM_MAX : undefined}
+                step={key === 'widthCm' || key === 'gsm' ? 'any' : undefined}
+                value={newMaterial[key] ?? ''}
+                onChange={(event) => setNewMaterial({ ...newMaterial, [key]: event.target.value })}
+              /></label>)}
             <label>Loại<select style={field} value={newMaterial.materialType} onChange={(event) => setNewMaterial({
               ...newMaterial,
               materialType: event.target.value, category: event.target.value === 'FABRIC' ? 'FABRIC_ROLL' : 'BUTTON',
@@ -592,10 +615,16 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
               ).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}</select></label>
             <label>Đơn vị<select style={field} value={newMaterial.unit} onChange={(event) => setNewMaterial({ ...newMaterial, unit: event.target.value })}>
               {MATERIAL_UNIT_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}</select></label>
-            <button type="button" className="btn-ara-primary" onClick={() => run(async () => {
-              const material = (await api.createMaterial(newMaterial)).data.material;
-              onMaterialCreated(material); addMaterial(material); setNewMaterialOpen(false);
-            })}>Lưu và thêm</button></div>}
+            <button type="button" className="btn-ara-primary" onClick={() => {
+              const widthErr = validateFabricWidthCm(newMaterial.widthCm, { allowEmpty: true, allowZero: false, label: 'Khổ vải (cm)' });
+              if (widthErr) { toastWarning(widthErr); return; }
+              const gsmErr = validateFabricGsm(newMaterial.gsm, { allowEmpty: true, allowZero: false, label: 'Định lượng vải (g/m²)' });
+              if (gsmErr) { toastWarning(gsmErr); return; }
+              run(async () => {
+                const material = (await api.createMaterial(newMaterial)).data.material;
+                onMaterialCreated(material); addMaterial(material); setNewMaterialOpen(false);
+              });
+            }}>Lưu và thêm</button></div>}
           {form.receiptLines.map((line, index) => {
             const material = materials.get(id(line.rawMaterialId));
             if (!material) return null;

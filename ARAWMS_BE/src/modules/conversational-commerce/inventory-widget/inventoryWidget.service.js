@@ -14,6 +14,8 @@
 
 import Sku from '../../../models/Sku.model.js';
 import Product from '../../../models/Product.model.js';
+import WarehouseLocation from '../../../models/WarehouseLocation.model.js';
+import ProductUnit from '../../../models/ProductUnit.js';
 
 /** Escape ký tự đặc biệt để chuỗi tìm kiếm an toàn tuyệt đối với RegExp */
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -68,17 +70,50 @@ export const lookupRealtimeStock = async (searchQuery, stockFilter = 'ALL') => {
   // Truy vấn danh sách SKU kèm thông tin từ Product collection (chỉ lấy các trường cần thiết)
   const skus = await Sku.find(filter)
     .select('_id skuCode skuBarcode productId styleName color size retailPrice onHandQty reservedQty safetyStockThreshold')
-    .populate('productId', 'productName productCode category basePrice thumbnailUrl additionalImageUrls')
+    .populate('productId', 'productName productCode category basePrice thumbnailUrl additionalImageUrls isActive')
     .sort({ onHandQty: -1, styleName: 1, size: 1 }) // Ưu tiên hàng có sẵn tồn kho lên đầu
     .limit(searchQuery ? 100 : 200)
     .lean();
 
+  // Loại bỏ SKU thuộc sản phẩm cha đã ngừng kinh doanh (isActive === false) kể cả khi không truyền searchQuery
+  const activeSkus = skus.filter((sku) => !sku.productId || sku.productId.isActive !== false);
+
+  // Tính số lượng đơn vị đang nằm trên các ô kệ bị đóng băng kiểm kê (isFrozenForStocktake = true)
+  const frozenLocations = await WarehouseLocation.find({
+    warehouseType: 'FINISHED_GOODS',
+    isFrozenForStocktake: true,
+    isDeleted: { $ne: true },
+  })
+    .select('_id')
+    .lean();
+
+  const frozenQtyBySku = new Map();
+  if (frozenLocations.length > 0 && activeSkus.length > 0) {
+    const frozenLocIds = frozenLocations.map((l) => l._id);
+    const activeSkuIds = activeSkus.map((s) => s._id);
+    const frozenAgg = await ProductUnit.aggregate([
+      {
+        $match: {
+          skuId: { $in: activeSkuIds },
+          warehouseId: { $in: frozenLocIds },
+          inventoryStatus: 'AVAILABLE',
+          isDeleted: { $ne: true },
+        },
+      },
+      { $group: { _id: '$skuId', count: { $sum: 1 } } },
+    ]);
+    for (const row of frozenAgg) {
+      frozenQtyBySku.set(String(row._id), Number(row.count || 0));
+    }
+  }
+
   const normalizedFilter = String(stockFilter || 'ALL').trim().toUpperCase();
 
-  const mapped = skus.map((sku) => {
+  const mapped = activeSkus.map((sku) => {
     const onHand = sku.onHandQty || 0;
     const reserved = sku.reservedQty || 0;
-    const available = Math.max(0, onHand - reserved);
+    const frozen = frozenQtyBySku.get(String(sku._id)) || 0;
+    const available = Math.max(0, onHand - reserved - frozen);
 
     let stockStatus = 'IN_STOCK';
     if (available <= 0) {
@@ -108,6 +143,7 @@ export const lookupRealtimeStock = async (searchQuery, stockFilter = 'ALL') => {
       retailPrice: sku.retailPrice || prod.basePrice || 0,
       onHandQty: onHand,
       reservedQty: reserved,
+      frozenQty: frozen,
       availableQty: available,
       stockStatus,
     };

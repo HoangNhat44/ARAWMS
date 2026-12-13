@@ -876,7 +876,7 @@ export default function GarmentCuttingAndRemnantPage() {
                               ✓ ĐẠT NGƯỠNG → YÊU CẦU NHẬP LẠI KHO
                             </span>
                             <div style={{ fontSize: '0.8rem', color: 'var(--ara-noir)', marginTop: '0.2rem' }}>
-                              Phiếu nhập: <strong>{h.generatedInboundTicketId?.ticketCode || 'PNTH-...'}</strong>
+                              Phiếu nhập: <strong>{h.generatedInboundTicketId?.ticketCode || h.requestCode || 'THVL-...'}</strong>
                               {h.generatedRemnantRollId?.rollBarcode && (
                                 <span> · Cuộn thừa: <code>{h.generatedRemnantRollId.rollBarcode}</code></span>
                               )}

@@ -5,6 +5,7 @@
  *              thực hiện nghiệm thu KCS từng đợt hoặc toàn bộ, đối soát số lượng và lập phiếu yêu cầu nhập kho gửi Quản lý kho duyệt.
  */
 import React, { useState, useEffect, useMemo } from 'react';
+import { extractErrorMessage, toastError } from '../../utils/globalToast';
 import { useSearchParams } from 'react-router-dom';
 import { extractInboundLineRolls } from '../../utils/fabricRollDisplay';
 import MaterialImageThumb from '../../components/common/MaterialImageThumb';
@@ -138,7 +139,7 @@ export default function MaterialInboundVerificationPage() {
           setOptions(res.data);
         }
       })
-      .catch((err) => console.error('Lỗi tải danh mục options:', err));
+      .catch((err) => toastError(extractErrorMessage(err, 'Không thể tải danh mục nguyên phụ liệu.')));
   }, []);
 
   // Fetch data

@@ -23,6 +23,7 @@ import { claimRawMaterialBarcode, nextRawMaterialBarcode } from '../../../common
 import { publishRealtime } from '../../../common/services/realtime.js';
 import { notifyWorkflow, ROLE_PAGES } from '../../../common/services/workflowNotify.js';
 import { getDeliveryBatchContext, commitDeliveryReceipt } from './deliveryPlan.service.js';
+import { validateFabricGsm, validateFabricWidthCm } from '../../../common/utils/fabricSpecValidation.js';
 import { validateInboundRequestReceipt, applyInboundRequestReceipt } from './technicianInboundRequest.service.js';
 import { isFractionalMaterialUnit, isValidMaterialUnitForType, normalizeMaterialUnit } from '../../../common/constants/materialUnits.js';
 import { canAccessLocation, locationScopeFilter } from '../../../common/services/warehouseAccess.js';
@@ -123,13 +124,17 @@ export async function createSupplierMaterial(input) {
     'Danh mục không khớp loại nguyên phụ liệu', 'INVALID_MATERIAL_CATEGORY');
   const unit = normalizeMaterialUnit(input.unit);
   fail(isValidMaterialUnitForType(unit, input.materialType), 'Đơn vị tồn không hợp lệ', 'INVALID_MATERIAL_UNIT');
+  const widthErr = validateFabricWidthCm(input.widthCm, { allowEmpty: true, allowZero: false, label: 'Khổ vải (cm)' });
+  fail(!widthErr, widthErr || 'Khổ vải không hợp lệ', 'INVALID_WIDTH');
+  const gsmErr = validateFabricGsm(input.gsm, { allowEmpty: true, allowZero: false, label: 'Định lượng vải (g/m²)' });
+  fail(!gsmErr, gsmErr || 'Định lượng vải không hợp lệ', 'INVALID_GSM');
   const widthCm = input.widthCm === '' || input.widthCm == null ? undefined : Number(input.widthCm);
-  fail(widthCm == null || Number.isFinite(widthCm) && widthCm > 0, 'Khổ vải không hợp lệ', 'INVALID_WIDTH');
+  const gsm = input.gsm === '' || input.gsm == null ? undefined : Number(input.gsm);
   const unitCost = Number(input.unitCost);
   fail(Number.isFinite(unitCost) && unitCost >= 0, 'Đơn giá không hợp lệ', 'INVALID_UNIT_COST');
   return RawMaterial.create({ materialCode, materialName, materialType: input.materialType,
     category: input.category, unit, color: String(input.color || '').trim().slice(0, 80),
-    widthCm, unitCost });
+    widthCm, gsm, unitCost });
 }
 
 /** UC-063 - Tìm kiếm phiếu nhập đã lưu, không cộng lẫn số lượng của các đơn vị khác nhau. */
@@ -391,7 +396,14 @@ export async function validateSupplierReceiptDraft(input, user, previousReceipt)
       rolls: rolls.map((roll) => ({ clientLineId: roll.clientLineId,
         supplierRollCode: String(roll.supplierRollCode || '').trim().slice(0, 80),
         lotCode: String(roll.lotCode || '').trim().slice(0, 80),
-        widthCm: Number(roll.widthCm || 0), lengthMeters: stockQuantity(roll.lengthMeters ?? 0, 'METER', 'Chiều dài cây'),
+        widthCm: (() => {
+          const rawWidth = roll.widthCm === '' || roll.widthCm == null ? 0 : Number(roll.widthCm);
+          if (rawWidth !== 0) {
+            const rollWidthErr = validateFabricWidthCm(rawWidth, { allowEmpty: false, allowZero: false, label: 'Khổ vải thực tế (cm)' });
+            fail(!rollWidthErr, rollWidthErr || 'Khổ vải không hợp lệ', 'INVALID_WIDTH');
+          }
+          return rawWidth;
+        })(), lengthMeters: stockQuantity(roll.lengthMeters ?? 0, 'METER', 'Chiều dài cây'),
         weightKg: stockQuantity(roll.weightKg ?? 0, 'KG', 'Cân nặng cây'), quality: roll.quality || undefined,
         defectReason: String(roll.defectReason || '').trim().slice(0, 500), locationId: roll.locationId || undefined })),
       lots: lots.map((lot) => ({ clientLineId: lot.clientLineId,

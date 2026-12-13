@@ -14,6 +14,7 @@ import { materialUnitLabel } from '../../utils/materialUnits';
 // Khung căn lề chuẩn của trang kho (lấy theo trang Lệnh nhập thành phẩm)
 import { PAGE_CONTAINER_STYLE } from '../../utils/pageLayout';
 import WarehousePageTitle from '../../components/warehouse/WarehousePageTitle';
+import { toastError, toastSuccess } from '../../utils/globalToast';
 
 export const STOCKTAKE_STATUS = { WAITING: 'Chờ thực hiện', FROZEN_COUNTING: 'Đang kiểm', VARIANCE_REVIEW: 'Chờ duyệt',
   APPROVED_PENDING_ADJUSTMENT: 'Đã duyệt · chờ điều chỉnh', APPROVED_COMPLETED: 'Đã kết thúc',
@@ -35,8 +36,12 @@ export default function StocktakeReportDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [data, setData] = useState(null);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [error, setErrorState] = useState('');
+  const setError = useCallback((msg) => {
+    setErrorState(msg || '');
+    if (msg) toastError(msg);
+  }, []);
+  const setNotice = useCallback((msg) => { if (msg) toastSuccess(msg); }, []);
   const [onlyVariance, setOnlyVariance] = useState(false);
   const [dialog, setDialog] = useState(null); // 'approve' (duyệt) | 'adjust' (điều chỉnh tồn)
 
@@ -49,8 +54,15 @@ export default function StocktakeReportDetailPage() {
   }, [id]);
   useEffect(() => { setData(null); setNotice(''); load(); }, [load]);
 
-  // Lọc chỉ các dòng có chênh lệch (nếu bật)
-  const rows = useMemo(() => (data?.records || []).filter((row) => !onlyVariance || row.varianceQty !== 0), [data, onlyVariance]);
+// Dòng bị lệch: lệch số lượng đếm, có hàng hỏng, chưa đếm (còn tồn chốt), hoặc đã có điều chỉnh tồn
+const hasDiscrepancy = (row) =>
+  Number(row.varianceQty || 0) !== 0
+  || Number(row.damagedQty || 0) > 0
+  || (!row.scannedAt && Number(row.systemSnapshotQty || 0) > 0)
+  || Boolean(row.adjustment?.action && row.adjustment.action !== 'NONE');
+
+  // Lọc chỉ các dòng có chênh lệch / hỏng / điều chỉnh (nếu bật)
+  const rows = useMemo(() => (data?.records || []).filter((row) => !onlyVariance || hasDiscrepancy(row)), [data, onlyVariance]);
   // Thống kê tổng: số dòng, thừa, thiếu, giá trị chênh lệch
   const stats = useMemo(() => {
     const records = data?.records || [];
@@ -77,8 +89,6 @@ export default function StocktakeReportDetailPage() {
       <p>{s.name || 'Phiên kiểm kê'} · {WAREHOUSE[s.warehouseType] || s.warehouseType} · {scopeOf(s)}</p></WarehousePageTitle></div>
       <div className="stocktake-actions"><span className={`stocktake-status is-${s.status}`}>{STOCKTAKE_STATUS[s.status] || s.status}</span>
         <button type="button" onClick={load}>Làm mới</button></div></header>
-    {error && <p className="stocktake-error" role="alert">{error}</p>}{notice && <p className="stocktake-notice">{notice}</p>}
-
     <section className="stocktake-card stocktake-info">
       <div><small>Người kiểm (kỹ thuật xưởng)</small><strong>{person(s.inspectorId)}</strong></div>
       <div><small>Người duyệt được giao</small><strong>{person(s.approverId)}</strong></div>
@@ -102,7 +112,7 @@ export default function StocktakeReportDetailPage() {
       {data.missingCost && <p className="stocktake-warn">Có dòng chưa có đơn giá nên chưa tính được giá trị chênh lệch. Cần bổ sung đơn giá trước khi duyệt.</p>}
       {data.records.some((r) => r.costBasis === 'CURRENT_MASTER_COST') && <p className="stocktake-warn">Một số dòng chưa chốt đơn giá lúc kiểm; báo cáo đang dùng giá danh mục hiện tại.</p>}
       <div className="stocktake-table"><table><thead><tr><th>Vị trí</th><th>Mặt hàng</th><th>Tồn chốt</th><th>Thực đếm</th><th>Chênh lệch</th><th>Hỏng</th><th>Đơn giá</th><th>Tồn lâu</th><th>Thời điểm đếm</th><th>Điều chỉnh</th></tr></thead>
-        <tbody>{rows.map((row) => <tr key={row.id} className={row.varianceQty ? 'has-variance' : ''}>
+        <tbody>{rows.map((row) => <tr key={row.id} className={hasDiscrepancy(row) ? 'has-variance' : ''}>
           <td>{row.locationCode || '—'}</td>
           <td><strong>{row.itemName || row.barcode}</strong><small>{ITEM_TYPE[row.itemType] || row.itemType} · {row.barcode}</small></td>
           <td>{nf(row.systemSnapshotQty)}{row.unit ? ` ${materialUnitLabel(row.unit)}` : ''}</td><td>{nf(row.actualScannedQty)}</td>

@@ -139,6 +139,35 @@
 @media(max-width:1050px){.layout-contents-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.layout-bin-heading{flex-wrap:wrap}.layout-bin-total{text-align:left}.layout-contents-row{grid-template-columns:1fr}.layout-contents-row span:last-child{text-align:left}}
 
+/* Phân tách & làm nổi bật từng tầng trong kệ */
+.layout-floor-groups{display:grid;gap:20px;margin-top:4px}
+.layout-floor-group{border:1px solid #dfd3c3;border-left:4px solid #8a6d46;border-radius:12px;background:#ffffff;overflow:hidden;box-shadow:0 2px 8px rgba(42,35,28,.05)}
+.layout-floor-group-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:11px 16px;background:linear-gradient(90deg,#f6efe5 0%,#fbf8f3 100%);border-bottom:1px solid #e7dccd}
+.layout-floor-badge{display:inline-flex;align-items:center;padding:3px 11px;border-radius:999px;background:#8a6d46;color:#ffffff;font-size:.82rem;font-weight:700;letter-spacing:.01em}
+.layout-floor-meta{font-size:.8rem;color:#5f5346;font-weight:500}
+.layout-floor-meta strong{color:#1f1b17;font-weight:700}
+.layout-floor-group .layout-contents-list{padding:14px;gap:12px;background:#fdfbf8}
+.layout-floor-group .layout-contents-bin{background:#ffffff;border-color:#e8dfd3;padding:0;gap:0;overflow:hidden;transition:border-color .15s ease,box-shadow .15s ease}
+.layout-floor-group .layout-contents-bin:hover{border-color:#cbb598}
+.layout-floor-group .layout-contents-bin.is-expanded{border-color:#b89c78;box-shadow:0 2px 8px rgba(42,35,28,.06)}
+.layout-contents button.layout-bin-trigger{display:block;width:100%;border:0;border-radius:0;padding:11px 14px;background:transparent;color:inherit;text-align:left;cursor:pointer;font:inherit}
+.layout-contents button.layout-bin-trigger:hover{background:#faf6f0}
+.layout-bin-title-row{display:flex!important;align-items:center;gap:10px}
+.layout-bin-title-row>div{display:grid;gap:2px}
+.layout-bin-chevron{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;background:#f4ece0;color:#6f5536;flex-shrink:0}
+.layout-bin-details{padding:0 14px 12px;display:grid;gap:8px;background:#ffffff}
+.layout-bin-empty{margin:4px 0 0;padding-top:8px;border-top:1px solid #eee5d9;color:#71675e;font-size:.84rem}
+
+/* Làm nổi bật phân chia tầng trong form Cấu hình kệ */
+.layout-floor-section{border:1px solid #dfd3c3;border-left:4px solid #8a6d46;border-radius:10px;margin-bottom:16px;overflow:hidden;background:#ffffff;box-shadow:0 1px 5px rgba(42,35,28,.04)}
+.layout-floor-section.is-open{border-color:#cbb598;border-left-color:#745732;box-shadow:0 3px 10px rgba(42,35,28,.07)}
+.layout-floor-toggle{display:flex;align-items:center;justify-content:space-between;width:100%;padding:12px 14px;border:0;background:linear-gradient(90deg,#f6efe5 0%,#fbf8f3 100%);color:#2a231c;text-align:left;font:inherit;font-weight:700;cursor:pointer}
+.layout-floor-section.is-open .layout-floor-toggle{border-bottom:1px solid #e7dccd;background:linear-gradient(90deg,#efe4d4 0%,#f9f4ec 100%)}
+.layout-floor-toggle-label{display:inline-flex;align-items:center;gap:10px}
+.layout-floor-toggle-label small{font-size:.78rem;font-weight:500;color:#6b5e50}
+.layout-floor-toggle-sign{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;background:#ffffff;border:1px solid #d9cbb8;color:#5c4730;font-size:1rem;line-height:1}
+.layout-floor-bins{background:#fdfbf8}
+
 .layout-confirm-modal{width:min(440px,100%);padding:24px;background:#fff;border-radius:14px;box-shadow:0 20px 60px #11182733}
 .layout-confirm-modal h2{margin:0;color:#111827;font-size:1.2rem}
 .layout-confirm-modal p{margin:12px 0 0;color:#4b5563;font-size:.88rem;line-height:1.5}

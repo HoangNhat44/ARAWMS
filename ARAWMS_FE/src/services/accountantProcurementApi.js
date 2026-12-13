@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { API_BASE_URL } from '../utils/constants';
-import { getToken } from '../utils/authStorage';
+import { AUTH_EXPIRED_EVENT, clearAuth, getToken, isLoggingOut } from '../utils/authStorage';
+import { toastError, toastWarning } from '../utils/globalToast';
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -17,6 +18,43 @@ apiClient.interceptors.request.use((config) => {
   }
   return config;
 });
+
+// Đồng bộ thông báo lỗi API và xử lý hết hạn phiên đăng nhập (401)
+apiClient.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const isCanceled = error?.code === 'ERR_CANCELED' || error?.name === 'AbortError';
+    const isSilent = Boolean(error?.config?.silentError);
+
+    let sessionExpired = false;
+    if (
+      error.response?.status === 401 &&
+      error.config?.headers?.Authorization &&
+      error.config.headers.Authorization === `Bearer ${getToken()}`
+    ) {
+      sessionExpired = true;
+      clearAuth();
+      window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+    }
+
+    const isLogoutRequest = String(error?.config?.url || '').includes('/auth/logout');
+    const suppressLogoutAuthError =
+      isLoggingOut() ||
+      isLogoutRequest ||
+      (error.response?.status === 401 && (!getToken() || window.location.pathname === '/login'));
+
+    if (!isCanceled && !isSilent && !suppressLogoutAuthError) {
+      if (sessionExpired) {
+        toastWarning('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+      } else {
+        const message = error.response?.data?.message || 'Có lỗi kết nối đến máy chủ';
+        toastError(message);
+      }
+    }
+
+    return Promise.reject(error);
+  }
+);
 
 export const accountantProcurementApi = {
   // [UC-036, UC-037] Quản lý nhà cung ứng nguyên phụ liệu (Xem danh sách, Thêm mới, Cập nhật)

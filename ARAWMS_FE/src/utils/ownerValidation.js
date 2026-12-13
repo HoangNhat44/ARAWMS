@@ -4,14 +4,14 @@
  * Ngày thực hiện: 30-10-2026
  * Kiểm tra form nhân viên và bộ lọc thời gian của Owner để phản hồi nhanh tại giao diện.
  */
-import { fullNameError } from './accountValidation';
+import { fullNameError, normalizePhone } from './accountValidation';
 // UC-010: Báo lỗi ngay tại form; cùng giới hạn mã/tên/email/điện thoại với BE.
 /** Trả lỗi đầu tiên về thông tin tài khoản mới theo UC-010, hoặc chuỗi rỗng nếu có thể gửi form. */
 export const employeeError = (form) => {
   if (!/^[A-Z0-9][A-Z0-9_-]{1,29}$/i.test(form.employeeCode.trim())) return 'Mã nhân viên cần 2–30 chữ cái, số, gạch nối hoặc gạch dưới.';
   const nameError = fullNameError(form.fullName); if (nameError) return nameError;
   if (form.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return 'Địa chỉ thư điện tử không hợp lệ.';
-  if (form.phone && !/^0\d{9}$/.test(form.phone)) return 'Số điện thoại cần 10 chữ số, bắt đầu bằng 0.';
+  if (form.phone && !normalizePhone(form.phone)) return 'Số điện thoại không đúng định dạng di động Việt Nam (10 chữ số, đầu 03, 05, 07, 08, 09).';
   if (!form.roleCode || form.roleCode === 'OWNER') return 'Cần chọn vai trò nhân viên.';
   // Đếm byte UTF-8 thay vì chỉ đếm ký tự để mật khẩu có dấu không vượt giới hạn bcrypt.
   if (!form.password.trim() || form.password.length < 8 || new TextEncoder().encode(form.password).length > 72) return 'Mật khẩu cần ít nhất 8 ký tự và tối đa 72 byte.';

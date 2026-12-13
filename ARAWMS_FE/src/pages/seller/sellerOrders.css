@@ -54,10 +54,19 @@
   box-shadow: none !important;
 }
 
-.ara-seller-table .badge {
-  white-space: normal;
+.ara-seller-table .badge,
+.ara-seller-table .ara-badge-status {
+  max-width: 100%;
+  white-space: normal !important;
+  word-break: break-word;
   text-align: center;
   line-height: 1.25;
+  font-size: 0.74rem;
+  padding: 4px 10px;
+}
+
+.ara-seller-table .ara-badge-status::before {
+  flex-shrink: 0;
 }
 
 @media (max-width: 1200px) {

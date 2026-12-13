@@ -4,6 +4,7 @@
  * UC: Báo cáo Dòng tiền Thu Chi (Hybrid: Tab 1 Real-time + Tab 2 Báo cáo định kỳ Kế toán gửi)
  */
 import { ownerStatusLabel } from './OwnerUI';
+import { toastError, toastSuccess } from '../../utils/globalToast';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -323,9 +324,9 @@ export default function OwnerCashFlowReportPage() {
       link.download = `Bao_Cao_Dong_Tien_${new Date().toISOString().slice(0, 10)}.xlsx`;
       link.click();
       URL.revokeObjectURL(url);
-      message.success('Đã xuất tệp Excel báo cáo dòng tiền.');
+      toastSuccess('Đã xuất tệp Excel báo cáo dòng tiền.');
     } catch (err) {
-      message.error(err?.message || 'Xuất Excel thất bại.');
+      toastError(err?.message || 'Xuất Excel thất bại.');
     } finally {
       setExportingExcel(false);
     }
@@ -351,7 +352,7 @@ export default function OwnerCashFlowReportPage() {
         reviewComment.trim()
       );
       const updated = res?.data;
-      message.success(`Đã xác nhận xem báo cáo ${selectedReport.code}.`);
+      toastSuccess(`Đã xác nhận xem báo cáo ${selectedReport.code}.`);
       setSelectedReport(updated || null);
       fetchSubmittedReports();
     } catch (err) {

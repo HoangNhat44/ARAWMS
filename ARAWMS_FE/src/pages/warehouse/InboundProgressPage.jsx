@@ -15,6 +15,7 @@
  */
 
 import React, { useEffect, useState, useRef } from 'react';
+import { extractErrorMessage, toastWarning } from '../../utils/globalToast';
 import { Link } from 'react-router-dom';
 import { RefreshCw, Printer, Layers, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { productService } from '../../services/productService';
@@ -70,7 +71,7 @@ export default function InboundProgressPage() {
       const response = await productService.list();
       setProducts(response.data?.products || []);
     } catch (err) {
-      console.warn('Lỗi tải danh mục sản phẩm:', err);
+      toastWarning(extractErrorMessage(err, 'Không thể tải danh mục sản phẩm.'));
     }
   };
 
@@ -100,7 +101,7 @@ export default function InboundProgressPage() {
       if (finished.status === 'fulfilled') setTechnicalRequests(finished.value.data?.requests || []);
       if (material.status === 'fulfilled') setMaterialRequests(material.value.data?.requests || []);
     } catch (err) {
-      console.warn('Lỗi tải yêu cầu kỹ thuật:', err);
+      toastWarning(extractErrorMessage(err, 'Không thể tải danh sách yêu cầu kỹ thuật.'));
     }
   };
 

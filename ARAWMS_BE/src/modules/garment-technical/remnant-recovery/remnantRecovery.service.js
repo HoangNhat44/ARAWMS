@@ -193,6 +193,7 @@ export async function createOutboundRequest(payload, user) {
   const lines = payload.lines.map((line, idx) => {
     const mat = materialMap.get(String(line.rawMaterialId));
     fail(mat, `Không tìm thấy nguyên phụ liệu ID ${line.rawMaterialId}`);
+    fail(mat.isActive !== false, `Nguyên phụ liệu "${mat.materialName}" (${mat.materialCode}) đã ngừng sử dụng, không thể yêu cầu xuất kho.`, 'MATERIAL_INACTIVE');
 
     const base = {
       rawMaterialId: mat._id,
@@ -567,8 +568,25 @@ export async function recordCuttingAndRemnant(payload, user) {
       fifoInboundTimestamp: new Date(),
     });
 
-    // 2. Generate Inbound Ticket for Warehouse Manager Approval
-    const inboundTicketCode = await CounterSequence.getNextSequence('MATERIAL_INBOUND_TICKET', 'PNTH', 6);
+    // 2. Đồng bộ dùng chung đúng mã yêu cầu vải thừa gốc (THVL-...) giữa Kỹ thuật may và Quản lý kho
+    let inboundTicketCode = String(recovery.requestCode || requestCode || '').trim();
+    if (inboundTicketCode) {
+      const taken = await MaterialTicket.exists({ ticketCode: inboundTicketCode });
+      if (taken) {
+        let attempt = 1;
+        while (attempt <= 99) {
+          const candidate = `${inboundTicketCode}-N${attempt}`;
+          if (!(await MaterialTicket.exists({ ticketCode: candidate }))) {
+            inboundTicketCode = candidate;
+            break;
+          }
+          attempt += 1;
+        }
+      }
+    }
+    if (!inboundTicketCode) {
+      inboundTicketCode = await CounterSequence.getNextSequence('REMNANT_RECOVERY_REQUEST', 'THVL', 6);
+    }
 
     generatedInboundTicket = await MaterialTicket.create({
       ticketCode: inboundTicketCode,

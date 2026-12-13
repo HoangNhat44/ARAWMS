@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { notifyFeedback } from '../../utils/globalToast';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -45,7 +46,7 @@ const ContractDeviationPage = () => {
   const [deviations, setDeviations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState(null);
+  const setFeedback = notifyFeedback;
 
   // Filters
   const [searchTerm, setSearchTerm] = useState(planCodeParam);
@@ -87,7 +88,6 @@ const ContractDeviationPage = () => {
       const data = await accountantProcurementApi.getContractDeviations();
       setDeviations(data || []);
     } catch (err) {
-      console.error('Lỗi tải danh sách sai lệch:', err);
       setFeedback({
         type: 'error',
         text: err.response?.data?.message || 'Không thể tải danh sách sai lệch hợp đồng.',
@@ -238,7 +238,6 @@ const ContractDeviationPage = () => {
       setSelectedForResolve(null);
       await loadData();
     } catch (err) {
-      console.error('Lỗi xử lý sai lệch:', err);
       setFeedback({
         type: 'error',
         text: err.response?.data?.message || 'Có lỗi xảy ra khi xác nhận xử lý sai lệch.',
@@ -300,19 +299,7 @@ const ContractDeviationPage = () => {
         </div>
       </section>
 
-      {/* Feedback Banner */}
-      {feedback && (
-        <div className={`wms-feedback-banner ${feedback.type}`} role="alert">
-          <span>{feedback.text}</span>
-          <button
-            type="button"
-            className="wms-btn wms-btn-default wms-btn-sm"
-            onClick={() => setFeedback(null)}
-          >
-            Đóng
-          </button>
-        </div>
-      )}
+
 
       {/* KPI Strip */}
       <section className="wms-kpi-strip" aria-label="Thống kê sai lệch hợp đồng">

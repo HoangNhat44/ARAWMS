@@ -15,6 +15,7 @@ import MaterialStockLot from '../../../models/MaterialStockLot.model.js';
 import Sku from '../../../models/Sku.model.js';
 import RawMaterial from '../../../models/RawMaterial.model.js';
 import { announceStocktakeStep, publishStocktakeChanged } from '../../inventory-auditing/stocktake-session/stocktakeNotice.service.js';
+import { assertStocktakeNotExpired, autoCloseExpiredStocktakeSessions } from '../../../common/services/stocktakeExpiry.service.js';
 
 // UC-071 - Báo cáo đã duyệt hoặc đã hủy thì khóa: không quét, sửa hay nộp lại được nữa.
 const CLOSED_STATUSES = ['APPROVED_PENDING_ADJUSTMENT', 'APPROVED_COMPLETED', 'CANCELLED'];
@@ -33,6 +34,7 @@ const fail = (ok, message, code = 'INVALID_INPUT', status = 400) => {
  * List all stocktake sessions assigned to garment technician or available for counting
  */
 export async function listAssignedSessions(user, query = {}) {
+  await autoCloseExpiredStocktakeSessions();
   const filter = {
     isDeleted: { $ne: true },
   };
@@ -103,6 +105,7 @@ export async function verifyShelfLocation(sessionId, shelfBarcode) {
 
   const session = await StocktakeSession.findOne({ _id: sessionId, isDeleted: { $ne: true } });
   fail(session, 'Không tìm thấy đợt kiểm kê', 'SESSION_NOT_FOUND', 404);
+  await assertStocktakeNotExpired(session);
   fail(
     !CLOSED_STATUSES.includes(session.status),
     CLOSED_MESSAGE,
@@ -318,6 +321,7 @@ export async function recordScannedItem(sessionId, { locationId, barcode, qty = 
 
   const session = await StocktakeSession.findOne({ _id: sessionId, isDeleted: { $ne: true } });
   fail(session, 'Không tìm thấy đợt kiểm kê', 'SESSION_NOT_FOUND', 404);
+  await assertStocktakeNotExpired(session);
   fail(
     !CLOSED_STATUSES.includes(session.status),
     CLOSED_MESSAGE,
@@ -341,9 +345,23 @@ export async function recordScannedItem(sessionId, { locationId, barcode, qty = 
     record.scannedAt = new Date();
     await record.save();
   } else {
+    // Chặn quét nhầm mã vị trí kệ (LOC-...) vào bước quét hàng hóa
+    const matchedLocation = await WarehouseLocation.findOne({
+      $or: [{ barcode: code }, { locationCode: code.toUpperCase() }],
+      isDeleted: { $ne: true },
+    })
+      .select('locationCode barcode')
+      .lean();
+    fail(
+      !matchedLocation && !/^LOC-/i.test(code),
+      `Mã "${code}" là mã vị trí kệ${matchedLocation ? ` (${matchedLocation.locationCode})` : ''}, không phải mã hàng hóa. Vui lòng chuyển sang Bước 1 để quét kệ này.`,
+      'LOCATION_BARCODE_IN_ITEM_SCAN',
+      400
+    );
+
     // Barcode was not in this shelf's snapshot! Find what it is in database
     isNewItem = true;
-    let itemType = 'SKU_BATCH';
+    let itemType = null;
     let skuId = null;
     let fabricRollId = null;
     let rawMaterialId = null;
@@ -375,6 +393,29 @@ export async function recordScannedItem(sessionId, { locationId, barcode, qty = 
           }
         }
       }
+    }
+
+    fail(
+      Boolean(itemType),
+      `Không tìm thấy mã vạch "${code}" trong hệ thống (không khớp sản phẩm, cuộn vải hay lô nguyên phụ liệu nào).`,
+      'UNKNOWN_BARCODE',
+      404
+    );
+
+    if (session.warehouseType === 'RAW_MATERIAL') {
+      fail(
+        itemType !== 'SKU_BATCH',
+        `Mã "${code}" là Thành phẩm, không thuộc phiên kiểm kê Kho Nguyên phụ liệu.`,
+        'WAREHOUSE_TYPE_MISMATCH',
+        400
+      );
+    } else if (session.warehouseType === 'FINISHED_GOODS') {
+      fail(
+        itemType === 'SKU_BATCH',
+        `Mã "${code}" là Nguyên phụ liệu, không thuộc phiên kiểm kê Kho Thành phẩm.`,
+        'WAREHOUSE_TYPE_MISMATCH',
+        400
+      );
     }
 
     record = await StocktakeRecord.create({
@@ -453,8 +494,10 @@ export async function updateRecordQty(recordId, { actualScannedQty, damagedQty, 
 
   const record = await StocktakeRecord.findById(recordId);
   fail(record, 'Không tìm thấy bản ghi kiểm kê', 'RECORD_NOT_FOUND', 404);
-  const owningSession = await StocktakeSession.findOne({ _id: record.sessionId, isDeleted: { $ne: true } }).select('status').lean();
-  fail(owningSession && !CLOSED_STATUSES.includes(owningSession.status), CLOSED_MESSAGE, 'SESSION_CLOSED', 400);
+  const owningSession = await StocktakeSession.findOne({ _id: record.sessionId, isDeleted: { $ne: true } }).select('status dueAt').lean();
+  fail(owningSession, 'Không tìm thấy đợt kiểm kê', 'SESSION_NOT_FOUND', 404);
+  await assertStocktakeNotExpired(owningSession);
+  fail(!CLOSED_STATUSES.includes(owningSession.status), CLOSED_MESSAGE, 'SESSION_CLOSED', 400);
 
   record.actualScannedQty = qty;
   record.varianceQty = qty - record.systemSnapshotQty;
@@ -490,6 +533,7 @@ export async function submitSessionCompletion(sessionId, user, body = {}) {
 
   const session = await StocktakeSession.findOne({ _id: sessionId, isDeleted: { $ne: true } });
   fail(session, 'Không tìm thấy đợt kiểm kê', 'SESSION_NOT_FOUND', 404);
+  await assertStocktakeNotExpired(session);
   // Nộp lại báo cáo đã duyệt/đã trả về sẽ kéo nó về "Chờ duyệt" và mở lại quyết định đã chốt.
   fail(!CLOSED_STATUSES.includes(session.status), CLOSED_MESSAGE, 'SESSION_CLOSED', 400);
 
@@ -515,12 +559,22 @@ export async function submitSessionCompletion(sessionId, user, body = {}) {
   session.submissionInfo = { submittedByUserId: user?._id, submittedAt: new Date(), hasIssues, note };
   await session.save();
 
-  // Unfreeze locations associated with this session
-  if (Array.isArray(session.scopeLocationIds) && session.scopeLocationIds.length > 0) {
-    await WarehouseLocation.updateMany(
-      { _id: { $in: session.scopeLocationIds } },
-      { $set: { isFrozenForStocktake: false } }
-    );
+  // Unfreeze locations associated with this session (including ITEM-scope sessions with empty scopeLocationIds)
+  // only when no other WAITING/FROZEN_COUNTING stocktake session is active on the same warehouse
+  const otherActiveSession = await StocktakeSession.exists({
+    _id: { $ne: session._id },
+    status: { $in: ['WAITING', 'FROZEN_COUNTING'] },
+    ...(session.warehouseType !== 'ALL' ? { warehouseType: { $in: [session.warehouseType, 'ALL'] } } : {}),
+    isDeleted: { $ne: true },
+  });
+  if (!otherActiveSession) {
+    const unfreezeFilter = Array.isArray(session.scopeLocationIds) && session.scopeLocationIds.length > 0
+      ? { _id: { $in: session.scopeLocationIds } }
+      : {
+          ...(session.warehouseType !== 'ALL' ? { warehouseType: session.warehouseType } : {}),
+          isFrozenForStocktake: true,
+        };
+    await WarehouseLocation.updateMany(unfreezeFilter, { $set: { isFrozenForStocktake: false } });
   }
 
   announceStocktakeStep(session, 'SUBMITTED', user, { hasIssues, discrepancies: totalDiscrepancies });

@@ -4,6 +4,7 @@
  * Tìm chức năng và hiển thị thông báo trên thanh đầu trang Owner.
  */
 import { useEffect, useState } from 'react';
+import { extractErrorMessage, toastError, toastWarning } from '../../utils/globalToast';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AutoComplete, Badge, Button, Empty, Input, Popover, Skeleton } from 'antd';
 import { Bell, FileText, Search, AlertTriangle, CheckCheck } from 'lucide-react';
@@ -57,7 +58,7 @@ export default function OwnerHeaderTools({ groups }) {
       setSystemNotifs(items);
       setUnreadNotifCount(typeof res?.unreadCount === 'number' ? res.unreadCount : items.filter((n) => !n.isRead).length);
     } catch (err) {
-      console.warn('Lỗi khi tải thông báo của Owner:', err);
+      toastWarning(extractErrorMessage(err, 'Không thể tải danh sách thông báo.'));
     } finally {
       setLoadingNotifs(false);
     }
@@ -83,7 +84,7 @@ export default function OwnerHeaderTools({ groups }) {
         setUnreadNotifCount((prev) => Math.max(0, prev - 1));
       }
     } catch (err) {
-      console.error('Lỗi khi đánh dấu đã đọc thông báo:', err);
+      toastError(extractErrorMessage(err, 'Không thể đánh dấu thông báo đã đọc.'));
     }
 
     setNotificationsOpen(false);
@@ -105,7 +106,7 @@ export default function OwnerHeaderTools({ groups }) {
       setSystemNotifs((prev) => prev.map((n) => ({ ...n, isRead: true })));
       setUnreadNotifCount(0);
     } catch (err) {
-      console.error('Lỗi khi đánh dấu tất cả đã đọc:', err);
+      toastError(extractErrorMessage(err, 'Không thể đánh dấu tất cả thông báo đã đọc.'));
     }
   };
 

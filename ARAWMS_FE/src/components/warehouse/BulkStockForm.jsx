@@ -242,14 +242,16 @@ export default function BulkStockForm({ direction, products, ownerId, sourceTick
         items: lines.map(({ productId, skuId, expectedQty, quantity, receivedQty }) => ({ productId, skuId: skuId || undefined,
           quantity: Number(quantity), ...(direction === 'IN' ? { expectedQty: Number(expectedQty), receivedQty: Number(receivedQty) } : {}) })),
       };
-      // Lưu chính xác yêu cầu trước khi gửi; gửi lại không bao giờ được phân bổ tồn kho dưới một id mới.
+      // Dọn các bản lỗi REVIEW cũ của cùng loại phiếu để không bị tích dồn nhiều bản nháp lỗi
+      await finishedGoodsOffline.clearReviewConfirmations(ownerId, direction);
+      // Lưu chính xác yêu cầu trước khi gửi; nếu bản cũ bị lỗi REVIEW thì cập nhật đè lên chính bản nháp đó.
       await finishedGoodsOffline.queueConfirmation(ownerId, payload);
       await syncFinishedGoodsConfirmations(ownerId);
       const operation = (await finishedGoodsOffline.confirmations(ownerId)).find((item) => item.operationId === confirmationKey);
       if (operation?.status === 'DONE') onDone(operation.serverResult);
       else if (operation?.status === 'REVIEW') {
         setNeedsRevision(true);
-        setError(`${operation.lastError} Phiếu đã giữ trên máy để đối chiếu.`);
+        setError(operation.lastError || 'Phiếu chưa được xác nhận. Vui lòng kiểm tra và chỉnh sửa lại.');
       }
       else onQueued?.('Đang chờ đối chiếu kết quả xác nhận với server. Không tạo phiếu mới.');
     } catch (requestError) { setError(requestError.message); }
@@ -416,8 +418,13 @@ export default function BulkStockForm({ direction, products, ownerId, sourceTick
       <div style={{ display: 'flex', gap: '.75rem' }}>
         <button className="btn-ara-secondary" disabled={saving || !restored} type="button" onClick={() => saveNow().catch((failure) => setError(failure.message))}>Lưu kết quả trên máy</button>
         <button className="btn-ara-primary" disabled={saving || !restored || invalidInspection || invalidAllocation || products.length === 0 || (direction === 'IN' && loadingBins)} type="submit">{saving ? 'Đang gửi...' : direction === 'IN' ? 'Xác nhận nhập kho' : 'Tạo yêu cầu xuất kho'}</button>
-        <button className="btn-ara-secondary" disabled={saving} type="button" onClick={() => {
-          if (window.confirm('Đóng phiếu đang nhập? Bản nháp đã lưu trên thiết bị vẫn được giữ lại.')) onCancel();
+        <button className="btn-ara-secondary" disabled={saving} type="button" onClick={async () => {
+          if (!window.confirm('Hủy phiếu đang nhập và xóa sạch bản nháp trên thiết bị?')) return;
+          if (ownerId) {
+            await finishedGoodsOffline.removeDraft(ownerId, draftKey).catch(() => {});
+            await finishedGoodsOffline.clearReviewConfirmations(ownerId, direction).catch(() => {});
+          }
+          onCancel();
         }}>Hủy</button>
       </div>
     </form>

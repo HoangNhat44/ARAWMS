@@ -13,6 +13,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import { extractErrorMessage, toastWarning } from '../../utils/globalToast';
 import {
   Button, Badge, Form, InputGroup, Spinner, Stack, Image, Modal, Popover, OverlayTrigger,
   CloseButton, ListGroup, Card,
@@ -396,7 +397,7 @@ const ChatBox = ({
         });
       }
     } catch (err) {
-      console.warn('Lỗi tải tin nhắn:', err.message);
+      toastWarning(extractErrorMessage(err, 'Không thể tải tin nhắn hội thoại.'));
     } finally {
       if (!isSilent) setLoading(false);
     }
@@ -558,7 +559,7 @@ const ChatBox = ({
       }
       if (res.success && onTagAdded) onTagAdded(res.data);
     } catch (err) {
-      console.warn('Tag toggle error:', err.message);
+      toastWarning(extractErrorMessage(err, 'Không thể cập nhật nhãn hội thoại.'));
     }
   };
 

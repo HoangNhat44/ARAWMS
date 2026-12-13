@@ -13,6 +13,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { extractErrorMessage, toastWarning } from '../../utils/globalToast';
 import {
   Modal, Form, Card, Alert, Button, Badge, Spinner, Table, Row, Col, Stack, InputGroup,
 } from 'react-bootstrap';
@@ -71,7 +72,7 @@ const MarketplaceOrderImportModal = ({ isOpen, onClose, onImportSuccess }) => {
         }
       }
     } catch (err) {
-      console.warn('Lỗi tải danh mục kênh:', err.message);
+      toastWarning(extractErrorMessage(err, 'Không thể tải danh mục kênh bán hàng.'));
     }
   };
 
@@ -168,7 +169,7 @@ const MarketplaceOrderImportModal = ({ isOpen, onClose, onImportSuccess }) => {
         setSkuList([]);
       }
     } catch (err) {
-      console.warn('Lỗi tra cứu SKU:', err.message);
+      toastWarning(extractErrorMessage(err, 'Không thể tra cứu danh sách SKU.'));
       setSkuList([]);
     } finally {
       setSearchingSku(false);

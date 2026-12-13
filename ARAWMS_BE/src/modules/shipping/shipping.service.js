@@ -12,6 +12,7 @@ import PackingSession from '../../models/PackingSession.js';
 import ProductUnit from '../../models/ProductUnit.js';
 import SalesOrder from '../../models/SalesOrder.model.js';
 import WarehouseLocation from '../../models/WarehouseLocation.model.js';
+import { runtimeGhnConfig } from '../system-administration/system-settings/systemSettings.service.js';
 
 export class ShippingError extends Error {
   constructor(code, status = 400) { super(code); this.code = code; this.status = status; }
@@ -57,18 +58,19 @@ export async function listShippingOrders() {
   return rows.filter(Boolean);
 }
 
-// Đọc cấu hình GHN (URL, token, shop id) từ biến môi trường
-const ghnConfig = () => {
-  const token = process.env.GHN_TOKEN;
-  const shopId = process.env.GHN_SHOP_ID;
-  const baseUrl = process.env.GHN_BASE_URL || process.env.GHN_API_BASE_URL || 'https://dev-online-gateway.ghn.vn';
+// Đọc cấu hình GHN runtime (ưu tiên SystemSetting DB, chặn 503 nếu Owner đã tắt GHN)
+const ghnConfig = async () => {
+  const runtime = await runtimeGhnConfig();
+  const token = runtime?.TOKEN || process.env.GHN_TOKEN;
+  const shopId = runtime?.SHOP_ID || process.env.GHN_SHOP_ID;
+  const baseUrl = runtime?.BASE_URL || process.env.GHN_BASE_URL || process.env.GHN_API_BASE_URL || 'https://dev-online-gateway.ghn.vn';
   if (!token || !shopId) throw new ShippingError('GHN_NOT_CONFIGURED', 503);
-  return { token, shopId, baseUrl: baseUrl.replace(/\/$/, '') };
+  return { token, shopId, baseUrl: String(baseUrl).replace(/\/$/, '') };
 };
 
 // Gọi API POST của GHN có giới hạn thời gian chờ
 async function ghnRequest(path, body, timeoutMs = 15000) {
-  const config = ghnConfig();
+  const config = await ghnConfig();
   const apiBase = config.baseUrl.endsWith('/shiip/public-api')
     ? config.baseUrl : `${config.baseUrl}/shiip/public-api`;
   const controller = new AbortController();
@@ -90,7 +92,7 @@ async function ghnRequest(path, body, timeoutMs = 15000) {
 
 // Gọi API GET của GHN có giới hạn thời gian chờ
 async function ghnGet(path, params, timeoutMs = 15000) {
-  const config = ghnConfig();
+  const config = await ghnConfig();
   const apiBase = config.baseUrl.endsWith('/shiip/public-api') ? config.baseUrl : `${config.baseUrl}/shiip/public-api`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);

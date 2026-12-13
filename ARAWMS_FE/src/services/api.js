@@ -5,7 +5,8 @@
  */
 import axios from 'axios';
 import { API_BASE_URL, STORAGE_KEYS } from '../utils/constants';
-import { AUTH_EXPIRED_EVENT, clearAuth, getToken } from '../utils/authStorage';
+import { AUTH_EXPIRED_EVENT, clearAuth, getToken, isLoggingOut } from '../utils/authStorage';
+import { toastError, toastWarning } from '../utils/globalToast';
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -30,11 +31,16 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response.data,
   (error) => {
+    const isCanceled = error?.code === 'ERR_CANCELED' || error?.name === 'AbortError';
+    const isSilent = Boolean(error?.config?.silentError);
+
+    let sessionExpired = false;
     if (
       error.response?.status === 401 &&
       error.config?.headers?.Authorization &&
       error.config.headers.Authorization === `Bearer ${getToken()}`
     ) {
+      sessionExpired = true;
       clearAuth();
       window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
     }
@@ -48,6 +54,20 @@ api.interceptors.response.use(
       error.response?.data?.errors?.code;
     apiError.details = error.response?.data?.details || error.response?.data?.error || null;
     apiError.response = error.response; // Giữ full response cho màn hình kho & kiểm kê
+
+    const isLogoutRequest = String(error?.config?.url || '').includes('/auth/logout');
+    const suppressLogoutAuthError =
+      isLoggingOut() ||
+      isLogoutRequest ||
+      (error.response?.status === 401 && (!getToken() || window.location.pathname === '/login'));
+
+    if (!isCanceled && !isSilent && !suppressLogoutAuthError) {
+      if (sessionExpired) {
+        toastWarning('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+      } else {
+        toastError(message);
+      }
+    }
 
     return Promise.reject(apiError);
   }

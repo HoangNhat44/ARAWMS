@@ -16,6 +16,7 @@ import Sku from '../../../models/Sku.model.js';
 import FinishedGoodsBatch from '../../../models/FinishedGoodsBatch.model.js';
 import WarehouseLocation from '../../../models/WarehouseLocation.model.js';
 import MaterialStockLot from '../../../models/MaterialStockLot.model.js';
+import FabricRoll from '../../../models/FabricRoll.model.js';
 import RawMaterial from '../../../models/RawMaterial.model.js';
 import InventoryTransaction from '../../../models/InventoryTransaction.model.js';
 import { objectFields, versionField, objectId } from '../../../common/utils/ownerValidation.js';
@@ -44,13 +45,18 @@ export function planLine(record, unit) {
     if (system === 0 && actual >= 1) return { kind: 'MANUAL', note: 'Chiếc hàng đếm thấy ở ô này nhưng hệ thống ghi ở nơi khác; cần chuyển vị trí bằng chức năng xếp kệ.' };
     return { kind: 'NONE' };
   }
-  if (record.itemType === 'RAW_MATERIAL') {
-    const delta = (counted ? actual - damaged : 0) - system;
+  if (record.itemType === 'RAW_MATERIAL' || record.itemType === 'FABRIC_ROLL') {
+    const delta = Math.round(((counted ? actual - damaged : 0) - system) * 1000) / 1000;
     if (!delta) return { kind: 'NONE' };
-    return { kind: 'QTY_ADJUST', quantity: delta, defaultReason: delta < 0 ? (damaged > 0 ? 'DAMAGED' : 'LOST') : undefined };
+    return {
+      kind: 'QTY_ADJUST',
+      quantity: delta,
+      defaultReason: delta < 0 ? (damaged > 0 ? 'DAMAGED' : 'LOST') : undefined,
+      reasonFixed: delta < 0 && damaged > 0 && actual === system,
+    };
   }
   if (actual !== system || damaged > 0 || !counted) {
-    return { kind: 'MANUAL', note: record.itemType === 'FABRIC_ROLL' ? 'Cuộn vải cần xử lý thủ công (đo lại / chuyển kho lỗi).' : 'Mã không xác định được chiếc hàng; cần xử lý thủ công.' };
+    return { kind: 'MANUAL', note: 'Mã không xác định được chiếc hàng; cần xử lý thủ công.' };
   }
   return { kind: 'NONE' };
 }
@@ -115,12 +121,73 @@ async function adjustLot({ req, session, stocktake, record, delta, reason, note 
   const material = await RawMaterial.findOneAndUpdate({ _id: lot.rawMaterialId, onHandQty: { $gte: Math.max(0, -delta) } },
     { $inc: { onHandQty: delta } }, { new: true, session });
   if (!material) throw httpError(409, `Tồn nguyên phụ liệu của lô ${lot.lotBarcode} không đủ để trừ. Cần đối soát trước khi điều chỉnh.`);
+  const loc = await WarehouseLocation.findById(record.locationId).session(session);
+  if (loc) {
+    loc.currentOccupancy = Math.max(0, Math.round((Number(loc.currentOccupancy || 0) + delta) * 1000) / 1000);
+    await loc.save({ session });
+  }
   await InventoryTransaction.create([{ transactionCode: `STK-${randomUUID()}`, warehouseType: 'RAW_MATERIAL', itemType: 'RAW_MATERIAL',
     rawMaterialId: lot.rawMaterialId, materialStockLotId: lot._id, locationId: record.locationId, transactionType: 'STOCKTAKE_ADJUSTMENT',
     referenceModel: 'StocktakeSession', referenceId: stocktake._id, quantityChange: delta,
     onHandBefore: material.onHandQty - delta, onHandAfter: material.onHandQty, unitCostSnapshot: material.unitCost || 0,
     totalValueSnapshot: Math.abs(delta) * (material.unitCost || 0), performedByUserId: req.user._id,
     note: `${delta < 0 ? REASON_LABEL[reason] : 'Thừa khi kiểm kê'} · lô ${lot.lotBarcode}${note ? ` · ${note}` : ''}`.slice(0, 500) }], { session });
+  return { action: 'QTY_ADJUST', reason: delta < 0 ? reason : undefined, quantity: delta, note };
+}
+
+// Chỉnh chiều dài một cuộn vải tại ô theo số đo thực tế (trừ phần hỏng / thất lạc)
+async function adjustFabricRoll({ req, session, stocktake, record, delta, reason, note }) {
+  const roll = await FabricRoll.findOne({ rollBarcode: record.barcode, ...active }).session(session);
+  if (!roll || Number(roll.currentLengthMeters || 0) + delta < -0.0001) {
+    return { action: 'MANUAL', note: 'Không khớp được cuộn vải tại ô này hoặc số lượng trừ vượt chiều dài còn lại; cần xử lý thủ công.' };
+  }
+  const nextLength = Math.max(0, Math.round((Number(roll.currentLengthMeters || 0) + delta) * 1000) / 1000);
+  roll.currentLengthMeters = nextLength;
+  if (nextLength <= 0.0001) {
+    roll.currentLengthMeters = 0;
+    roll.status = reason === 'DAMAGED' ? 'DEFECTIVE' : 'DEPLETED';
+    if (reason === 'DAMAGED') {
+      roll.defectReason = note || REASON_LABEL.DAMAGED;
+    }
+  }
+  await roll.save({ session });
+
+  const material = await RawMaterial.findOneAndUpdate(
+    { _id: roll.rawMaterialId, onHandQty: { $gte: Math.max(0, -delta) } },
+    { $inc: { onHandQty: delta } },
+    { new: true, session }
+  );
+  if (!material) throw httpError(409, `Tồn nguyên phụ liệu của cuộn ${roll.rollBarcode} không đủ để trừ. Cần đối soát trước khi điều chỉnh.`);
+
+  const targetLocId = roll.locationId || record.locationId;
+  if (targetLocId) {
+    const loc = await WarehouseLocation.findById(targetLocId).session(session);
+    if (loc) {
+      loc.currentOccupancy = Math.max(0, Math.round((Number(loc.currentOccupancy || 0) + delta) * 1000) / 1000);
+      await loc.save({ session });
+    }
+  }
+
+  const unitCost = Number(roll.unitCostPerMeter || material.unitCost || 0);
+  await InventoryTransaction.create([{
+    transactionCode: `STK-${randomUUID()}`,
+    warehouseType: 'RAW_MATERIAL',
+    itemType: 'FABRIC_ROLL',
+    rawMaterialId: roll.rawMaterialId,
+    fabricRollId: roll._id,
+    locationId: record.locationId,
+    transactionType: 'STOCKTAKE_ADJUSTMENT',
+    referenceModel: 'StocktakeSession',
+    referenceId: stocktake._id,
+    quantityChange: delta,
+    onHandBefore: Math.round((material.onHandQty - delta) * 1000) / 1000,
+    onHandAfter: material.onHandQty,
+    unitCostSnapshot: unitCost,
+    totalValueSnapshot: Math.round(Math.abs(delta) * unitCost),
+    performedByUserId: req.user._id,
+    note: `${delta < 0 ? REASON_LABEL[reason] : 'Thừa khi kiểm kê'} · cuộn ${roll.rollBarcode}${note ? ` · ${note}` : ''}`.slice(0, 500),
+  }], { session });
+
   return { action: 'QTY_ADJUST', reason: delta < 0 ? reason : undefined, quantity: delta, note };
 }
 
@@ -142,7 +209,11 @@ export async function adjustStocktakeInventory(req) {
       const note = chosen.note || record.conditionNote || '';
       let result = { action: plan.kind, note: plan.note };
       if (plan.kind === 'WRITE_OFF') result = await writeOffUnit({ req, session, stocktake, record, unit, reason, note, now });
-      if (plan.kind === 'QTY_ADJUST') result = await adjustLot({ req, session, stocktake, record, delta: plan.quantity, reason, note });
+      if (plan.kind === 'QTY_ADJUST') {
+        result = record.itemType === 'FABRIC_ROLL'
+          ? await adjustFabricRoll({ req, session, stocktake, record, delta: plan.quantity, reason, note })
+          : await adjustLot({ req, session, stocktake, record, delta: plan.quantity, reason, note });
+      }
       if (result.action === 'WRITE_OFF') counts.writtenOffUnits += 1;
       if (result.action === 'QTY_ADJUST') counts.quantityAdjustedLines += 1;
       if (result.action === 'MANUAL') counts.manualLines += 1;
@@ -154,6 +225,24 @@ export async function adjustStocktakeInventory(req) {
     stocktake.approvalRevision = input.expectedVersion + 1;
     stocktake.adjustmentInfo = { adjustedByUserId: req.user._id, adjustedAt: now, ...counts };
     await stocktake.save({ session });
+
+    // Mở băng toàn bộ ô kệ thuộc phạm vi phiên kiểm kê (kể cả scopeType === 'ITEM' có scopeLocationIds rỗng)
+    // nếu không còn phiên kiểm kê nào khác đang WAITING/FROZEN_COUNTING trên cùng kho
+    const otherActive = await StocktakeSession.exists({
+      _id: { $ne: stocktake._id },
+      status: { $in: ['WAITING', 'FROZEN_COUNTING'] },
+      ...(stocktake.warehouseType !== 'ALL' ? { warehouseType: { $in: [stocktake.warehouseType, 'ALL'] } } : {}),
+      isDeleted: { $ne: true },
+    }).session(session);
+    if (!otherActive) {
+      const unfreezeFilter = Array.isArray(stocktake.scopeLocationIds) && stocktake.scopeLocationIds.length > 0
+        ? { _id: { $in: stocktake.scopeLocationIds } }
+        : {
+            ...(stocktake.warehouseType !== 'ALL' ? { warehouseType: stocktake.warehouseType } : {}),
+            isFrozenForStocktake: true,
+          };
+      await WarehouseLocation.updateMany(unfreezeFilter, { $set: { isFrozenForStocktake: false } }, { session });
+    }
     await ownerAudit(req, session, 'Inventory Auditing', 'Stock Adjustment', 'APPLY_STOCKTAKE_ADJUSTMENT',
       { collection: 'stocktake_sessions', id: stocktake._id, code: stocktake.sessionCode }, before,
       { status: stocktake.status, adjustmentInfo: stocktake.adjustmentInfo });

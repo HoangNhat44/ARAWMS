@@ -311,11 +311,18 @@ export const submitReturnInspection = async (payload = {}, user) => {
     }
   }
 
-  // Kiểm tra đơn hàng tồn tại
+  // Kiểm tra đơn hàng tồn tại & đang ở trạng thái hợp lệ để kiểm định hàng hoàn
   const order = await SalesOrder.findById(orderId).populate('customerId', 'fullName phone email');
   if (!order) {
     const err = new Error('Đơn hàng không tồn tại trong hệ thống');
     err.status = 404;
+    throw err;
+  }
+  if (!ALLOWED_RETURN_SCAN_STATUSES.includes(order.status)) {
+    const err = new Error(
+      `Đơn hàng ${order.orderCode} đang ở trạng thái "${order.status}", không thuộc diện kiểm định hàng hoàn (${ALLOWED_RETURN_SCAN_STATUSES.join(', ')}).`
+    );
+    err.status = 400;
     throw err;
   }
 
@@ -451,6 +458,9 @@ export const submitReturnInspection = async (payload = {}, user) => {
     if (rma) {
       rma.status = 'REJECTED';
       rma.refundRequest = rma.refundRequest || {};
+      if (rma.refundRequest.status === 'PENDING_ACCOUNTANT') {
+        rma.refundRequest.status = 'REJECTED';
+      }
       rma.refundRequest.rejectReason = rejectReason.trim();
       rma.warehouseInspection = {
         inspectedByStaffId: user._id,

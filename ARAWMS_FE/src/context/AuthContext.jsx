@@ -7,7 +7,7 @@
 
 import { createContext, useState, useEffect, useCallback, useRef } from 'react';
 import { authService } from '../services/authService';
-import { AUTH_EXPIRED_EVENT, clearAuth, getToken, saveAuth, saveProfile } from '../utils/authStorage';
+import { AUTH_EXPIRED_EVENT, clearAuth, getToken, saveAuth, saveProfile, setLoggingOut } from '../utils/authStorage';
 import { STORAGE_KEYS } from '../utils/constants';
 
 export const AuthContext = createContext(null);
@@ -72,10 +72,17 @@ export const AuthProvider = ({ children }) => {
 
   // UC-02: Yêu cầu BE thu hồi phiên trước khi xóa trạng thái đăng nhập trên FE.
   const logout = async () => {
+    setLoggingOut(true);
     // Lỗi mạng thì giữ trạng thái để có thể gửi lại yêu cầu đăng xuất.
     try { await authService.logout(); }
-    catch (error) { if (error.status !== 401) throw error; }
+    catch (error) {
+      if (error.status !== 401) {
+        setLoggingOut(false);
+        throw error;
+      }
+    }
     clearSession();
+    setTimeout(() => setLoggingOut(false), 1500);
   };
 
   /*

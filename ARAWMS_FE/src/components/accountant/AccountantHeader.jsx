@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { extractErrorMessage, toastError } from '../../utils/globalToast';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { AutoComplete, Badge, Button, Empty, Input, Popover, Skeleton, Dropdown, Avatar, Tooltip } from 'antd';
 import {
@@ -164,7 +165,7 @@ const AccountantHeader = ({
       setNotifications(notifList);
       setUnreadCount(count);
     } catch (err) {
-      console.error('Lỗi khi tải thông báo kế toán:', err);
+      toastError(extractErrorMessage(err, 'Không thể kết nối đến máy chủ thông báo.'));
       setNotifError('Không thể kết nối đến máy chủ thông báo.');
     } finally {
       setIsLoadingNotifs(false);
@@ -248,7 +249,7 @@ const AccountantHeader = ({
         setUnreadCount((prev) => Math.max(0, prev - 1));
       }
     } catch (err) {
-      console.error('Lỗi đánh dấu đã đọc:', err);
+      toastError(extractErrorMessage(err, 'Không thể đánh dấu thông báo đã đọc.'));
     }
 
     setNotificationsOpen(false);
@@ -266,7 +267,7 @@ const AccountantHeader = ({
       );
       setUnreadCount(0);
     } catch (err) {
-      console.error('Lỗi đánh dấu tất cả đã đọc:', err);
+      toastError(extractErrorMessage(err, 'Không thể đánh dấu tất cả thông báo đã đọc.'));
     }
   };
 

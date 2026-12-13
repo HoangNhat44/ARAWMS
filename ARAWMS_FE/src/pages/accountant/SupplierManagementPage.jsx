@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { notifyFeedback } from '../../utils/globalToast';
 import { useNavigate } from 'react-router-dom';
 import {
   Building2,
@@ -49,7 +50,7 @@ const SupplierManagementPage = () => {
   const [suppliers, setSuppliers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState(null);
+  const setFeedback = notifyFeedback;
 
   // Filters
   const [searchTerm, setSearchTerm] = useState('');
@@ -270,19 +271,6 @@ const SupplierManagementPage = () => {
           </button>
         </div>
       </section>
-
-      {feedback && (
-        <div className={`wms-feedback-banner ${feedback.type}`} role="alert">
-          <span>{feedback.text}</span>
-          <button
-            type="button"
-            className="wms-btn wms-btn-default wms-btn-sm"
-            onClick={() => setFeedback(null)}
-          >
-            Đóng
-          </button>
-        </div>
-      )}
 
       {/* KPI Strip */}
       <section className="wms-kpi-strip" aria-label="Thống kê nhà cung ứng">
@@ -765,8 +753,10 @@ const SupplierManagementPage = () => {
                       <input
                         id="f-bank-no"
                         type="text"
+                        inputMode="numeric"
+                        maxLength={20}
                         className="wms-input"
-                        placeholder="VD: 0071009988776"
+                        placeholder="6 - 20 chữ số (VD: 0071009988776)"
                         value={formData.accountNo}
                         onChange={(e) => handleFormChange('accountNo', e.target.value)}
                       />

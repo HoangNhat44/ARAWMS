@@ -12,6 +12,7 @@ import FinishedGoodsBulkDocument from '../../../models/FinishedGoodsBulkDocument
 import ProductUnit from '../../../models/ProductUnit.js';
 import Sku from '../../../models/Sku.model.js';
 import SystemLog from '../../../models/SystemLog.model.js';
+import { assertWarehouseUnlockedForStocktake } from '../../../common/services/stocktakeLockGuard.js';
 
 // Các hàm tiện ích: chuyển id thành chuỗi, ném lỗi nghiệp vụ, tạo hash các dòng phân bổ
 const id = (value) => String(value || '');
@@ -222,9 +223,20 @@ export async function updateAllocation(user, allocationId, input) {
   try {
     let result;
     await session.withTransaction(async () => {
+      await assertWarehouseUnlockedForStocktake('FINISHED_GOODS', 'điều chỉnh kế hoạch phân bổ xếp kệ', session);
       const current = await PutawayAllocation.findOne({ _id: allocationId, status: 'CONFIRMED',
         version: allocation.version }).session(session);
       if (!current) fail('VERSION_CONFLICT', 'Phân bổ đã thay đổi');
+      const oldBinIds = [...new Set(current.lines.map((line) => line.targetLocationId).filter(Boolean))];
+      if (oldBinIds.length > 0) {
+        const frozenOld = await WarehouseLocation.findOne({
+          _id: { $in: oldBinIds },
+          isFrozenForStocktake: true,
+        }).session(session).lean();
+        if (frozenOld) {
+          fail('BIN_FROZEN_STOCKTAKE', `Ô kệ ${frozenOld.locationCode} đang bị đóng băng kiểm kê, không thể điều chỉnh phân bổ.`, 423);
+        }
+      }
       const { receipt, oldByBin, newByBin } = await checkReservation(current.sourceReceiptId,
         lines, current._id, session);
       await moveCounters(receipt, oldByBin, newByBin, session);
@@ -246,6 +258,7 @@ export async function confirmAllocation(user, allocationId, input) {
   try {
     let result;
     await session.withTransaction(async () => {
+      await assertWarehouseUnlockedForStocktake('FINISHED_GOODS', 'xác nhận kế hoạch phân bổ xếp kệ', session);
       const allocation = await PutawayAllocation.findById(allocationId).session(session);
       if (!allocation) fail('ALLOCATION_NOT_FOUND', 'Không tìm thấy phân bổ', 404);
       const hash = fingerprint(allocation.lines);
@@ -279,6 +292,7 @@ export async function cancelAllocation(user, allocationId, input) {
   try {
     let result;
     await session.withTransaction(async () => {
+      await assertWarehouseUnlockedForStocktake('FINISHED_GOODS', 'hủy kế hoạch phân bổ xếp kệ', session);
       const allocation = await PutawayAllocation.findById(allocationId).session(session);
       if (!allocation) fail('ALLOCATION_NOT_FOUND', 'Không tìm thấy phân bổ', 404);
       if (allocation.status === 'CANCELLED') { result = allocation; return; }
@@ -287,6 +301,16 @@ export async function cancelAllocation(user, allocationId, input) {
         if (allocation.lines.some((line) => Number(line.placedQuantity || 0) > 0 ||
           Number(line.shortageQuantity || 0) > 0 || Number(line.reportedShortageQuantity || 0) > 0))
           fail('PUTAWAY_STARTED', 'Phân bổ đã bắt đầu xếp hàng; không thể hủy kế hoạch');
+        const targetBinIds = [...new Set(allocation.lines.map((line) => line.targetLocationId).filter(Boolean))];
+        if (targetBinIds.length > 0) {
+          const frozenBin = await WarehouseLocation.findOne({
+            _id: { $in: targetBinIds },
+            isFrozenForStocktake: true,
+          }).session(session).lean();
+          if (frozenBin) {
+            fail('BIN_FROZEN_STOCKTAKE', `Ô kệ ${frozenBin.locationCode} đang bị đóng băng kiểm kê, không thể hủy phân bổ.`, 423);
+          }
+        }
         const receipt = await FinishedGoodsBulkDocument.findById(allocation.sourceReceiptId).session(session);
         const oldByBin = new Map();
         for (const line of allocation.lines) {

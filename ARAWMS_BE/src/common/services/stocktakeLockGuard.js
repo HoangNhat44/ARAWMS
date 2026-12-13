@@ -3,6 +3,7 @@
  * Description: Shared stocktake freeze guard preventing stock-in/stock-out mutations while a warehouse is FROZEN_COUNTING.
  */
 import StocktakeSession from '../../models/StocktakeSession.model.js';
+import { autoCloseExpiredStocktakeSessions } from './stocktakeExpiry.service.js';
 
 const WAREHOUSE_LABELS = {
   FINISHED_GOODS: 'Kho thành phẩm',
@@ -13,11 +14,16 @@ const WAREHOUSE_LABELS = {
  * Finds an active FROZEN_COUNTING stocktake session affecting `warehouseType` (including whole-warehouse `ALL` sessions).
  */
 export async function findFrozenStocktake(warehouseType, session = null) {
+  const now = new Date();
+  if (!session) {
+    await autoCloseExpiredStocktakeSessions(now);
+  }
   const query = StocktakeSession.findOne({
     warehouseType: { $in: [warehouseType, 'ALL'] },
-    status: 'FROZEN_COUNTING',
+    status: { $in: ['WAITING', 'FROZEN_COUNTING'] },
     isDeleted: { $ne: true },
-  }).select('sessionCode warehouseType');
+    $or: [{ dueAt: null }, { dueAt: { $gt: now } }],
+  }).select('sessionCode warehouseType status dueAt');
   if (session) query.session(session);
   return query.lean();
 }

@@ -4,6 +4,8 @@ import {
   ShippingCarrier,
   CodReconciliationBatch,
   CodReconciliationItem,
+  CashFlowVoucher,
+  CounterSequence,
   User,
 } from '../../../models/index.js';
 import { ghnService } from '../../ghn/ghn.service.js';
@@ -390,14 +392,56 @@ export const resolveDispute = async (itemId, payload, currentUserId) => {
   item.updatedByAccountantId = accountantId;
   await item.save();
 
-  // Nếu kế toán đã điều chỉnh xử lý xong (RESOLVED_ADJUSTED), gỡ cờ đỏ và cập nhật SalesOrder
+  // Nếu kế toán đã điều chỉnh xử lý xong (RESOLVED_ADJUSTED), gỡ cờ đỏ, cập nhật SalesOrder và đồng bộ chứng từ dòng tiền
+  let createdVoucher = null;
   if (payload.redFlagStatus === 'RESOLVED_ADJUSTED' && item.salesOrderId) {
     await SalesOrder.findByIdAndUpdate(item.salesOrderId, {
       codReconciliationStatus: 'RESOLVED',
       'financialSummary.resolvedFaultParty': faultParty,
       'financialSummary.actualCodAmount': resolvedCodAmount,
     });
+
+    const discrepancyAmount = Math.abs(
+      Number(item.systemExpectedCod || 0) - Number(item.carrierReportedCod || 0)
+    );
+    if (discrepancyAmount > 0 && (faultParty === 'CARRIER_GHN' || faultParty === 'ARA_STORE')) {
+      const disputeRef = `DISPUTE-${item._id}`;
+      const existingVoucher = await CashFlowVoucher.findOne({
+        transactionReference: disputeRef,
+        status: { $ne: 'CANCELLED' },
+      }).lean();
+
+      if (!existingVoucher) {
+        const isCarrierFault = faultParty === 'CARRIER_GHN';
+        const voucherPrefix = isCarrierFault ? 'PT' : 'PC';
+        const seqName = isCarrierFault ? 'CASH_IN_VOUCHER' : 'CASH_OUT_VOUCHER';
+        const voucherCode = await CounterSequence.getNextSequence(seqName, voucherPrefix, 6);
+
+        createdVoucher = await CashFlowVoucher.create({
+          voucherCode,
+          flowType: isCarrierFault ? 'CASH_IN' : 'CASH_OUT',
+          category: isCarrierFault ? 'CARRIER_DISPUTE_COMPENSATION' : 'SHIPPING_COST',
+          paymentReason: isCarrierFault
+            ? `Bồi thường tranh chấp COD từ GHN cho đơn ${item.orderCode || item.waybillCode || item._id}`
+            : `Điều chỉnh chi phí chênh lệch COD (lỗi cửa hàng) cho đơn ${item.orderCode || item.waybillCode || item._id}`,
+          recipient: {
+            name: 'Giao Hàng Nhanh (GHN)',
+            recipientType: 'CARRIER',
+          },
+          amount: discrepancyAmount,
+          paymentMethod: 'COD_BALANCE_OFFSET',
+          status: 'CONFIRMED',
+          salesOrderId: item.salesOrderId,
+          reconciliationBatchId: item.batchId || undefined,
+          createdByAccountantId: accountantId,
+          confirmedByAccountantId: accountantId,
+          confirmedAt: new Date(),
+          transactionReference: disputeRef,
+          notes: payload.investigationNote || item.investigationNote || '',
+        });
+      }
+    }
   }
 
-  return item;
+  return createdVoucher ? { ...item.toObject(), cashFlowVoucher: createdVoucher } : item;
 };

@@ -11,6 +11,7 @@
  */
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { toastError, toastSuccess } from '../../utils/globalToast';
 import {
   Boxes,
   DollarSign,
@@ -100,7 +101,7 @@ export default function ProductInventoryValuationPage() {
       setSummaryData(sumRes);
       setCategories(catRes || []);
     } catch (err) {
-      console.error('Lỗi tải báo cáo tổng hợp định giá tồn kho:', err);
+      toastError(err?.response?.data?.message || 'Không thể tải báo cáo tổng hợp định giá tồn kho.');
     } finally {
       setLoadingSummary(false);
     }
@@ -131,7 +132,7 @@ export default function ProductInventoryValuationPage() {
           }));
         }
       } catch (err) {
-        console.error('Lỗi tải danh sách định giá SKU:', err);
+        toastError(err?.response?.data?.message || 'Không thể tải danh sách định giá SKU.');
       } finally {
         setLoadingList(false);
       }
@@ -384,9 +385,9 @@ export default function ProductInventoryValuationPage() {
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
+      toastSuccess('Đã xuất tệp Excel báo cáo định giá tồn kho thành phẩm.');
     } catch (err) {
-      console.error('Lỗi khi xuất file Excel:', err);
-      alert('Có lỗi xảy ra khi tạo tệp Excel: ' + err.message);
+      toastError('Có lỗi xảy ra khi tạo tệp Excel: ' + (err?.message || 'Vui lòng thử lại.'));
     } finally {
       setExportingExcel(false);
     }

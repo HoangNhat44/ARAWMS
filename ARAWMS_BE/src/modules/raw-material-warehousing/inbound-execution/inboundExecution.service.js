@@ -21,6 +21,8 @@ import { code128DataUrl } from '../../../common/services/codeImageRenderer.js';
 import { claimRawMaterialBarcode, nextRawMaterialBarcode } from '../../../common/services/rawMaterialBarcode.js';
 import { isFractionalMaterialUnit, isValidMaterialUnit, normalizeMaterialUnit } from '../../../common/constants/materialUnits.js';
 import { canAccessLocation, locationScopeFilter } from '../../../common/services/warehouseAccess.js';
+import { assertWarehouseUnlockedForStocktake } from '../../../common/services/stocktakeLockGuard.js';
+import { validateFabricWidthCm } from '../../../common/utils/fabricSpecValidation.js';
 
 const allowedPlanStatuses = ['SCHEDULED', 'IN_INSPECTION', 'VERIFIED_MATCHED', 'DEVIATION_REPORTED'];
 // Các hàm tiện ích: làm tròn, so sánh số lượng, chuyển id thành chuỗi
@@ -396,6 +398,7 @@ export async function confirmMaterialPutaway(receiptId, input, user) {
   try {
     let result;
     await session.withTransaction(async () => {
+      await assertWarehouseUnlockedForStocktake('RAW_MATERIAL', 'cất nguyên phụ liệu lên kệ', session);
       const receipt = await MaterialTicket.findOne({ _id: receiptId,
         ticketType: { $in: ['INBOUND_FROM_PLAN', 'INBOUND_FROM_SUPPLIER', 'INBOUND_FROM_REMNANT'] },
         status: 'COMPLETED' }).session(session);
@@ -543,6 +546,7 @@ export async function confirmMaterialSupplierReturn(receiptId, input, user) {
   try {
     let result;
     await session.withTransaction(async () => {
+      await assertWarehouseUnlockedForStocktake('RAW_MATERIAL', 'xuất trả nguyên phụ liệu lỗi cho nhà cung cấp', session);
       const receipt = await MaterialTicket.findOne({ _id: receiptId,
         ticketType: { $in: ['INBOUND_FROM_PLAN', 'INBOUND_FROM_SUPPLIER'] }, status: 'COMPLETED' }).session(session);
       requireValue(receipt && accessible({ _id: receipt.receivingLocationId }, user), 'Phiếu không hợp lệ hoặc không có quyền', 'RECEIPT_FORBIDDEN', 403);
@@ -562,7 +566,7 @@ export async function confirmMaterialSupplierReturn(receiptId, input, user) {
         : lot.allocations.map((item) => ({ locationId: item.locationId, quantity: item.quantity }));
       for (const [index, allocation] of allocations.entries()) {
         const location = await WarehouseLocation.findOneAndUpdate({ _id: allocation.locationId,
-          warehouseType: 'DEFECT_QUARANTINE', currentOccupancy: { $gte: allocation.quantity } },
+          warehouseType: 'DEFECT_QUARANTINE', isFrozenForStocktake: false, currentOccupancy: { $gte: allocation.quantity } },
         { $inc: { currentOccupancy: -allocation.quantity } }, { session, new: false });
         requireValue(location && accessible(location, user), 'Vị trí cách ly đã thay đổi', 'RETURN_LOCATION_CHANGED', 409);
         await InventoryTransaction.create([{ transactionCode: `MSR-${receiptId}-${barcode}-${index}`,
@@ -636,7 +640,10 @@ function validateForConfirmation(receipt, plan, locations, user) {
       if (material.materialType !== 'FABRIC') {
         requireValue(object.packageCount > 0 && object.unitsPerPackage > 0,
           'Cần số bao gói và quy cách đóng gói', 'PACKAGING_REQUIRED');
-      } else requireValue(object.widthCm > 0, 'Cây vải cần khổ thực tế', 'ROLL_WIDTH_REQUIRED');
+      } else {
+        const rollWidthErr = validateFabricWidthCm(object.widthCm, { allowEmpty: false, allowZero: false, label: 'Khổ vải thực tế (cm)' });
+        requireValue(!rollWidthErr, rollWidthErr || 'Cây vải cần khổ thực tế từ 10 đến 400 cm', 'ROLL_WIDTH_REQUIRED');
+      }
       const uniqueLocations = new Set();
       for (const allocation of allocations) {
         const location = byLocation.get(id(allocation.locationId));
@@ -674,6 +681,7 @@ export async function confirmMaterialReceipt(receiptId, input, user) {
   try {
     let confirmed;
     await session.withTransaction(async () => {
+      await assertWarehouseUnlockedForStocktake('RAW_MATERIAL', 'xác nhận nhập kho nguyên phụ liệu', session);
       const receipt = await MaterialTicket.findOne({ _id: receiptId, ticketType: 'INBOUND_FROM_PLAN', isDeleted: { $ne: true } }).session(session);
       requireValue(receipt, 'Không tìm thấy phiếu nhập', 'RECEIPT_NOT_FOUND', 404);
       requireValue(accessible({ _id: receipt.receivingLocationId }, user), 'Bạn không có quyền xác nhận phiếu này', 'RECEIPT_FORBIDDEN', 403);
@@ -686,6 +694,24 @@ export async function confirmMaterialReceipt(receiptId, input, user) {
       requireValue(Number(input.expectedVersion) === receipt.receiptVersion, 'Phiếu đã thay đổi; hãy tải lại', 'VERSION_CONFLICT', 409);
       const plan = await MaterialInboundPlan.findOne({ _id: receipt.inboundPlanId, status: { $in: allowedPlanStatuses }, isDeleted: { $ne: true } }).session(session);
       requireValue(plan, 'Kế hoạch không còn được phép nhận', 'PLAN_NOT_ELIGIBLE', 409);
+      if (plan.contractId) {
+        const contract = await SupplierContract.findOne({ _id: plan.contractId, isDeleted: { $ne: true } }).session(session).lean();
+        requireValue(
+          contract && ['ACTIVE', 'DEVIATION_FLAGGED'].includes(contract.status),
+          `Hợp đồng [${contract?.contractCode || ''}] không còn hiệu lực (${contract?.status || 'NOT_FOUND'}), không thể xác nhận nhập kho.`,
+          'CONTRACT_NOT_ACTIVE',
+          409
+        );
+      }
+      if (plan.supplierId) {
+        const supplier = await Supplier.findOne({ _id: plan.supplierId, isDeleted: { $ne: true } }).session(session).lean();
+        requireValue(
+          supplier && supplier.isActive !== false,
+          'Nhà cung cấp của kế hoạch đã ngừng hoạt động, không thể xác nhận nhập kho.',
+          'SUPPLIER_INACTIVE',
+          409
+        );
+      }
       const materialIds = plan.expectedItems.map((item) => item.rawMaterialId);
       const materials = await RawMaterial.find({ _id: { $in: materialIds }, isActive: true, isDeleted: { $ne: true } }).session(session);
       const byMaterial = new Map(materials.map((material) => [id(material._id), material]));

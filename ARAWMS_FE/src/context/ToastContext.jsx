@@ -1,137 +1,277 @@
 /**
  * ============================================================================
- * @title        : Toast Notification Context & Provider (React-Bootstrap)
- * @author       : Nguyễn Quang Huy
- * @createdDate  : 2026-10-28
- * @lastModified : 2026-10-28
- * @description  : Hệ thống thông báo Web Notification (Toast) thay thế toàn bộ
- *                 window.alert() của trình duyệt, hiển thị mượt mà ở góc phải màn hình
- *                 bằng React-Bootstrap ToastContainer & Toast.
- * @module       : Common / Notification
- * @layer        : Front-end
+ * @title        : Global Floating Toast Notification Context & Provider
+ * @description  : Hệ thống thông báo nổi đồng bộ toàn hệ thống ARAWMS.
+ *                 - Render qua React Portal trực tiếp vào document.body (z-index tối đa),
+ *                   luôn hiển thị nổi bật trên màn hình hiện tại mà không cần scroll hay bị che khuất.
+ *                 - Hỗ trợ gọi từ React hook (useToast) và ngoài React (emitGlobalToast / Axios).
+ *                 - Tự động đồng bộ window.alert() và các banner thông báo nội tuyến mới xuất hiện.
+ *                 - Tự động chống trùng lặp thông báo trong cửa sổ 2.5 giây.
  * ============================================================================
  */
 
-import React, { createContext, useContext, useState, useCallback } from 'react';
-import { Toast, ToastContainer } from 'react-bootstrap';
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  GLOBAL_TOAST_EVENT,
+  sanitizeToastMessage,
+  inferToastVariant,
+} from '../utils/globalToast';
+import '../styles/globalToast.css';
 
 const ToastContext = createContext(null);
 
-const VARIANT_ICONS = {
-  success: { icon: 'bi-check-circle-fill', color: 'text-success', title: 'Thành công' },
-  danger:  { icon: 'bi-x-circle-fill',     color: 'text-danger',  title: 'Thông báo lỗi' },
-  warning: { icon: 'bi-exclamation-triangle-fill', color: 'text-warning', title: 'Cảnh báo' },
-  info:    { icon: 'bi-info-circle-fill',  color: 'text-primary', title: 'Thông báo' },
+const MAX_VISIBLE_TOASTS = 5;
+const DEDUPE_WINDOW_MS = 2500;
+
+const VARIANT_META = {
+  success: { icon: 'bi-check-lg', title: 'Thành công', defaultDelay: 3800 },
+  danger: { icon: 'bi-exclamation-octagon-fill', title: 'Thông báo lỗi', defaultDelay: 5200 },
+  warning: { icon: 'bi-exclamation-triangle-fill', title: 'Cảnh báo', defaultDelay: 4600 },
+  info: { icon: 'bi-info-lg', title: 'Thông báo', defaultDelay: 3800 },
 };
 
-/**
- * Làm sạch thông điệp thông báo:
- * - Loại bỏ các tiền tố kỹ thuật như [BR: GBR-xx], Error:, TypeError:...
- * - Loại bỏ tên hàm, stack trace hoặc mã hàm hiển thị ra ngoài
- * - Loại bỏ các mở ngoặc tiếng Anh không cần thiết
- */
-const sanitizeToastMessage = (rawMsg) => {
-  if (!rawMsg) return 'Đã xảy ra sự cố, vui lòng thử lại.';
-  let str = typeof rawMsg === 'string' ? rawMsg : (rawMsg.message || String(rawMsg));
+const INLINE_BANNER_SELECTOR = [
+  '.wms-feedback-banner',
+  '.stocktake-error',
+  '.alert-danger',
+  '.alert-success',
+  '.alert-warning',
+  '[role="alert"]',
+].join(', ');
 
-  // Loại bỏ các mẫu [BR: ...] hoặc [GBR-...]
-  str = str.replace(/\[\s*(BR\s*:\s*)?[A-Z0-9_-]+\s*\]/gi, '').trim();
+const resolveBannerVariant = (el, text) => {
+  const cls = String(el?.className || '').toLowerCase();
+  if (cls.includes('danger') || cls.includes('error')) return 'danger';
+  if (cls.includes('success') || cls.includes('notice')) return 'success';
+  if (cls.includes('warning')) return 'warning';
+  return inferToastVariant(text, 'info');
+};
 
-  // Loại bỏ tiền tố Exception
-  str = str.replace(/^(Error|TypeError|ReferenceError|AxiosError|SyntaxError):\s*/i, '').trim();
-
-  // Nếu chuỗi chứa dấu vết stack trace hoặc lỗi hàm code (at function..., cannot read properties...)
-  if (/(\bat\s+[\w$./\\-]+\b|\bCannot read propert|\bis not a function|\bundefined is not|\bNetwork Error\b)/i.test(str)) {
-    return 'Đã xảy ra sự cố kết nối hoặc xử lý. Vui lòng thử lại sau.';
-  }
-
-  // Nếu chuỗi chứa lỗi validation kỹ thuật của Mongoose/MongoDB
-  if (/is not a valid enum value for path/i.test(str) || /validation failed/i.test(str)) {
-    return 'Dữ liệu hoặc trạng thái thao tác không hợp lệ với quy trình hiện tại. Vui lòng kiểm tra lại.';
-  }
-
-  // Loại bỏ các thông báo kỹ thuật dạng "Thiếu trường abcId"
-  if (/Thiếu trường \w+/i.test(str)) {
-    str = str.replace(/Thiếu trường customerId/i, 'Vui lòng nhập đầy đủ thông tin người nhận ở mục "Thông tin người nhận hàng"');
-    str = str.replace(/Thiếu trường \w+Id/i, 'Thiếu thông tin bắt buộc');
-  }
-
-  // Bỏ dấu nháy ngược kỹ thuật
-  str = str.replace(/[`]/g, '');
-
-  // Loại bỏ ngoặc tiếng Anh trạng thái GHN
-  str = str.replace(/\((ready_to_pick|picking|picked|storing|delivering|delivered|cancel|return|returned|TMĐT)\)/gi, '').trim();
-
-  return str || 'Thông báo hệ thống';
+const extractBannerText = (el) => {
+  if (!el || el.dataset?.noToast === 'true') return '';
+  if (el.closest?.('.ara-global-toast-root')) return '';
+  // Bỏ qua các khối có chứa bảng/form hoặc nội dung hướng dẫn dài nhiều dòng
+  if (el.querySelector?.('table, form, input, textarea, select')) return '';
+  const text = String(el.textContent || '').replace(/\s+/g, ' ').trim();
+  if (!text || text.length < 4 || text.length > 260) return '';
+  return text;
 };
 
 export const ToastProvider = ({ children }) => {
   const [toasts, setToasts] = useState([]);
+  const timersRef = useRef(new Map());
+  const recentKeysRef = useRef(new Map());
 
   const removeToast = useCallback((id) => {
+    const timer = timersRef.current.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      timersRef.current.delete(id);
+    }
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const showToast = useCallback(({ message, title, variant = 'info', delay = 3500 }) => {
-    const id = Date.now() + Math.random();
+  const showToast = useCallback(({ message, title, variant = 'info', delay } = {}) => {
+    const normalizedVariant = VARIANT_META[variant] ? variant : 'info';
+    const meta = VARIANT_META[normalizedVariant];
     const cleanMessage = sanitizeToastMessage(message);
-    const cleanTitle = title ? String(title).replace(/\[\s*(BR\s*:\s*)?[A-Z0-9_-]+\s*\]/gi, '').trim() : undefined;
-    setToasts((prev) => [...prev, { id, message: cleanMessage, title: cleanTitle, variant, delay }]);
+    if (!cleanMessage) return null;
+
+    const cleanTitle = title
+      ? String(title).replace(/\[\s*(BR\s*:\s*)?[A-Z0-9_-]+\s*\]/gi, '').trim()
+      : undefined;
+
+    const now = Date.now();
+    const dedupeKey = `${normalizedVariant}::${cleanMessage.toLowerCase()}`;
+    const lastShownAt = recentKeysRef.current.get(dedupeKey) || 0;
+    if (now - lastShownAt < DEDUPE_WINDOW_MS) {
+      return null;
+    }
+    recentKeysRef.current.set(dedupeKey, now);
+
+    // Dọn dẹp bộ nhớ dedupe cũ
+    if (recentKeysRef.current.size > 60) {
+      for (const [key, ts] of recentKeysRef.current.entries()) {
+        if (now - ts > DEDUPE_WINDOW_MS * 2) {
+          recentKeysRef.current.delete(key);
+        }
+      }
+    }
+
+    const duration = typeof delay === 'number' && delay > 0 ? delay : meta.defaultDelay;
+    const id = `${now}-${Math.random().toString(36).slice(2, 8)}`;
+
+    setToasts((prev) => {
+      const next = [...prev, { id, message: cleanMessage, title: cleanTitle, variant: normalizedVariant, delay: duration }];
+      if (next.length > MAX_VISIBLE_TOASTS) {
+        const dropped = next.shift();
+        if (dropped) {
+          const oldTimer = timersRef.current.get(dropped.id);
+          if (oldTimer) {
+            clearTimeout(oldTimer);
+            timersRef.current.delete(dropped.id);
+          }
+        }
+      }
+      return next;
+    });
+
+    const timer = setTimeout(() => {
+      timersRef.current.delete(id);
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, duration);
+    timersRef.current.set(id, timer);
+
     return id;
   }, []);
 
-  const showSuccess = useCallback((message, title) => {
-    return showToast({ message, title, variant: 'success' });
+  const showSuccess = useCallback((message, title, delay) => {
+    return showToast({ message, title, variant: 'success', delay });
   }, [showToast]);
 
-  const showError = useCallback((message, title) => {
-    return showToast({ message, title, variant: 'danger' });
+  const showError = useCallback((message, title, delay) => {
+    return showToast({ message, title, variant: 'danger', delay });
   }, [showToast]);
 
-  const showWarning = useCallback((message, title) => {
-    return showToast({ message, title, variant: 'warning' });
+  const showWarning = useCallback((message, title, delay) => {
+    return showToast({ message, title, variant: 'warning', delay });
   }, [showToast]);
 
-  const showInfo = useCallback((message, title) => {
-    return showToast({ message, title, variant: 'info' });
+  const showInfo = useCallback((message, title, delay) => {
+    return showToast({ message, title, variant: 'info', delay });
   }, [showToast]);
+
+  // 1. Lắng nghe sự kiện global toast từ Axios interceptors và các module ngoài React
+  useEffect(() => {
+    const handleGlobalEvent = (event) => {
+      const detail = event?.detail;
+      if (!detail || !detail.message) return;
+      showToast(detail);
+    };
+    window.addEventListener(GLOBAL_TOAST_EVENT, handleGlobalEvent);
+    return () => window.removeEventListener(GLOBAL_TOAST_EVENT, handleGlobalEvent);
+  }, [showToast]);
+
+  // 2. Đồng bộ mọi lời gọi window.alert() sang thông báo nổi của hệ thống
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const originalAlert = window.alert;
+    window.alert = (msg) => {
+      const text = typeof msg === 'string' ? msg : String(msg ?? '');
+      if (!text.trim()) return;
+      const variant = inferToastVariant(text, 'warning');
+      showToast({ message: text, variant });
+    };
+    return () => {
+      window.alert = originalAlert;
+    };
+  }, [showToast]);
+
+  // 3. Tự động phản chiếu các inline feedback banner mới xuất hiện lên floating toast
+  //    để người dùng luôn nhìn thấy ngay tại màn hình hiện tại mà không cần scroll lên đầu trang
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return undefined;
+
+    const mirrorBannerElement = (el) => {
+      if (!el || el.nodeType !== 1) return;
+      const text = extractBannerText(el);
+      if (!text) return;
+      const variant = resolveBannerVariant(el, text);
+      showToast({ message: text, variant });
+    };
+
+    const observer = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        if (mutation.type === 'childList') {
+          for (const node of mutation.addedNodes) {
+            if (node.nodeType !== 1) continue;
+            if (node.closest?.('.ara-global-toast-root')) continue;
+            if (node.matches?.(INLINE_BANNER_SELECTOR)) {
+              mirrorBannerElement(node);
+            } else if (node.querySelectorAll) {
+              const nested = node.querySelectorAll(INLINE_BANNER_SELECTOR);
+              nested.forEach(mirrorBannerElement);
+            }
+          }
+        } else if (mutation.type === 'characterData') {
+          const parentBanner = mutation.target?.parentElement?.closest?.(INLINE_BANNER_SELECTOR);
+          if (parentBanner) {
+            mirrorBannerElement(parentBanner);
+          }
+        }
+      }
+    });
+
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+
+    return () => observer.disconnect();
+  }, [showToast]);
+
+  // Dọn dẹp toàn bộ timer khi unmount
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach((timer) => clearTimeout(timer));
+      timersRef.current.clear();
+    };
+  }, []);
+
+  const toastPortal = typeof document !== 'undefined'
+    ? createPortal(
+      <div
+        className="ara-global-toast-root"
+        aria-live="polite"
+        aria-atomic="false"
+      >
+        {toasts.map((t) => {
+          const meta = VARIANT_META[t.variant] || VARIANT_META.info;
+          return (
+            <div
+              key={t.id}
+              className={`ara-global-toast-card ara-global-toast-card--${t.variant}`}
+              role="status"
+            >
+              <div className="ara-global-toast-icon" aria-hidden="true">
+                <i className={`bi ${meta.icon}`} />
+              </div>
+
+              <div className="ara-global-toast-content">
+                <div className="ara-global-toast-header">
+                  <span className="ara-global-toast-title">{t.title || meta.title}</span>
+                </div>
+                <div className="ara-global-toast-message">{t.message}</div>
+              </div>
+
+              <button
+                type="button"
+                className="ara-global-toast-close"
+                onClick={() => removeToast(t.id)}
+                aria-label="Đóng thông báo"
+                title="Đóng"
+              >
+                <i className="bi bi-x-lg" />
+              </button>
+
+              <span
+                className="ara-global-toast-progress"
+                style={{ animationDuration: `${t.delay}ms` }}
+              />
+            </div>
+          );
+        })}
+      </div>,
+      document.body
+    )
+    : null;
 
   return (
     <ToastContext.Provider value={{ showToast, showSuccess, showError, showWarning, showInfo, removeToast }}>
       {children}
-
-      {/* Vị trí hiển thị Toast cố định ở góc trên bên phải */}
-      <ToastContainer
-        position="top-end"
-        className="p-3 position-fixed"
-        style={{ zIndex: 99999, top: 12, right: 12 }}
-      >
-        {toasts.map((t) => {
-          const meta = VARIANT_ICONS[t.variant] || VARIANT_ICONS.info;
-          return (
-            <Toast
-              key={t.id}
-              onClose={() => removeToast(t.id)}
-              show={true}
-              delay={t.delay}
-              autohide
-              className="shadow-lg border-0 mb-2 overflow-hidden"
-              style={{ minWidth: 280, maxWidth: 420 }}
-            >
-              <Toast.Header className="d-flex align-items-center gap-2 border-bottom py-2">
-                <i className={`bi ${meta.icon} ${meta.color} fs-6`} />
-                <strong className="me-auto text-dark" style={{ fontSize: '0.85rem' }}>
-                  {t.title || meta.title}
-                </strong>
-                <small className="text-muted" style={{ fontSize: '0.72rem' }}>Vừa xong</small>
-              </Toast.Header>
-              <Toast.Body className="bg-white text-dark small py-2.5 px-3" style={{ fontSize: '0.84rem', lineHeight: 1.45 }}>
-                {t.message}
-              </Toast.Body>
-            </Toast>
-          );
-        })}
-      </ToastContainer>
+      {toastPortal}
     </ToastContext.Provider>
   );
 };

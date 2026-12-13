@@ -23,6 +23,8 @@ import CounterSequence from '../../../models/CounterSequence.model.js';
 import SystemLog from '../../../models/SystemLog.model.js';
 import User from '../../../models/User.model.js';
 import ReturnRequest from '../../../models/ReturnRequest.model.js';
+import FinishedGoodsBatch from '../../../models/FinishedGoodsBatch.model.js';
+import { assertWarehouseUnlockedForStocktake } from '../../../common/services/stocktakeLockGuard.js';
 import { emitOrderStatusUpdated } from '../../../config/socket.js';
 import { ORDER_STATUS, getOrderStatusLabel } from '../../../common/constants/enums.js';
 import notificationTemplateService from '../../conversational-commerce/chat-interface/notificationTemplate.service.js';
@@ -275,7 +277,9 @@ export const createDirectOrder = async (orderData, user, req) => {
 
   // 2. Truy vấn hàng loạt tất cả SKU trong 1 lần query thay vì N+1 query lặp lại
   const uniqueSkuIds = [...new Set(items.map((it) => String(it.skuId)).filter(Boolean))];
-  const fetchedSkus = await Sku.find({ _id: { $in: uniqueSkuIds } }).lean();
+  const fetchedSkus = await Sku.find({ _id: { $in: uniqueSkuIds } })
+    .populate('productId', 'isActive productCode productName')
+    .lean();
   const skuMap = new Map(fetchedSkus.map((s) => [String(s._id), s]));
 
   let itemsSubtotal = 0;
@@ -284,8 +288,8 @@ export const createDirectOrder = async (orderData, user, req) => {
 
   for (const item of items) {
     const sku = skuMap.get(String(item.skuId));
-    if (!sku || !sku.isActive) {
-      throw new Error(`Sản phẩm SKU ${item.skuId} không tồn tại hoặc đã ngừng kinh doanh`);
+    if (!sku || !sku.isActive || (sku.productId && sku.productId.isActive === false)) {
+      throw new Error(`Sản phẩm SKU ${sku?.skuCode || item.skuId} không tồn tại hoặc đã ngừng kinh doanh`);
     }
 
     const qty = Number(item.orderedQty) || 1;
@@ -569,9 +573,9 @@ export const updateOrderItemsAndDetails = async (orderId, updateData, user, req)
     const processedItems = [];
 
     for (const item of updateData.items) {
-      const sku = await Sku.findById(item.skuId);
-      if (!sku || !sku.isActive) {
-        throw new Error(`Sản phẩm SKU ${item.skuId} không tồn tại hoặc đã ngừng kinh doanh`);
+      const sku = await Sku.findById(item.skuId).populate('productId', 'isActive productCode productName');
+      if (!sku || !sku.isActive || (sku.productId && sku.productId.isActive === false)) {
+        throw new Error(`Sản phẩm SKU ${sku?.skuCode || item.skuId} không tồn tại hoặc đã ngừng kinh doanh`);
       }
 
       const qty = Math.max(1, Number(item.orderedQty) || 1);
@@ -1123,7 +1127,7 @@ export const cancelOrder = async (orderId, cancelReason, user, req) => {
 
   const beforeSnapshot = order.toObject();
 
-  // [BR: GBR-11] Đơn đã giữ chỗ (CONFIRMED_RESERVED / PICKING): nhả reservedQty của từng SKU về lại tồn khả dụng
+  // [BR: GBR-11] Đơn đã giữ chỗ (CONFIRMED_RESERVED / PICKING): nhả reservedQty của từng SKU và reservedPickQty của các lô FIFO về lại tồn khả dụng
   if (['CONFIRMED_RESERVED', 'PICKING'].includes(order.status)) {
     for (const item of order.items) {
       const sku = await Sku.findByIdAndUpdate(
@@ -1131,6 +1135,21 @@ export const cancelOrder = async (orderId, cancelReason, user, req) => {
         { $inc: { reservedQty: -item.orderedQty } },
         { new: true }
       );
+
+      // Giải phóng reservedPickQty trên các lô FinishedGoodsBatch đã phân bổ cho đơn hàng
+      if (Array.isArray(item.fifoPickList) && item.fifoPickList.length > 0) {
+        for (const pick of item.fifoPickList) {
+          const qtyToRelease = Number(pick.allocatedQty || pick.pickedQty || 0);
+          if (pick.batchId && qtyToRelease > 0) {
+            const batch = await FinishedGoodsBatch.findById(pick.batchId);
+            if (batch) {
+              batch.reservedPickQty = Math.max(0, Number(batch.reservedPickQty || 0) - qtyToRelease);
+              await batch.save();
+            }
+          }
+        }
+        item.fifoPickList = [];
+      }
 
       const txCode = await CounterSequence.getNextSequence('INVENTORY_TX', 'TX', 6);
       await InventoryTransaction.create({
@@ -1240,6 +1259,7 @@ export const cancelOrder = async (orderId, cancelReason, user, req) => {
  * @businessRule GBR-10 Kiểm tra tồn khả dụng trước khi xuất kho bán tại quầy
  */
 export const createPosDirectOrder = async (posData, user, req) => {
+  await assertWarehouseUnlockedForStocktake('FINISHED_GOODS', 'tạo đơn bán trực tiếp tại quầy');
   const { customerId, items, shippingRecipient, financialSummary = {}, paymentMethod = 'CASH', notes = '' } = posData;
 
   let customer = null;
@@ -1268,9 +1288,9 @@ export const createPosDirectOrder = async (posData, user, req) => {
 
   // 1. Kiểm tra tồn kho khả dụng cho toàn bộ SKU trước khi trừ
   for (const item of items) {
-    const sku = await Sku.findById(item.skuId);
-    if (!sku || !sku.isActive) {
-      throw new Error(`Sản phẩm SKU ${item.skuId} không tồn tại hoặc đã ngừng kinh doanh`);
+    const sku = await Sku.findById(item.skuId).populate('productId', 'isActive productCode productName');
+    if (!sku || !sku.isActive || (sku.productId && sku.productId.isActive === false)) {
+      throw new Error(`Sản phẩm SKU ${sku?.skuCode || item.skuId} không tồn tại hoặc đã ngừng kinh doanh`);
     }
 
     const qty = Math.max(1, Number(item.orderedQty) || 1);

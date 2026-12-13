@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { notifyFeedback } from '../../utils/globalToast';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { formatMaterialUnit } from '../../utils/materialUnits';
 import MaterialImageThumb from '../../components/common/MaterialImageThumb';
@@ -564,7 +565,7 @@ const ContractFrameworkPage = () => {
   const [editingContractId, setEditingContractId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState(null);
+  const setFeedback = notifyFeedback;
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -1010,7 +1011,6 @@ const ContractFrameworkPage = () => {
       setSelectedForTerminate(null);
       await loadWorkspaceData();
     } catch (err) {
-      console.error('Lỗi chấm dứt hợp đồng:', err);
       setFeedback({
         type: 'error',
         text: err.response?.data?.message || 'Có lỗi xảy ra khi chấm dứt hợp đồng.',
@@ -2071,8 +2071,8 @@ const ContractFrameworkPage = () => {
       try {
         const detail = await accountantProcurementApi.getContractDetail(contractId);
         if (detail) contract = detail;
-      } catch (err) {
-        console.warn('Không thể tải chi tiết hợp đồng, dùng dữ liệu có sẵn:', err);
+      } catch {
+        // Dùng dữ liệu hợp đồng hiện có trên màn hình khi không tải được bản chi tiết
       }
     }
 
@@ -2335,8 +2335,7 @@ const ContractFrameworkPage = () => {
     try {
       const versions = await accountantProcurementApi.getContractVersions(contractId);
       setContractVersionsList(versions);
-    } catch (err) {
-      console.error(err);
+    } catch {
       setContractVersionsList([contract]);
     } finally {
       setLoadingVersions(false);
@@ -2346,7 +2345,6 @@ const ContractFrameworkPage = () => {
   // [UC-038, UC-039] Create / Update Contract - Lưu mới khung hợp đồng (tự tạo kế hoạch nhập v1), cập nhật bản thảo hoặc tạo phiên bản mới (v2, v3...)
   const handleSaveContract = async (e) => {
     e.preventDefault();
-    console.log('[ContractFrameworkPage] handleSaveContract called', { contractForm });
     const excludeContractId = (isAmendingActive || contractForm.isNewVersion) ? null : editingContractId;
     const { isValid, errors } = validateContractForm(
       contractForm,
@@ -2354,9 +2352,7 @@ const ContractFrameworkPage = () => {
       excludeContractId,
       materialsCatalog
     );
-    console.log('[ContractFrameworkPage] Validation result:', { isValid, errors });
     if (!isValid) {
-      console.warn('[ContractFrameworkPage] Validation errors:', errors);
       setContractErrors(errors);
       const errorList = [];
       Object.entries(errors).forEach(([k, v]) => {
@@ -2553,28 +2549,6 @@ const ContractFrameworkPage = () => {
           </button>
         </div>
       </section>
-
-      {feedback && (
-        <div className={`wms-feedback-banner ${feedback.type}`} role="alert" style={{ alignItems: 'flex-start' }}>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontWeight: 600 }}>{feedback.text}</div>
-            {Array.isArray(feedback.errorList) && feedback.errorList.length > 0 && (
-              <ul style={{ margin: '6px 0 0 0', paddingLeft: '20px', fontSize: '12.5px', lineHeight: '1.6' }}>
-                {feedback.errorList.map((err, i) => (
-                  <li key={i}>{err}</li>
-                ))}
-              </ul>
-            )}
-          </div>
-          <button
-            type="button"
-            className="wms-btn wms-btn-default wms-btn-sm"
-            onClick={() => setFeedback(null)}
-          >
-            Đóng
-          </button>
-        </div>
-      )}
 
       {/* Tabs Navigation */}
       <div className="wms-tabs-bar" role="tablist">
@@ -3593,27 +3567,17 @@ const ContractFrameworkPage = () => {
                       </label>
                       <select
                         className="wms-select"
+                        disabled
+                        title="Tự động tải từ Nguyên phụ liệu đã chọn"
+                        style={{ backgroundColor: '#F3F4F6', color: '#4B5563', cursor: 'not-allowed' }}
                         value={
-                          line.isCustomUnit
-                            ? '__CUSTOM__'
-                            : (MATERIAL_UNIT_OPTIONS.some((u) => u.value === line.unitSnapshot)
-                              ? line.unitSnapshot
-                              : (line.unitSnapshot || 'METER'))
+                          MATERIAL_UNIT_OPTIONS.some((u) => u.value === line.unitSnapshot)
+                            ? line.unitSnapshot
+                            : (line.unitSnapshot || 'METER')
                         }
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (val === '__CUSTOM__') {
-                            handleMaterialLineChange(index, 'isCustomUnit', true);
-                            handleMaterialLineChange(index, 'unitSnapshot', '');
-                          } else {
-                            handleMaterialLineChange(index, 'isCustomUnit', false);
-                            handleMaterialLineChange(index, 'unitSnapshot', val);
-                          }
-                        }}
                       >
                         {!MATERIAL_UNIT_OPTIONS.some((u) => u.value === line.unitSnapshot) &&
-                          line.unitSnapshot &&
-                          !line.isCustomUnit && (
+                          line.unitSnapshot && (
                             <option value={line.unitSnapshot}>
                               {line.unitSnapshot} (Đơn vị danh mục)
                             </option>
@@ -3623,27 +3587,7 @@ const ContractFrameworkPage = () => {
                             {opt.label}
                           </option>
                         ))}
-                        <option value="__CUSTOM__">➕ Thêm mới...</option>
                       </select>
-
-                      {line.isCustomUnit && (
-                        <div style={{ marginTop: '6px' }}>
-                          <input
-                            type="text"
-                            className={`wms-input ${lineErrors.unitSnapshot ? 'is-invalid' : ''}`}
-                            placeholder="Nhập ĐVT mới (VD: Cuộn, Gram, Tấn, Bộ...)"
-                            value={line.unitSnapshot || ''}
-                            onChange={(e) =>
-                              handleMaterialLineChange(
-                                index,
-                                'unitSnapshot',
-                                e.target.value
-                              )
-                            }
-                            autoFocus
-                          />
-                        </div>
-                      )}
 
                       {lineErrors.unitSnapshot && (
                         <span className="wms-field-error-text">
@@ -3659,15 +3603,12 @@ const ContractFrameworkPage = () => {
                       <input
                         type="text"
                         className="wms-input"
-                        placeholder="VD: 100% Cotton chải kỹ"
-                        value={line.composition}
-                        onChange={(e) =>
-                          handleMaterialLineChange(
-                            index,
-                            'composition',
-                            e.target.value
-                          )
-                        }
+                        readOnly
+                        disabled
+                        title="Tự động tải từ Nguyên phụ liệu đã chọn"
+                        style={{ backgroundColor: '#F3F4F6', color: '#4B5563', cursor: 'not-allowed' }}
+                        placeholder="—"
+                        value={line.composition || ''}
                       />
                     </div>
 
@@ -3678,15 +3619,12 @@ const ContractFrameworkPage = () => {
                       <input
                         type="text"
                         className="wms-input"
-                        placeholder="VD: Pantone 11-0602 TCX - Trắng Sữa"
-                        value={line.colorSpec}
-                        onChange={(e) =>
-                          handleMaterialLineChange(
-                            index,
-                            'colorSpec',
-                            e.target.value
-                          )
-                        }
+                        readOnly
+                        disabled
+                        title="Tự động tải từ Nguyên phụ liệu đã chọn"
+                        style={{ backgroundColor: '#F3F4F6', color: '#4B5563', cursor: 'not-allowed' }}
+                        placeholder="—"
+                        value={line.colorSpec || ''}
                       />
                     </div>
 
@@ -3696,10 +3634,11 @@ const ContractFrameworkPage = () => {
                         type="number"
                         min="0"
                         className="wms-input"
-                        value={line.widthCm}
-                        onChange={(e) =>
-                          handleMaterialLineChange(index, 'widthCm', e.target.value)
-                        }
+                        readOnly
+                        disabled
+                        title="Tự động tải từ Nguyên phụ liệu đã chọn"
+                        style={{ backgroundColor: '#F3F4F6', color: '#4B5563', cursor: 'not-allowed' }}
+                        value={line.widthCm ?? ''}
                       />
                       {lineErrors.widthCm && (
                         <span className="wms-field-error-text">
@@ -3716,10 +3655,11 @@ const ContractFrameworkPage = () => {
                         type="number"
                         min="0"
                         className="wms-input"
-                        value={line.gsm}
-                        onChange={(e) =>
-                          handleMaterialLineChange(index, 'gsm', e.target.value)
-                        }
+                        readOnly
+                        disabled
+                        title="Tự động tải từ Nguyên phụ liệu đã chọn"
+                        style={{ backgroundColor: '#F3F4F6', color: '#4B5563', cursor: 'not-allowed' }}
+                        value={line.gsm ?? ''}
                       />
                       {lineErrors.gsm && (
                         <span className="wms-field-error-text">

@@ -2,7 +2,7 @@
  * Validation rules cho CRM Profile (UC-70, UC-71)
  */
 
-const VN_PHONE_REGEX = /^0\d{9}$/;
+import { getVnPhoneError, normalizeVnPhone } from '../../../common/utils/phoneValidation.js';
 
 // Kiểm tra email tuyến tính O(n), tránh regex backtracking (SonarQube S8786)
 const isValidEmail = (value) => {
@@ -24,13 +24,17 @@ export const validateCreateCustomer = (req, res, next) => {
   }
 
   if (phone !== undefined && phone !== null && String(phone).trim() !== '') {
-    const normalizedPhone = String(phone).trim();
-    if (!VN_PHONE_REGEX.test(normalizedPhone)) {
+    const phoneErr = getVnPhoneError(phone, {
+      required: false,
+      label: 'Số điện thoại khách hàng',
+    });
+    if (phoneErr) {
       return res.status(400).json({
         success: false,
-        message: 'Số điện thoại không đúng định dạng (10 chữ số bắt đầu bằng 0)',
+        message: phoneErr,
       });
     }
+    req.body.phone = normalizeVnPhone(phone);
   }
 
   if (email !== undefined && email !== null && String(email).trim() !== '') {

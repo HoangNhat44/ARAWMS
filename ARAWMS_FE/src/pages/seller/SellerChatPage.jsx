@@ -14,6 +14,7 @@
  */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { extractErrorMessage, toastWarning } from '../../utils/globalToast';
 import { useSearchParams } from 'react-router-dom';
 import { Nav, Button, Badge, Stack, Offcanvas } from 'react-bootstrap';
 import ConversationList from '../../components/seller/ConversationList';
@@ -246,7 +247,7 @@ const SellerChatPage = () => {
         setAllTags(tags);
       }
     } catch (err) {
-      console.warn('Lỗi tải dữ liệu chat workspace:', err.message);
+      toastWarning(extractErrorMessage(err, 'Không thể tải dữ liệu hội thoại.'));
     } finally {
       if (!isSilent) setLoading(false);
     }

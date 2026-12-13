@@ -1,8 +1,9 @@
 import mongoose from 'mongoose';
 import { PAYMENT_EXPENSE_CATEGORIES } from '../../../common/constants/enums.js';
+import { getBankAccountNoError, normalizeBankAccountNo } from '../../../common/utils/bankAccountValidation.js';
+import { getVnPhoneError, normalizeVnPhone } from '../../../common/utils/phoneValidation.js';
 
 const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
-const PHONE_REGEX = /^[0-9+() -]{9,15}$/;
 
 /**
  * Validation Middleware: Tạo mới Phiếu chi tiền (Create Payment Voucher)
@@ -53,20 +54,40 @@ export const validateCreatePaymentVoucher = (req, res, next) => {
     errors.push('Phương thức thanh toán (paymentMethod) phải là BANK_TRANSFER, CASH hoặc COD_BALANCE_OFFSET.');
   }
 
-  // 5. Thông tin ngân hàng (Bank Info) - Bắt buộc nếu chuyển khoản
+  // 5. Thông tin ngân hàng (Bank Info) - Bắt buộc nếu chuyển khoản; luôn validate định dạng STK nếu có nhập
   if (paymentMethod === 'BANK_TRANSFER') {
     if (!bankInfo || typeof bankInfo !== 'object') {
       errors.push('Vui lòng cung cấp đầy đủ thông tin tài khoản ngân hàng thụ hưởng khi chọn chuyển khoản.');
     } else {
-      if (!bankInfo.bankName || !bankInfo.bankName.trim()) {
+      if (!bankInfo.bankName || !String(bankInfo.bankName).trim()) {
         errors.push('Tên ngân hàng thụ hưởng (bankInfo.bankName) là bắt buộc.');
+      } else if (String(bankInfo.bankName).trim().length < 2 || String(bankInfo.bankName).trim().length > 120) {
+        errors.push('Tên ngân hàng thụ hưởng phải từ 2 đến 120 ký tự.');
       }
-      if (!bankInfo.accountNo || !bankInfo.accountNo.trim()) {
-        errors.push('Số tài khoản ngân hàng (bankInfo.accountNo) là bắt buộc.');
+      const accNoErr = getBankAccountNoError(bankInfo.accountNo, {
+        required: true,
+        label: 'Số tài khoản ngân hàng',
+      });
+      if (accNoErr) {
+        errors.push(accNoErr);
+      } else {
+        bankInfo.accountNo = normalizeBankAccountNo(bankInfo.accountNo);
       }
-      if (!bankInfo.accountHolder || !bankInfo.accountHolder.trim()) {
+      if (!bankInfo.accountHolder || !String(bankInfo.accountHolder).trim()) {
         errors.push('Tên chủ tài khoản ngân hàng (bankInfo.accountHolder) là bắt buộc.');
+      } else if (String(bankInfo.accountHolder).trim().length < 2 || String(bankInfo.accountHolder).trim().length > 120) {
+        errors.push('Tên chủ tài khoản ngân hàng phải từ 2 đến 120 ký tự.');
       }
+    }
+  } else if (bankInfo?.accountNo && String(bankInfo.accountNo).trim()) {
+    const accNoErr = getBankAccountNoError(bankInfo.accountNo, {
+      required: false,
+      label: 'Số tài khoản ngân hàng',
+    });
+    if (accNoErr) {
+      errors.push(accNoErr);
+    } else {
+      bankInfo.accountNo = normalizeBankAccountNo(bankInfo.accountNo);
     }
   }
 
@@ -77,8 +98,17 @@ export const validateCreatePaymentVoucher = (req, res, next) => {
     if (!recipient.name || !recipient.name.trim()) {
       errors.push('Tên người/đơn vị nhận tiền (recipient.name) là bắt buộc.');
     }
-    if (recipient.phone && !PHONE_REGEX.test(recipient.phone.trim())) {
-      errors.push('Số điện thoại người nhận không hợp lệ.');
+    if (recipient.phone && String(recipient.phone).trim()) {
+      const phoneErr = getVnPhoneError(recipient.phone, {
+        required: false,
+        allowHotline: true,
+        label: 'Số điện thoại người nhận',
+      });
+      if (phoneErr) {
+        errors.push(phoneErr);
+      } else {
+        recipient.phone = normalizeVnPhone(recipient.phone);
+      }
     }
   }
 

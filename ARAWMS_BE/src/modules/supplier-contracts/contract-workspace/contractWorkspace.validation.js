@@ -1,5 +1,7 @@
 import mongoose from 'mongoose';
 import { CONTRACT_STATUS } from '../../../common/constants/enums.js';
+import { getBankAccountNoError, normalizeBankAccountNo } from '../../../common/utils/bankAccountValidation.js';
+import { getVnPhoneError, normalizeVnPhone } from '../../../common/utils/phoneValidation.js';
 
 const VN_PHONE_REGEX = /^(0|\+84)(3[2-9]|5[2689]|7[06-9]|8[1-9]|9[0-9])[0-9]{7}$/;
 const TAX_CODE_REGEX = /^[0-9]{10}(-[0-9]{3})?$/;
@@ -59,11 +61,15 @@ export const validateCreateSupplier = (req, res, next) => {
   }
 
   // 2. Số điện thoại liên hệ
-  const cleanPhone = phone ? String(phone).replace(/\s+/g, '') : '';
-  if (!cleanPhone) {
-    errors.push('Số điện thoại liên hệ (phone) là bắt buộc.');
-  } else if (!VN_PHONE_REGEX.test(cleanPhone)) {
-    errors.push('Số điện thoại liên hệ không đúng định dạng di động Việt Nam (10 chữ số, VD: 0901234567).');
+  const phoneErr = getVnPhoneError(phone, {
+    required: true,
+    allowHotline: false,
+    label: 'Số điện thoại liên hệ',
+  });
+  if (phoneErr) {
+    errors.push(phoneErr);
+  } else if (req.body) {
+    req.body.phone = normalizeVnPhone(phone);
   }
 
   // 3. Mã nhà cung ứng (nếu có)
@@ -99,21 +105,27 @@ export const validateCreateSupplier = (req, res, next) => {
 
   // 7. Tài khoản ngân hàng (đồng bộ: nếu khai báo 1 trường thì cần đủ Tên NH, STK, Chủ TK)
   const bankName = bankInfo?.bankName ? String(bankInfo.bankName).trim() : '';
-  const accNo = bankInfo?.accountNo ? String(bankInfo.accountNo).replace(/\s+/g, '') : '';
+  const accNo = normalizeBankAccountNo(bankInfo?.accountNo);
   const accHolder = bankInfo?.accountHolder ? String(bankInfo.accountHolder).trim() : '';
   const hasAnyBankField = Boolean(bankName || accNo || accHolder);
 
   if (hasAnyBankField) {
     if (!bankName) {
       errors.push('Vui lòng nhập Tên ngân hàng thụ hưởng khi đã khai báo thông tin tài khoản.');
+    } else if (bankName.length < 2 || bankName.length > 120) {
+      errors.push('Tên ngân hàng thụ hưởng phải từ 2 đến 120 ký tự.');
     }
-    if (!accNo) {
-      errors.push('Vui lòng nhập Số tài khoản ngân hàng thụ hưởng.');
-    } else if (accNo.length < 6 || accNo.length > 30 || !/^[A-Za-z0-9-]+$/.test(accNo)) {
-      errors.push('Số tài khoản ngân hàng phải từ 6 đến 30 ký tự số/chữ hợp lệ.');
+    const accNoErr = getBankAccountNoError(accNo, {
+      required: true,
+      label: 'Số tài khoản ngân hàng thụ hưởng',
+    });
+    if (accNoErr) {
+      errors.push(accNoErr);
     }
     if (!accHolder) {
       errors.push('Vui lòng nhập Tên chủ tài khoản thụ hưởng.');
+    } else if (accHolder.length < 2 || accHolder.length > 120) {
+      errors.push('Tên chủ tài khoản thụ hưởng phải từ 2 đến 120 ký tự.');
     }
   }
 

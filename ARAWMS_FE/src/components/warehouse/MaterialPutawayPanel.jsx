@@ -3,6 +3,7 @@
  * Mô tả: UC-063, UC-064, UC-057 - Màn hình Nhân viên kho xếp nguyên phụ liệu (cuộn vải / lô phụ liệu) lên kệ bằng barcode và in tem.
  */
 import React, { useEffect, useRef, useState } from 'react';
+import { toastError, toastSuccess } from '../../utils/globalToast';
 import { RefreshCw, Search } from 'lucide-react';
 import { warehousePutawayService as api } from '../../services/warehousePutawayService';
 import { useBarcodeCamera } from '../../hooks/useBarcodeCamera';
@@ -24,8 +25,8 @@ export default function MaterialPutawayPanel() {
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const setError = (msg) => { if (msg) toastError(msg); };
+  const setNotice = (msg) => { if (msg) toastSuccess(msg); };
   const [pendingRetry, setPendingRetry] = useState(null);
   const [printDialog, setPrintDialog] = useState(null);
   const [printingReceiptId, setPrintingReceiptId] = useState('');
@@ -196,10 +197,6 @@ export default function MaterialPutawayPanel() {
         </button>
       </div>
     </header>
-    {error && <div className="putaway-toast putaway-toast-error" role="alert">{error}
-      <button type="button" onClick={() => setError('')} aria-label="Đóng lỗi">×</button></div>}
-    {notice && <div className="putaway-toast" role="status">{notice}
-      <button type="button" onClick={() => setNotice('')} aria-label="Đóng thông báo">×</button></div>}
     <section className="putaway-card">
       <div className="putaway-section-title">
         <div className="putaway-section-heading">

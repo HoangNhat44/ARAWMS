@@ -22,6 +22,7 @@ import CashFlowVoucher from '../../../models/CashFlowVoucher.model.js';
 import SalesOrder from '../../../models/SalesOrder.model.js';
 import CounterSequence from '../../../models/CounterSequence.model.js';
 import SystemLog from '../../../models/SystemLog.model.js';
+import SystemSetting from '../../../models/SystemSetting.model.js';
 import { emitRmaAlert } from '../../../config/socket.js';
 import { notifyWorkflow } from '../../../common/services/workflowNotify.js';
 import {
@@ -91,6 +92,25 @@ export const createReturnRequest = async (rmaData, user, req) => {
   // Bắt buộc có lý do
   if (!reasonDescription || reasonDescription.trim().length < RMA_BUSINESS_RULES.REASON_MIN_LENGTH) {
     throw new Error('Vui lòng nhập lý do đổi hoặc trả hàng rõ ràng.');
+  }
+
+  // Kiểm tra thời hạn đổi/trả theo chính sách hệ thống (SystemSetting.returnWindowDays)
+  const globalSetting = await SystemSetting.findOne({ settingKey: 'GLOBAL_CONFIG' })
+    .select('returnWindowDays')
+    .lean();
+  const returnWindowDays = Number(globalSetting?.returnWindowDays ?? 7);
+  if (Number.isFinite(returnWindowDays) && returnWindowDays > 0) {
+    const deliveredRef = originalOrder.deliveredAt || originalOrder.updatedAt || originalOrder.createdAt;
+    if (deliveredRef) {
+      const elapsedDays = (Date.now() - new Date(deliveredRef).getTime()) / (1000 * 60 * 60 * 24);
+      if (elapsedDays > returnWindowDays) {
+        const err = new Error(
+          `Đơn hàng ${originalOrder.orderCode} đã quá thời hạn đổi/trả (${Math.floor(elapsedDays)} ngày > ${returnWindowDays} ngày theo chính sách cửa hàng).`
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+    }
   }
 
   // Chuẩn hóa thông tin tài khoản nhận hoàn tiền (Chủ tài khoản luôn viết IN HOA)
@@ -440,6 +460,10 @@ export const approveRefundRequest = async (
     .populate('originalOrderId', 'orderCode shippingRecipient');
   if (!rma) throw new Error('Không tìm thấy phiếu RMA. Hướng dẫn: tải lại danh sách yêu cầu hoàn tiền.');
 
+  if (rma.status === 'REJECTED') {
+    throw new Error(`Phiếu ${rma.rmaCode} đã bị KCS từ chối (REJECTED), không thể duyệt chi hoàn tiền.`);
+  }
+
   if (rma.refundRequest?.status !== 'PENDING_ACCOUNTANT') {
     throw new Error(`Phiếu ${rma.rmaCode} không ở trạng thái chờ Kế toán duyệt (hiện tại: ${rma.refundRequest?.status || 'NONE'}).`);
   }
@@ -508,6 +532,9 @@ export const approveRefundRequest = async (
   rma.financialAccounting.approvedAt = now;
   await rma.save();
 
+  // Đồng bộ trạng thái thanh toán của đơn hàng gốc sang REFUNDED
+  await SalesOrder.updateOne({ _id: salesOrderId }, { $set: { paymentStatus: 'REFUNDED' } });
+
   // Gửi thông báo realtime + chuông kèm chứng từ ảnh chuyển khoản về cho Seller
   const sellerTargetUrl = `/seller/orders?tab=rma_returns&rmaId=${rma._id}`;
   notifyWorkflow({
@@ -548,6 +575,10 @@ export const approveRefundRequest = async (
 export const rejectRefundRequest = async (rmaId, { reason } = {}, accountant, req) => {
   const rma = await ReturnRequest.findById(rmaId);
   if (!rma) throw new Error('Không tìm thấy phiếu RMA. Hướng dẫn: tải lại danh sách yêu cầu hoàn tiền.');
+  if (rma.status === 'REJECTED') {
+    throw new Error(`Phiếu ${rma.rmaCode} đã bị KCS từ chối (REJECTED), không thể duyệt chi hoàn tiền.`);
+  }
+
   if (rma.refundRequest?.status !== 'PENDING_ACCOUNTANT') {
     throw new Error(`Phiếu ${rma.rmaCode} không ở trạng thái chờ Kế toán duyệt nên không thể từ chối.`);
   }

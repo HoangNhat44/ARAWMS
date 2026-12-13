@@ -250,7 +250,7 @@ export const ProductImagePreviewModal = ({ sku, onHide, onAdd }) => {
  */
 export const isValidVnPhone = (phone) => {
   if (!phone) return false;
-  return /^(0[35789])[0-9]{8}$/.test(String(phone).trim());
+  return /^0(3[2-9]|5[2689]|7[06-9]|8[1-9]|9[0-9])[0-9]{7}$/.test(String(phone).trim().replace(/[\s.-]+/g, ''));
 };
 
 /**

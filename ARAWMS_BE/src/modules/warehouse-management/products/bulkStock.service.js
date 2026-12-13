@@ -22,6 +22,7 @@ import WarehouseLocation from '../../../models/WarehouseLocation.model.js';
 import PutawayAllocation from '../../../models/PutawayAllocation.model.js';
 import { code128DataUrl } from '../../../common/services/codeImageRenderer.js';
 import { publishRealtime } from '../../../common/services/realtime.js';
+import { assertWarehouseUnlockedForStocktake } from '../../../common/services/stocktakeLockGuard.js';
 import { confirmReceiptAllocation, fingerprint, parseLines, remainingQuantity } from '../location-layout/allocation.service.js';
 import { listWarehouseInboundProgress } from './warehouseInboundProgress.service.js';
 import { requestError } from '../shared/warehouseHttp.js';
@@ -618,6 +619,11 @@ export async function createBulkDocument(body, user) {
     session = await mongoose.startSession();
     let saved;
     await session.withTransaction(async () => {
+      await assertWarehouseUnlockedForStocktake(
+        'FINISHED_GOODS',
+        direction === 'IN' ? 'xác nhận nhập kho thành phẩm' : 'tạo phiếu xuất kho thành phẩm',
+        session,
+      );
       const documentId = new mongoose.Types.ObjectId();
       const lines = [];
       const resolvedSkus = new Set();

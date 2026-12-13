@@ -2,17 +2,58 @@
  * FRONTEND VALIDATION RULES FOR ACCOUNTANT PROCUREMENT WORKSPACE
  */
 
-export const VN_PHONE_REGEX = /^(0|\+84)(3[2-9]|5[2689]|7[06-9]|8[1-9]|9[0-9])[0-9]{7}$/;
+export const VN_PHONE_REGEX = /^0(3[2-9]|5[2689]|7[06-9]|8[1-9]|9[0-9])[0-9]{7}$/;
+export const VN_HOTLINE_OR_LANDLINE_REGEX = /^(1800\d{4,6}|1900\d{4,6}|02\d{8,9})$/;
 export const TAX_CODE_REGEX = /^[0-9]{10}(-[0-9]{3})?$/;
 export const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 export const STRICT_CODE_REGEX = /^[A-Z0-9_-]{2,50}$/;
 export const CODE_REGEX = /^[A-Z0-9_\-\/]{2,50}$/;
+export const BANK_ACCOUNT_NO_REGEX = /^\d{6,20}$/;
 
-const normalizeVnPhone = (phone) => {
-  const cleaned = String(phone || '').replace(/[\s.-]+/g, '');
+export const normalizeBankAccountNo = (raw) => String(raw ?? '').replace(/\s+/g, '');
+
+export const validateBankAccountNo = (
+  raw,
+  { required = false, label = 'Số tài khoản ngân hàng' } = {}
+) => {
+  const clean = normalizeBankAccountNo(raw);
+  if (!clean) {
+    return required ? `Vui lòng nhập ${label}.` : '';
+  }
+  if (!/^\d+$/.test(clean)) {
+    return `${label} chỉ được chứa chữ số (0-9), không chứa chữ cái hay ký tự đặc biệt.`;
+  }
+  if (!BANK_ACCOUNT_NO_REGEX.test(clean)) {
+    return `${label} phải gồm từ 6 đến 20 chữ số (VD: 0123456789).`;
+  }
+  if (/^0+$/.test(clean)) {
+    return `${label} không hợp lệ (không được gồm toàn chữ số 0).`;
+  }
+  return '';
+};
+
+export const normalizeVnPhone = (phone) => {
+  const cleaned = String(phone || '').trim().replace(/[\s.-]+/g, '');
+  if (!cleaned) return '';
   if (cleaned.startsWith('+84')) return `0${cleaned.slice(3)}`;
   if (cleaned.startsWith('84') && cleaned.length === 11) return `0${cleaned.slice(2)}`;
   return cleaned;
+};
+
+export const validateVnPhone = (
+  raw,
+  { required = false, allowHotline = false, label = 'Số điện thoại' } = {}
+) => {
+  const clean = normalizeVnPhone(raw);
+  if (!clean) {
+    return required ? `Vui lòng nhập ${label}.` : '';
+  }
+  if (!/^\d+$/.test(clean)) {
+    return `${label} chỉ được chứa chữ số (0-9), không chứa chữ cái hay ký tự đặc biệt.`;
+  }
+  if (VN_PHONE_REGEX.test(clean)) return '';
+  if (allowHotline && VN_HOTLINE_OR_LANDLINE_REGEX.test(clean)) return '';
+  return `${label} không đúng định dạng Việt Nam (10 chữ số di động đầu 03, 05, 07, 08, 09 — VD: 0901234567).`;
 };
 
 export const validateSupplierForm = (formData, existingSuppliers = [], editingSupplierId = null) => {
@@ -93,21 +134,25 @@ export const validateSupplierForm = (formData, existingSuppliers = [], editingSu
 
   // 6. Tài khoản ngân hàng (đồng bộ đủ 3 trường & check trùng STK)
   const bankName = String(formData.bankName || '').trim();
-  const accNo = String(formData.accountNo || '').replace(/\s+/g, '').toUpperCase();
+  const accNo = normalizeBankAccountNo(formData.accountNo);
   const accHolder = String(formData.accountHolder || '').trim();
   const hasAnyBankField = Boolean(bankName || accNo || accHolder);
 
   if (hasAnyBankField) {
     if (!bankName) {
       errors.bankName = 'Vui lòng nhập Tên ngân hàng thụ hưởng.';
+    } else if (bankName.length < 2 || bankName.length > 120) {
+      errors.bankName = 'Tên ngân hàng thụ hưởng phải từ 2 đến 120 ký tự.';
     }
-    if (!accNo) {
-      errors.accountNo = 'Vui lòng nhập Số tài khoản ngân hàng thụ hưởng.';
-    } else if (accNo.length < 6 || accNo.length > 30 || !/^[A-Za-z0-9-]+$/.test(accNo)) {
-      errors.accountNo = 'Số tài khoản phải gồm 6 - 30 ký tự số/chữ hợp lệ.';
+    const accErr = validateBankAccountNo(accNo, {
+      required: true,
+      label: 'Số tài khoản ngân hàng thụ hưởng',
+    });
+    if (accErr) {
+      errors.accountNo = accErr;
     } else {
       const dupAcc = peers.find(
-        (s) => String(s.bankInfo?.accountNo || '').replace(/\s+/g, '').toUpperCase() === accNo
+        (s) => normalizeBankAccountNo(s.bankInfo?.accountNo) === accNo
       );
       if (dupAcc) {
         errors.accountNo = `Số tài khoản "${accNo}" đã được đăng ký cho NCC ${dupAcc.supplierCode} (${dupAcc.supplierName}).`;
@@ -115,6 +160,8 @@ export const validateSupplierForm = (formData, existingSuppliers = [], editingSu
     }
     if (!accHolder) {
       errors.accountHolder = 'Vui lòng nhập Tên chủ tài khoản thụ hưởng.';
+    } else if (accHolder.length < 2 || accHolder.length > 120) {
+      errors.accountHolder = 'Tên chủ tài khoản thụ hưởng phải từ 2 đến 120 ký tự.';
     }
   }
 
@@ -693,6 +740,16 @@ export const validatePaymentVoucherForm = (form) => {
       ? 'Vui lòng nhập Tên người / Đơn vị nộp tiền.'
       : 'Vui lòng nhập Tên người / Đơn vị nhận tiền.';
   }
+  if (form.recipient?.phone && String(form.recipient.phone).trim()) {
+    const phoneErr = validateVnPhone(form.recipient.phone, {
+      required: false,
+      allowHotline: true,
+      label: 'Số điện thoại liên hệ',
+    });
+    if (phoneErr) {
+      errors.recipientPhone = phoneErr;
+    }
+  }
 
   // 5. Phương thức thanh toán & Thông tin ngân hàng
   if (!form.paymentMethod) {
@@ -702,16 +759,30 @@ export const validatePaymentVoucherForm = (form) => {
       errors.bankName = isCashIn
         ? 'Vui lòng nhập Tên ngân hàng nhận tiền của Công ty.'
         : 'Vui lòng nhập Tên ngân hàng nhận tiền.';
+    } else if (form.bankInfo.bankName.trim().length < 2 || form.bankInfo.bankName.trim().length > 120) {
+      errors.bankName = 'Tên ngân hàng phải từ 2 đến 120 ký tự.';
     }
-    if (!form.bankInfo?.accountNo || !form.bankInfo.accountNo.trim()) {
-      errors.accountNo = isCashIn
-        ? 'Vui lòng nhập Số tài khoản ngân hàng nhận tiền.'
-        : 'Vui lòng nhập Số tài khoản ngân hàng.';
+    const accErr = validateBankAccountNo(form.bankInfo?.accountNo, {
+      required: true,
+      label: isCashIn ? 'Số tài khoản ngân hàng nhận tiền' : 'Số tài khoản ngân hàng',
+    });
+    if (accErr) {
+      errors.accountNo = accErr;
     }
     if (!form.bankInfo?.accountHolder || !form.bankInfo.accountHolder.trim()) {
       errors.accountHolder = isCashIn
         ? 'Vui lòng nhập Tên chủ tài khoản nhận tiền.'
         : 'Vui lòng nhập Tên chủ tài khoản ngân hàng.';
+    } else if (form.bankInfo.accountHolder.trim().length < 2 || form.bankInfo.accountHolder.trim().length > 120) {
+      errors.accountHolder = 'Tên chủ tài khoản phải từ 2 đến 120 ký tự.';
+    }
+  } else if (form.bankInfo?.accountNo && String(form.bankInfo.accountNo).trim()) {
+    const accErr = validateBankAccountNo(form.bankInfo.accountNo, {
+      required: false,
+      label: 'Số tài khoản ngân hàng',
+    });
+    if (accErr) {
+      errors.accountNo = accErr;
     }
   }
 

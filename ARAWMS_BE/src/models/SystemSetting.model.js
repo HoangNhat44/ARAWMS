@@ -21,6 +21,8 @@ const systemSettingSchema = new Schema(
     returnSurchargePercent: { type: Number, default: 10, enum: [10] },
     // Phí vận chuyển chiều hàng hoàn về kho (đơn đổi & đơn trả), mặc định 19.000đ/đơn.
     returnInboundShippingFee: { type: Number, default: 19000, min: 0, max: 1e7 },
+    // Thời hạn cho phép khách hàng gửi yêu cầu đổi/trả hàng (ngày kể từ khi giao thành công).
+    returnWindowDays: { type: Number, default: 7, min: 1, max: 365 },
     returnPolicyNotes: { type: String, default: '', maxlength: 2000 },
     // Hai ngưỡng là đầu vào phân cấp phê duyệt chênh lệch theo GBR-22 của Report 3.
     minorStocktakeVarianceLimitQty: { type: Number, default: 5, min: 0, max: 1e9 },

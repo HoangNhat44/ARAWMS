@@ -14,6 +14,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { extractErrorMessage, toastWarning } from '../../utils/globalToast';
 import {
   Modal, Form, Card, Alert, Button, ButtonGroup, ListGroup,
   Spinner, Row, Col, InputGroup, Badge, Table,
@@ -366,7 +367,7 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
               createdExchangeOrder = exRes.data;
             }
           } catch (exErr) {
-            console.warn('Lỗi sinh đơn đổi tự động:', exErr.message);
+            toastWarning(extractErrorMessage(exErr, 'Không thể tự động tạo đơn đổi hàng.'));
           }
         }
 

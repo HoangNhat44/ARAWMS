@@ -15,6 +15,7 @@
  */
 
 import React, { useEffect, useState, useMemo } from 'react';
+import { extractErrorMessage, toastWarning } from '../../utils/globalToast';
 import { Link } from 'react-router-dom';
 import {
   RefreshCw,
@@ -73,7 +74,7 @@ export default function TechnicalInboundPage() {
       const response = await productService.list();
       setProducts(response.data?.products || []);
     } catch (err) {
-      console.warn('Lỗi tải danh mục sản phẩm:', err);
+      toastWarning(extractErrorMessage(err, 'Không thể tải danh mục sản phẩm.'));
     }
   };
 

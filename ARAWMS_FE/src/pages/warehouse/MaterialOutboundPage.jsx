@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { productService } from '../../services/productService';
+import { toastWarning } from '../../utils/globalToast';
 import MaterialImageThumb from '../../components/common/MaterialImageThumb';
 import {
   Package,
@@ -1018,7 +1019,7 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     const totalScanned = fgPickingDoc.totalScannedQty || 0;
     const totalQty = fgPickingDoc.totalQuantity || 0;
     if (totalScanned === 0) {
-      alert('Chưa có sản phẩm nào được quét. Vui lòng quét mã sản phẩm trước khi xuất kho!');
+      toastWarning('Chưa có sản phẩm nào được quét. Vui lòng quét mã sản phẩm trước khi xuất kho!');
       return;
     }
     if (totalScanned < totalQty) {

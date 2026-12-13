@@ -12,6 +12,8 @@
  */
 
 import ConversationTag from '../../../models/ConversationTag.model.js';
+import ChatConversation from '../../../models/ChatConversation.model.js';
+import Customer from '../../../models/Customer.model.js';
 
 /** 
  * 8 Thẻ mặc định chuẩn phong cách Pancake để phân loại hội thoại khách hàng 
@@ -106,8 +108,13 @@ export const deleteTag = async (tagId) => {
   // Ràng buộc: Không cho phép xoá thẻ mặc định của hệ thống (`isDefault: true`)
   if (tag.isDefault) throw new Error('Không thể xoá thẻ mặc định của hệ thống');
   
-  // Thực hiện xoá thẻ tự tạo khỏi collection `conversation_tags`
+  // Thực hiện xoá thẻ tự tạo khỏi collection `conversation_tags` và gỡ đồng bộ khỏi toàn bộ hội thoại & khách hàng
+  const tagName = tag.name;
   await tag.deleteOne();
+  await Promise.all([
+    ChatConversation.updateMany({ tags: tagName }, { $pull: { tags: tagName } }),
+    Customer.updateMany({ tags: tagName }, { $pull: { tags: tagName } }),
+  ]);
   return { deleted: true };
 };
 

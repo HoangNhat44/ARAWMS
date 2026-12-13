@@ -23,20 +23,31 @@ export async function listWarehouseInboundProgress() {
     MaterialTicket.find({ ticketType: { $in: ['INBOUND_FROM_SUPPLIER', 'INBOUND_FROM_PLAN',
       'INBOUND_FROM_REMNANT'] },
       status: 'COMPLETED', 'receiptLines.0': { $exists: true }, isDeleted: { $ne: true } })
-      .select('ticketCode inboundRequestId remnantRequestId receiptLines.rawMaterialId receiptLines.acceptedQty putawayEvents createdAt')
+      .select('ticketCode inboundRequestId remnantRequestId receiptLines.rawMaterialId receiptLines.acceptedQty receiptLines.rolls receiptLines.lots putawayEvents createdAt')
       .sort({ createdAt: -1 }).lean(),
   ]);
   const finishedIds = finished.map((item) => item._id);
   const rawIds = raw.map((item) => item._id);
+  const eventBarcodes = [...new Set(
+    raw.flatMap((item) => (item.putawayEvents || []).map((e) => String(e.barcode || '').trim()).filter(Boolean))
+  )];
   const [allocations, skus, rolls, lots, materials] = await Promise.all([
     PutawayAllocation.find({ sourceReceiptId: { $in: finishedIds }, status: 'CONFIRMED' })
       .select('sourceReceiptId lines.skuId lines.allocatedQuantity lines.placedQuantity').lean(),
     Sku.find({ _id: { $in: finished.flatMap((item) => (item.items || []).map((line) => line.skuId)) } })
       .select('skuCode productId').lean(),
-    FabricRoll.find({ inboundTicketId: { $in: rawIds } })
-      .select('inboundTicketId rollBarcode rawMaterialId').lean(),
-    MaterialStockLot.find({ inboundTicketId: { $in: rawIds }, quality: 'ACCEPTED' })
-      .select('inboundTicketId lotBarcode rawMaterialId').lean(),
+    FabricRoll.find({
+      $or: [
+        { inboundTicketId: { $in: rawIds } },
+        ...(eventBarcodes.length ? [{ rollBarcode: { $in: eventBarcodes } }] : []),
+      ],
+    }).select('inboundTicketId rollBarcode rawMaterialId').lean(),
+    MaterialStockLot.find({
+      $or: [
+        { inboundTicketId: { $in: rawIds }, quality: 'ACCEPTED' },
+        ...(eventBarcodes.length ? [{ lotBarcode: { $in: eventBarcodes } }] : []),
+      ],
+    }).select('inboundTicketId lotBarcode rawMaterialId').lean(),
     RawMaterial.find({ _id: { $in: raw.flatMap((item) => (item.receiptLines || []).map((line) => line.rawMaterialId)) } })
       .select('materialCode materialName unit').lean(),
   ]);
@@ -55,6 +66,10 @@ export async function listWarehouseInboundProgress() {
   const objectMaterial = new Map([...rolls.map((item) =>
     [`${id(item.inboundTicketId)}:${item.rollBarcode}`, id(item.rawMaterialId)]),
   ...lots.map((item) => [`${id(item.inboundTicketId)}:${item.lotBarcode}`, id(item.rawMaterialId)])]);
+  const barcodeMaterial = new Map([
+    ...rolls.map((item) => [String(item.rollBarcode || '').trim(), id(item.rawMaterialId)]),
+    ...lots.map((item) => [String(item.lotBarcode || '').trim(), id(item.rawMaterialId)]),
+  ]);
 
   const finishedProgress = finished.map((receipt) => {
     const planned = allocationByReceipt.get(id(receipt._id)) || [];
@@ -72,9 +87,31 @@ export async function listWarehouseInboundProgress() {
       sourceRequestId: id(receipt.sourceTicketId), createdAt: receipt.createdAt, lines };
   });
   const materialProgress = raw.map((receipt) => {
+    const lineBarcodeMaterial = new Map();
+    const receiptMaterialIds = new Set();
+    for (const line of receipt.receiptLines || []) {
+      const mId = id(line.rawMaterialId);
+      if (!mId) continue;
+      receiptMaterialIds.add(mId);
+      for (const roll of line.rolls || []) {
+        const bc = String(roll.rollBarcode || roll.supplierRollCode || '').trim();
+        if (bc) lineBarcodeMaterial.set(bc, mId);
+      }
+      for (const lot of line.lots || []) {
+        const bc = String(lot.lotBarcode || lot.supplierLotCode || '').trim();
+        if (bc) lineBarcodeMaterial.set(bc, mId);
+      }
+    }
+    const singleMaterialId = receiptMaterialIds.size === 1 ? [...receiptMaterialIds][0] : '';
+
     const placedByMaterial = new Map();
     for (const event of receipt.putawayEvents || []) {
-      const materialId = objectMaterial.get(`${id(receipt._id)}:${event.barcode}`);
+      const bc = String(event.barcode || '').trim();
+      const materialId =
+        objectMaterial.get(`${id(receipt._id)}:${bc}`) ||
+        lineBarcodeMaterial.get(bc) ||
+        barcodeMaterial.get(bc) ||
+        singleMaterialId;
       if (materialId) placedByMaterial.set(materialId,
         round((placedByMaterial.get(materialId) || 0) + Number(event.quantity || 0)));
     }

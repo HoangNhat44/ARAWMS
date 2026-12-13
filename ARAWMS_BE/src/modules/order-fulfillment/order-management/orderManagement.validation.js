@@ -12,6 +12,7 @@
  */
 
 import { ORDER_STATUS } from '../../../common/constants/enums.js';
+import { getVnPhoneError, normalizeVnPhone } from '../../../common/utils/phoneValidation.js';
 
 /**
  * Validation rules cho Tạo đơn hàng (UC-78)
@@ -53,13 +54,19 @@ export const validateCreateOrder = (req, res, next) => {
       });
     }
 
-    const cleanPhone = String(phone || '').replace(/\D/g, '');
-    const VN_PHONE_REGEX = /^(0[35789])[0-9]{8}$/;
-    if (cleanPhone && cleanPhone !== '0900000000' && !VN_PHONE_REGEX.test(cleanPhone)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Số điện thoại người nhận không đúng định dạng. Vui lòng nhập đúng 10 chữ số (đầu số 03, 05, 07, 08, 09).',
+    const cleanPhone = normalizeVnPhone(phone);
+    if (cleanPhone && cleanPhone !== '0900000000') {
+      const phoneErr = getVnPhoneError(phone, {
+        required: false,
+        label: 'Số điện thoại người nhận',
       });
+      if (phoneErr) {
+        return res.status(400).json({
+          success: false,
+          message: phoneErr,
+        });
+      }
+      if (shippingRecipient) shippingRecipient.phone = cleanPhone;
     }
 
     if (!name && !customerId) {
