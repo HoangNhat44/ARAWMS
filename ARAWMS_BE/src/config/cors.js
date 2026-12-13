@@ -79,7 +79,17 @@ export const createExpressCorsOptions = () => ({
   origin: corsOriginCallback,
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  allowedHeaders: [
+    'Content-Type',
+    'Authorization',
+    'X-Requested-With',
+    'X-Recording-Id',
+    'X-Video-Duration-Ms',
+    'X-File-Name',
+    'X-Catalog-File-Id',
+    'X-Content-SHA256',
+  ],
+  exposedHeaders: ['Content-Disposition'],
 });
 
 export const createSocketCorsOptions = () => ({

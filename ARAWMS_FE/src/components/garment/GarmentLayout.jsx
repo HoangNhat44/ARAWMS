@@ -38,7 +38,7 @@ export default function GarmentLayout({ children }) {
   const menuItems = [
     {
       to: '/garment/dashboard',
-      label: 'Tổng quan Kỹ thuật',
+      label: 'Tổng quan kỹ thuật',
       subLabel: 'Thống kê chất lượng, hàng lỗi & lô hàng',
       icon: LayoutDashboard,
     },

@@ -565,7 +565,11 @@ const ContractFrameworkPage = () => {
   const [editingContractId, setEditingContractId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const setFeedback = notifyFeedback;
+  const [feedback, setFeedbackState] = useState(null);
+  const setFeedback = (fb) => {
+    setFeedbackState(fb);
+    notifyFeedback(fb);
+  };
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');

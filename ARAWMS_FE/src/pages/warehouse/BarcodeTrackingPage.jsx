@@ -70,12 +70,6 @@ export default function BarcodeTrackingPage({ isStaffMode = false }) {
     finally { setLoading(false); }
   }, []);
 
-  useEffect(() => {
-    if (!notice) return undefined;
-    const timer = window.setTimeout(() => setNotice(''), 4000);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
-
   // Barcode được lưu trên URL để có thể chia sẻ hoặc mở lại kết quả tra cứu.
   useEffect(() => { if (activeBarcode) lookup(activeBarcode); }, [activeBarcode, lookup]);
   // Tìm kiếm: cập nhật barcode lên URL để kích hoạt tra cứu
