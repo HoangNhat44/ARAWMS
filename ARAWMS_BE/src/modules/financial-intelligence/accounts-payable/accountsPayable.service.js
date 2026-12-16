@@ -130,7 +130,7 @@ export const listPaymentVouchers = async (filters = {}) => {
 
   // Tìm kiếm theo mã phiếu, lý do chi hoặc tên đối tượng thụ hưởng
   if (filters.search && String(filters.search).trim()) {
-    const s = String(filters.search).trim();
+    const s = String(filters.search).trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const regex = new RegExp(s, 'i');
     query.$or = [
       { voucherCode: regex },

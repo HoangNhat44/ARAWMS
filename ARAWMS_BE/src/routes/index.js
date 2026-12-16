@@ -29,6 +29,7 @@ import garmentRawMaterialsRoutes from '../modules/garment-technical/raw-material
 import garmentReturnInspectionRoutes from '../modules/garment-technical/return-inspection/returnInspection.routes.js';
 import garmentLotManagementRoutes from '../modules/garment-technical/lot-management/lotManagement.routes.js';
 import garmentDashboardRoutes from '../modules/garment-technical/dashboard/garmentDashboard.routes.js';
+import aiAssistantRoutes from '../modules/ai-assistant/aiAssistant.routes.js';
 
 // Import carrier, contract, accountant financial & seller routes
 import apiRoutes from './api.js';
@@ -68,6 +69,7 @@ router.use('/garment-technical/return-inspection', garmentReturnInspectionRoutes
 router.use('/garment-technical/lots', garmentLotManagementRoutes);
 router.use('/garment-technical/dashboard', garmentDashboardRoutes);
 router.use('/raw-materials', garmentRawMaterialsRoutes);
+router.use('/ai-assistant', aiAssistantRoutes);
 
 // Carrier, Contract Procurement, Financial Intelligence & Seller routes (from api.js)
 router.use('/', apiRoutes);

@@ -2,6 +2,7 @@
  * File: materialImageStorage.js
  * Description: Upload và dọn dẹp ảnh nguyên phụ liệu lên Cloudinary trong thư mục ARASTORE/anh-nguyen-phu-lieu.
  */
+import { randomBytes } from 'node:crypto';
 import multer from 'multer';
 import { v2 as cloudinary } from 'cloudinary';
 import { ARASTORE_CLOUDINARY_FOLDERS } from '../../config/cloudinaryFolders.js';
@@ -53,7 +54,7 @@ export const uploadMaterialImageBuffer = (buffer, { prefix = 'NPL', fileName = '
     .replace(/\.[^.]+$/, '')
     .replace(/[^a-zA-Z0-9_-]/g, '_')
     .slice(0, 40);
-  const uniqueName = `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}_${safeBase || 'img'}`;
+  const uniqueName = `${prefix}_${Date.now()}_${randomBytes(6).toString('hex')}_${safeBase || 'img'}`;
 
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(

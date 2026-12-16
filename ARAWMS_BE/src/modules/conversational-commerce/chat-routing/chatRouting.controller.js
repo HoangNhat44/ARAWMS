@@ -15,14 +15,15 @@ export const verifyWebhook = (req, res) => {
   const token = req.query['hub.verify_token'];
   const challenge = req.query['hub.challenge'];
 
-  const VERIFY_TOKEN = process.env.FB_VERIFY_TOKEN || 'arawms_fb_verify_token_2026';
+  const VERIFY_TOKEN = String(process.env.FB_VERIFY_TOKEN || '').trim();
+  if (!VERIFY_TOKEN) {
+    return res.sendStatus(500);
+  }
 
   if (mode && token) {
     if (mode === 'subscribe' && token === VERIFY_TOKEN) {
-      console.log('✅ [Facebook Webhook] Xác minh webhook thành công!');
       return res.status(200).send(challenge);
     } else {
-      console.warn('❌ [Facebook Webhook] Sai verify token!');
       return res.sendStatus(403);
     }
   }
@@ -48,15 +49,11 @@ export const handleInboundMessage = async (req, res) => {
         const messagingList = entry.messaging || [];
         for (const webhookEvent of messagingList) {
           if (webhookEvent && (webhookEvent.message || webhookEvent.postback)) {
-            const senderPsid = webhookEvent.sender?.id;
-            const textPreview = webhookEvent.message?.text || webhookEvent.postback?.title || '[Tập tin/Hành động]';
-            console.log(`📩 [Messenger Inbound - Page: ${pageId}] Nhận sự kiện từ PSID ${senderPsid}: "${textPreview}"`);
-
             // Xử lý lưu hội thoại và tự động phân bổ Seller (UC-69)
             try {
               await chatRoutingService.processInboundWebhookMessage(webhookEvent, pageId);
             } catch (serviceErr) {
-              console.error('❌ [UC-69 Error] Lỗi khi xử lý phân bổ Seller:', serviceErr);
+              console.error('❌ [UC-69 Error] Lỗi khi xử lý phân bổ Seller:', serviceErr?.message || serviceErr);
             }
           }
         }

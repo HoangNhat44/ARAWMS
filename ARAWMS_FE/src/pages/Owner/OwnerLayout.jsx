@@ -12,6 +12,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { ResourceState } from './OwnerUI';
 import OwnerHeaderTools from './OwnerHeaderTools';
 import OwnerSidebar from './OwnerSidebar';
+import AiAssistantWidget from '../../components/common/AiAssistantWidget';
 import '../../styles/owner.css';
 
 // Một đường dẫn cho một màn hình; chức năng chi tiết giữ cùng mục điều hướng với danh sách cha.
@@ -146,6 +147,7 @@ function OwnerWorkspace({ user }) {
           </Suspense>
         </div>
       </div>
+      <AiAssistantWidget />
     </div>
   );
 }

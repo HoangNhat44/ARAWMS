@@ -30,10 +30,17 @@ export const labelImage = (label) => (typeof label.imageUrl === 'string'
   && /^data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+$/.test(label.imageUrl)
   ? `<img src="${label.imageUrl}" alt=""/>` : code128Svg(label.barcode));
 
+const escapeHtml = (value) => String(value ?? '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;');
+
 /** Opens a print page containing one label for each received physical unit. */
 export const printBarcodes = (barcodes, tab = window.open('', '_blank'), title = 'Tem barcode thành phẩm') => {
   if (!tab) throw new Error('Trình duyệt đang chặn cửa sổ in tem');
   const labels = barcodes.map((barcode) => `<article>${code128Svg(barcode)}</article>`).join('');
-  tab.document.write(`<!doctype html><html lang="vi"><meta charset="utf-8"><title>${title}</title><style>body{font-family:Arial;margin:16px}main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}article{border:1px solid #bbb;padding:8px;break-inside:avoid;overflow:hidden}svg{display:block;width:100%;height:auto}button{margin-bottom:12px}@media print{button{display:none}body{margin:0}}</style><button onclick="print()">In tem</button><main>${labels}</main></html>`);
+  tab.document.write(`<!doctype html><html lang="vi"><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font-family:Arial;margin:16px}main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}article{border:1px solid #bbb;padding:8px;break-inside:avoid;overflow:hidden}svg{display:block;width:100%;height:auto}button{margin-bottom:12px}@media print{button{display:none}body{margin:0}}</style><button onclick="print()">In tem</button><main>${labels}</main></html>`);
   tab.document.close();
 };

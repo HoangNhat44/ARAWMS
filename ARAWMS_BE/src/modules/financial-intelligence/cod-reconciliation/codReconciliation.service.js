@@ -54,12 +54,13 @@ export const getCodOrdersList = async (filters = {}) => {
 
   // Tìm kiếm theo mã đơn hoặc mã vận đơn
   if (filters.search && String(filters.search).trim()) {
-    const q = String(filters.search).trim();
+    const q = String(filters.search).trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const safeRegex = new RegExp(q, 'i');
     query.$or = [
-      { orderCode: new RegExp(q, 'i') },
-      { 'warehouseFulfillment.waybillCode': new RegExp(q, 'i') },
-      { 'shippingRecipient.name': new RegExp(q, 'i') },
-      { 'shippingRecipient.phone': new RegExp(q, 'i') },
+      { orderCode: safeRegex },
+      { 'warehouseFulfillment.waybillCode': safeRegex },
+      { 'shippingRecipient.name': safeRegex },
+      { 'shippingRecipient.phone': safeRegex },
     ];
   }
 

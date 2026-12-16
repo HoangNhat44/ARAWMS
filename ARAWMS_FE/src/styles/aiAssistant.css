@@ -1,0 +1,259 @@
+/*
+ * File: aiAssistant.css
+ * Description: Warm-atelier floating "Chat with AI" button and Ant Design Drawer styles for Owner workspace.
+ */
+.arawms-ai-fab {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 990;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 46px;
+  padding: 0 18px;
+  border: 1px solid #61402c;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #77513a 0%, #5c3d2a 100%);
+  color: #fff;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 10px 28px rgba(44, 30, 20, 0.28);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.arawms-ai-fab:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 32px rgba(44, 30, 20, 0.36);
+}
+
+.arawms-ai-fab-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.arawms-ai-fab-sparkle {
+  position: absolute;
+  top: -4px;
+  right: -5px;
+  color: #fde68a;
+}
+
+.arawms-ai-drawer .ant-drawer-header {
+  background: #faf7f2;
+  border-bottom: 1px solid #ede6dc;
+  padding: 14px 18px;
+}
+
+.arawms-ai-drawer-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.arawms-ai-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #77513a;
+  color: #fff;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.arawms-ai-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #141210;
+  line-height: 1.25;
+}
+
+.arawms-ai-subtitle {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: #7a7167;
+}
+
+.arawms-ai-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.arawms-ai-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: #fcfaf7;
+}
+
+.arawms-ai-welcome {
+  background: #fff;
+  border: 1px solid #ede6dc;
+  border-radius: 12px;
+  padding: 13px 14px;
+  font-size: 13px;
+  color: #3f3a34;
+  line-height: 1.55;
+}
+
+.arawms-ai-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.arawms-ai-chip {
+  text-align: left;
+  padding: 9px 12px;
+  border: 1px solid #e2d6c7;
+  border-radius: 10px;
+  background: #fff;
+  color: #4a3728;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.45;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.arawms-ai-chip:hover:not(:disabled) {
+  background: #f8f2ea;
+  border-color: #8a6a46;
+}
+
+.arawms-ai-msg-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 90%;
+}
+
+.arawms-ai-msg-wrap.user {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+
+.arawms-ai-msg-wrap.model {
+  align-self: flex-start;
+  align-items: flex-start;
+}
+
+.arawms-ai-bubble {
+  padding: 10px 13px;
+  border-radius: 12px;
+  font-size: 13.2px;
+  line-height: 1.58;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.arawms-ai-bubble.user {
+  background: #77513a;
+  color: #fff;
+  border-bottom-right-radius: 4px;
+}
+
+.arawms-ai-bubble.model {
+  background: #fff;
+  color: #1f1b18;
+  border: 1px solid #e7dfd4;
+  border-bottom-left-radius: 4px;
+}
+
+.arawms-ai-formatted {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.arawms-ai-line {
+  white-space: pre-wrap;
+}
+
+.arawms-ai-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #8a7f74;
+  padding: 0 2px;
+}
+
+.arawms-ai-typing {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 13px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid #e7dfd4;
+  font-size: 12.5px;
+  color: #7a7167;
+}
+
+.arawms-ai-quick-bar {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 8px 12px 4px;
+  background: #faf7f2;
+  border-top: 1px solid #ede6dc;
+}
+
+.arawms-ai-quick-pill {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border: 1px solid #dfd3c3;
+  border-radius: 999px;
+  background: #fff;
+  color: #5c4330;
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.arawms-ai-quick-pill:hover:not(:disabled) {
+  border-color: #8a6a46;
+  background: #f5ede2;
+}
+
+.arawms-ai-footer {
+  padding: 10px 12px;
+  background: #faf7f2;
+  border-top: 1px solid #ede6dc;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.arawms-ai-send-btn {
+  background: #77513a !important;
+  border-color: #77513a !important;
+  height: 36px;
+  width: 38px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.arawms-ai-send-btn:hover:not(:disabled) {
+  background: #61402c !important;
+  border-color: #61402c !important;
+}
+
+@media print {
+  .arawms-ai-fab {
+    display: none !important;
+  }
+}

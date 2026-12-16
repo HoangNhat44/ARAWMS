@@ -22,7 +22,6 @@ import {
   Tabs,
   Tag,
   Tooltip,
-  message,
 } from 'antd';
 import {
   ArrowDownLeft,

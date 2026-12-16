@@ -1,16 +1,20 @@
 import express from 'express';
+import { authenticate } from '../../common/middlewares/authenticate.js';
+import { authorizeRole } from '../../common/middlewares/authorizeRole.js';
 import { ghnService } from './ghn.service.js';
 import { handleGhnWebhook, getWebhookHistory, applyGhnStatusToSalesOrder } from './ghn.webhook.controller.js';
 import SalesOrder from '../../models/SalesOrder.model.js';
 
 const router = express.Router();
+const ghnOrderRoles = authorizeRole('OWNER', 'WAREHOUSE_MANAGER', 'WAREHOUSE_STAFF', 'SELLER');
+const ghnAdminRoles = authorizeRole('OWNER', 'WAREHOUSE_MANAGER', 'WAREHOUSE_ACCOUNTANT');
 
 /**
  * 1. Lấy danh sách gói cước khả dụng
  * POST /api/carriers/ghn/services
  * Body: { from_district_id, to_district_id }
  */
-router.post('/services', async (req, res, next) => {
+router.post('/services', authenticate, ghnOrderRoles, async (req, res, next) => {
   try {
     const { from_district_id, to_district_id } = req.body;
     const result = await ghnService.getAvailableServices(from_district_id, to_district_id);
@@ -24,7 +28,7 @@ router.post('/services', async (req, res, next) => {
  * 2. Tạo đơn vận chuyển GHN
  * POST /api/carriers/ghn/orders
  */
-router.post('/orders', async (req, res, next) => {
+router.post('/orders', authenticate, ghnOrderRoles, async (req, res, next) => {
   try {
     const orderData = req.body;
     const result = await ghnService.createShippingOrder(orderData);
@@ -38,7 +42,7 @@ router.post('/orders', async (req, res, next) => {
  * 3. Lấy chi tiết đơn hàng GHN
  * GET /api/carriers/ghn/orders/:orderCode
  */
-router.get('/orders/:orderCode', async (req, res, next) => {
+router.get('/orders/:orderCode', authenticate, ghnOrderRoles, async (req, res, next) => {
   try {
     const { orderCode } = req.params;
     const result = await ghnService.getOrderDetail(orderCode);
@@ -53,7 +57,7 @@ router.get('/orders/:orderCode', async (req, res, next) => {
  * POST /api/carriers/ghn/webhook/register
  * Body: { url: "https://your-domain.ngrok-free.app/api/ghn/webhook" }
  */
-router.post('/webhook/register', async (req, res, next) => {
+router.post('/webhook/register', authenticate, ghnAdminRoles, async (req, res, next) => {
   try {
     const { url } = req.body;
     const result = await ghnService.registerWebhook(url);
@@ -68,7 +72,7 @@ router.post('/webhook/register', async (req, res, next) => {
  * POST /api/carriers/ghn/dev-switch-status
  * Body: { order_code, status }
  */
-router.post('/dev-switch-status', async (req, res, next) => {
+router.post('/dev-switch-status', authenticate, ghnAdminRoles, async (req, res, next) => {
   try {
     const { order_code, status } = req.body;
     const result = await ghnService.devSwitchStatus(order_code, status);
@@ -109,7 +113,7 @@ router.post('/dev-switch-status', async (req, res, next) => {
  * 6. Lấy danh sách shop liên kết
  * GET /api/carriers/ghn/shops
  */
-router.get('/shops', async (req, res, next) => {
+router.get('/shops', authenticate, ghnAdminRoles, async (req, res, next) => {
   try {
     const shops = await ghnService.getShops();
     return res.status(200).json({ success: true, total: shops.length, data: shops });
@@ -128,7 +132,7 @@ router.post('/webhook', handleGhnWebhook);
  * 8. Lịch sử Webhook đã nhận (debug)
  * GET /api/carriers/ghn/webhook/history
  */
-router.get('/webhook/history', getWebhookHistory);
+router.get('/webhook/history', authenticate, ghnAdminRoles, getWebhookHistory);
 
 /**
  * 9. ENDPOINT MÔ PHỎNG LUỒNG ĐẦY ĐỦ (FLOW SIMULATION)
@@ -139,7 +143,10 @@ router.get('/webhook/history', getWebhookHistory);
  * 3. Chuyển trạng thái delivering -> delivered
  * 4. Gọi Webhook nội bộ để cập nhật đối soát COD
  */
-router.post('/simulate-flow', async (req, res, next) => {
+router.post('/simulate-flow', authenticate, authorizeRole('OWNER'), async (req, res, next) => {
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(404).json({ success: false, message: 'Endpoint mô phỏng chỉ khả dụng ngoài môi trường production.' });
+  }
   try {
     const codAmount = Number(req.body.cod_amount || 450000);
     const stepLogs = [];

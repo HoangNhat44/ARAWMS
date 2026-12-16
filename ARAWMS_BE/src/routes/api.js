@@ -14,7 +14,6 @@ import productValuationRoutes from '../modules/financial-intelligence/product-in
 import rawMaterialValuationRoutes from '../modules/financial-intelligence/raw-material-valuation/rawMaterialValuation.routes.js';
 import accountantDashboardRoutes from '../modules/financial-intelligence/accountant-dashboard/accountantDashboard.routes.js';
 import cashFlowReportRoutes from '../modules/financial-intelligence/cash-flow-report/cashFlowReport.routes.js';
-import authRoutes from '../modules/system-administration/authentication/auth.routes.js';
 import accountRoutes from '../modules/system-administration/account-governance/accountGovernance.routes.js';
 import employeeRoutes from '../modules/user-management/employee-management/employeeManagement.routes.js';
 import permissionRoutes from '../modules/user-management/employee-permissions/employeePermissions.routes.js';
@@ -50,7 +49,6 @@ const router = express.Router();
 router.use('/owner/contracts', authenticate, authorizeRole('OWNER'), contractWorkspaceRoutes);
 router.use('/owner/products', productCatalogRoutes);
 router.use('/owner/operations-report', operationsReportRoutes);
-router.use('/auth', authRoutes);
 router.use('/accounts', accountRoutes);
 // Các router dưới /owner dùng chung middleware xác thực và kiểm tra quyền Owner.
 router.use('/owner/employees', employeeRoutes);
@@ -65,22 +63,15 @@ router.use('/owner/employee-roles', roleAssignmentRoutes);
 router.use('/owner/system-settings', settingsRoutes);
 router.use('/owner/stock-adjustments', stockAdjustmentRoutes);
 
-// Health check endpoint
-router.get('/health', (req, res) => {
-  res.status(200).json({
-    status: 'OK',
-    message: 'ARAWMS API Gateway is running smoothly',
-    timestamp: new Date().toISOString(),
-  });
-});
-
 // Carrier routes (Giao Hàng Nhanh)
 router.use('/carriers/ghn', ghnRoutes);
 router.use('/ghn', ghnRoutes); // Hỗ trợ endpoint ngắn gọn /api/ghn/webhook
-router.post('/test/flow-simulate', (req, res, next) => {
-  req.url = '/simulate-flow';
-  return ghnRoutes(req, res, next);
-});
+if (process.env.NODE_ENV !== 'production') {
+  router.post('/test/flow-simulate', authenticate, authorizeRole('OWNER'), (req, res, next) => {
+    req.url = '/simulate-flow';
+    return ghnRoutes(req, res, next);
+  });
+}
 
 // Supplier & Contract Procurement routes (Accountant UC 01-06)
 router.use('/supplier-contracts', authenticate, authorizeRole('WAREHOUSE_ACCOUNTANT', 'OWNER'));
