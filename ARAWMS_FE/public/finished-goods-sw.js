@@ -4,7 +4,7 @@
  * Date: 2026-10-30
  * Description: Keeps the application shell available after a successful online visit.
  */
-const CACHE_NAME = 'arawms-app-shell-v1';
+const CACHE_NAME = 'arawms-app-shell-v2';
 // Capture the page and its initial Vite assets while online, before offline reload is needed.
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then(async (cache) => {
@@ -33,7 +33,10 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     // Prefer the current page online, then use the previously captured shell on network failure.
     event.respondWith(fetch(request).then((response) => {
-      if (response.ok) caches.open(CACHE_NAME).then((cache) => cache.put('/', response.clone()));
+      if (response.ok) {
+        const copy = response.clone();
+        event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put('/', copy)));
+      }
       return response;
     }).catch(async () => (await caches.match('/')) || Response.error()));
     return;
@@ -41,7 +44,10 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/assets/')) {
     // Hashed assets are immutable and can be served from cache once downloaded.
     event.respondWith(caches.match(request).then((cached) => cached || fetch(request).then((response) => {
-      if (response.ok) caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone()));
+      if (response.ok) {
+        const copy = response.clone();
+        event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)));
+      }
       return response;
     })));
   }
