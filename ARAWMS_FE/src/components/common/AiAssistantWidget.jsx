@@ -1,10 +1,10 @@
 /*
  * File: AiAssistantWidget.jsx
- * Description: Owner Executive AI Assistant floating button ("Chat with AI") & Ant Design Drawer mounted across all Owner pages.
+ * Description: Owner Executive AI Assistant floating button ("Chat with AI") & sleek rounded chat card across all Owner pages.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Drawer, Input, Spin, Tag, Tooltip } from 'antd';
-import { MessageSquare, Plus, RefreshCw, RotateCcw, Send, Sparkles } from 'lucide-react';
+import { Alert, Button, Input, Spin, Tag, Tooltip } from 'antd';
+import { ArrowUpRight, MessageSquare, Plus, RefreshCw, RotateCcw, Send, Sparkles, X } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import aiAssistantService from '../../services/aiAssistantService';
 import '../../styles/aiAssistant.css';
@@ -34,7 +34,6 @@ const formatAsOf = (iso) => {
   });
 };
 
-// Render simple bold (**text**) cleanly without injecting raw HTML
 function renderFormattedLine(line, lineIdx) {
   const segments = String(line || '').split(/(\*\*[^*]+\*\*)/g);
   return (
@@ -87,7 +86,6 @@ export default function AiAssistantWidget() {
 
   const isOwner = user?.roleCode === 'OWNER';
 
-  // Hydrate conversation from localStorage once per owner (0 API calls)
   useEffect(() => {
     if (!isOwner) return;
     try {
@@ -101,7 +99,6 @@ export default function AiAssistantWidget() {
     }
   }, [isOwner, storageKey]);
 
-  // Persist conversation to localStorage
   useEffect(() => {
     if (!isOwner) return;
     try {
@@ -111,7 +108,6 @@ export default function AiAssistantWidget() {
     }
   }, [isOwner, storageKey, messages]);
 
-  // Load quick-chip suggestions once when drawer opens
   useEffect(() => {
     if (!open || !isOwner || suggestionsLoaded.current) return;
     suggestionsLoaded.current = true;
@@ -130,6 +126,15 @@ export default function AiAssistantWidget() {
     }
   }, [messages, loading, lastError, open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+
   if (!isOwner) return null;
 
   const lastUserMessage = [...messages].reverse().find((m) => m.role === 'user');
@@ -142,7 +147,6 @@ export default function AiAssistantWidget() {
       ? messages
       : [...messages, { id: `u-${Date.now()}`, role: 'user', text }];
 
-    // Sliding window: send only the last 4 turns before the current user prompt
     const priorMessages = reuseExistingUserBubble ? messages.slice(0, -1) : messages;
     const historyForApi = priorMessages
       .filter((m) => m.role === 'user' || m.role === 'model')
@@ -207,175 +211,191 @@ export default function AiAssistantWidget() {
 
   return (
     <>
+      {open && (
+        <section className="arawms-ai-window" role="dialog" aria-label="Trợ lý AI Điều hành ARAWMS">
+          <header className="arawms-ai-header">
+            <div className="arawms-ai-header-left">
+              <div className="arawms-ai-avatar">
+                <Sparkles size={17} />
+                <span className="arawms-ai-online-dot" />
+              </div>
+              <div className="arawms-ai-heading-text">
+                <div className="arawms-ai-title">Trợ lý AI Điều hành</div>
+                <div className="arawms-ai-subtitle">Chủ cửa hàng · Dữ liệu trực tiếp</div>
+              </div>
+            </div>
+            <div className="arawms-ai-header-actions">
+              {lastUserMessage && (
+                <Tooltip title="Làm mới số liệu (bỏ qua bộ nhớ đệm)">
+                  <button
+                    type="button"
+                    className="arawms-ai-round-btn"
+                    disabled={loading}
+                    onClick={handleRefreshData}
+                    aria-label="Làm mới số liệu"
+                  >
+                    <RefreshCw size={14} />
+                  </button>
+                </Tooltip>
+              )}
+              <Tooltip title="Cuộc trò chuyện mới">
+                <button
+                  type="button"
+                  className="arawms-ai-round-btn"
+                  disabled={loading}
+                  onClick={handleNewConversation}
+                  aria-label="Cuộc trò chuyện mới"
+                >
+                  <Plus size={15} />
+                </button>
+              </Tooltip>
+              <Tooltip title="Đóng">
+                <button
+                  type="button"
+                  className="arawms-ai-round-btn"
+                  onClick={() => setOpen(false)}
+                  aria-label="Đóng khung chat"
+                >
+                  <X size={15} />
+                </button>
+              </Tooltip>
+            </div>
+          </header>
+
+          <div className="arawms-ai-messages" ref={listRef}>
+            {messages.length === 0 ? (
+              <div className="arawms-ai-empty-state">
+                <div className="arawms-ai-welcome">
+                  Xin chào <strong>{user.fullName || 'Chủ cửa hàng'}</strong>! Chọn nhanh một câu hỏi hoặc nhắn trực tiếp để xem số liệu tồn kho, đơn hàng theo sàn, công nợ và gợi ý nhập hàng.
+                </div>
+                <div className="arawms-ai-suggestions">
+                  {suggestions.map((q, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      className="arawms-ai-chip"
+                      disabled={loading}
+                      onClick={() => sendMessage(q)}
+                    >
+                      <span>{q}</span>
+                      <ArrowUpRight size={14} className="arawms-ai-chip-arrow" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              messages.map((m) => (
+                <div key={m.id} className={`arawms-ai-msg-wrap ${m.role}`}>
+                  <div className={`arawms-ai-bubble ${m.role}`}>
+                    {m.role === 'model' ? <FormattedReply text={m.text} /> : m.text}
+                  </div>
+                  {m.role === 'model' && m.asOf && (
+                    <div className="arawms-ai-meta">
+                      <span>Cập nhật {formatAsOf(m.asOf)}</span>
+                      {m.cached && (
+                        <Tag bordered={false} style={{ margin: 0, fontSize: 10.5, lineHeight: '16px', borderRadius: 999 }}>
+                          Bộ nhớ đệm
+                        </Tag>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+
+            {loading && (
+              <div className="arawms-ai-typing">
+                <Spin size="small" />
+                <span>Đang tổng hợp số liệu và phân tích...</span>
+              </div>
+            )}
+
+            {lastError && (
+              <Alert
+                type="error"
+                showIcon
+                style={{ borderRadius: 14 }}
+                message={lastError}
+                action={
+                  lastFailedPayload && (
+                    <Button
+                      size="small"
+                      danger
+                      shape="round"
+                      icon={<RotateCcw size={12} />}
+                      onClick={() =>
+                        sendMessage(lastFailedPayload.text, {
+                          forceRefresh: lastFailedPayload.forceRefresh,
+                          reuseExistingUserBubble: true,
+                        })
+                      }
+                    >
+                      Thử lại
+                    </Button>
+                  )
+                }
+              />
+            )}
+          </div>
+
+          {messages.length > 0 && (
+            <div className="arawms-ai-quick-bar">
+              {suggestions.slice(0, 4).map((q, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  className="arawms-ai-quick-pill"
+                  disabled={loading}
+                  onClick={() => sendMessage(q)}
+                >
+                  {q.length > 38 ? `${q.slice(0, 38)}…` : q}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <footer className="arawms-ai-footer">
+            <div className="arawms-ai-composer">
+              <Input.TextArea
+                variant="borderless"
+                className="arawms-ai-textarea"
+                autoSize={{ minRows: 1, maxRows: 4 }}
+                maxLength={2000}
+                value={input}
+                disabled={loading}
+                placeholder="Hỏi về tồn kho, doanh thu, công nợ, mùa vụ..."
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={handleKeyDown}
+              />
+              <button
+                type="button"
+                className="arawms-ai-send-btn"
+                disabled={loading || !input.trim()}
+                onClick={() => sendMessage()}
+                aria-label="Gửi câu hỏi"
+              >
+                <Send size={15} />
+              </button>
+            </div>
+          </footer>
+        </section>
+      )}
+
       <Tooltip title="Trợ lý AI điều hành cho Chủ doanh nghiệp" placement="left">
         <button
           type="button"
-          className="arawms-ai-fab"
-          onClick={() => setOpen(true)}
+          className={`arawms-ai-fab${open ? ' is-open' : ''}`}
+          onClick={() => setOpen((v) => !v)}
           aria-label="Chat with AI"
+          aria-expanded={open}
         >
           <span className="arawms-ai-fab-icon">
-            <MessageSquare size={17} />
-            <Sparkles size={11} className="arawms-ai-fab-sparkle" />
+            {open ? <X size={18} /> : <MessageSquare size={17} />}
+            {!open && <Sparkles size={11} className="arawms-ai-fab-sparkle" />}
           </span>
-          <span>Chat with AI</span>
+          <span>{open ? 'Thu gọn' : 'Chat with AI'}</span>
         </button>
       </Tooltip>
-
-      <Drawer
-        open={open}
-        onClose={() => setOpen(false)}
-        placement="right"
-        size={460}
-        className="arawms-ai-drawer"
-        styles={{ body: { padding: 0, display: 'flex', flexDirection: 'column', height: '100%' } }}
-        title={
-          <div className="arawms-ai-drawer-title">
-            <div className="arawms-ai-avatar">
-              <Sparkles size={17} />
-            </div>
-            <div>
-              <div className="arawms-ai-title">Trợ lý AI Điều hành</div>
-              <div className="arawms-ai-subtitle">Chủ cửa hàng · Dữ liệu chỉ đọc ARAWMS</div>
-            </div>
-          </div>
-        }
-        extra={
-          <div className="arawms-ai-header-actions">
-            {lastUserMessage && (
-              <Tooltip title="Làm mới số liệu (bỏ qua bộ nhớ đệm)">
-                <Button
-                  size="small"
-                  icon={<RefreshCw size={13} />}
-                  disabled={loading}
-                  onClick={handleRefreshData}
-                >
-                  Làm mới
-                </Button>
-              </Tooltip>
-            )}
-            <Tooltip title="Cuộc trò chuyện mới">
-              <Button
-                size="small"
-                icon={<Plus size={14} />}
-                disabled={loading}
-                onClick={handleNewConversation}
-              >
-                Mới
-              </Button>
-            </Tooltip>
-          </div>
-        }
-      >
-        <div className="arawms-ai-messages" ref={listRef}>
-          {messages.length === 0 ? (
-            <>
-              <div className="arawms-ai-welcome">
-                Xin chào <strong>{user.fullName || 'Chủ cửa hàng'}</strong>! Chọn nhanh một câu hỏi bên dưới hoặc nhập trực tiếp câu hỏi về tồn kho, đơn hàng theo sàn, tỷ lệ boom hàng, khách quay đầu hay định hướng sản xuất mùa vụ.
-              </div>
-              <div className="arawms-ai-suggestions">
-                {suggestions.map((q, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    className="arawms-ai-chip"
-                    disabled={loading}
-                    onClick={() => sendMessage(q)}
-                  >
-                    {q}
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : (
-            messages.map((m) => (
-              <div key={m.id} className={`arawms-ai-msg-wrap ${m.role}`}>
-                <div className={`arawms-ai-bubble ${m.role}`}>
-                  {m.role === 'model' ? <FormattedReply text={m.text} /> : m.text}
-                </div>
-                {m.role === 'model' && m.asOf && (
-                  <div className="arawms-ai-meta">
-                    <span>Số liệu lúc {formatAsOf(m.asOf)}</span>
-                    {m.cached && (
-                      <Tag bordered={false} style={{ margin: 0, fontSize: 10.5, lineHeight: '16px' }}>
-                        Bộ nhớ đệm
-                      </Tag>
-                    )}
-                  </div>
-                )}
-              </div>
-            ))
-          )}
-
-          {loading && (
-            <div className="arawms-ai-typing">
-              <Spin size="small" />
-              <span>Đang tổng hợp số liệu và phân tích...</span>
-            </div>
-          )}
-
-          {lastError && (
-            <Alert
-              type="error"
-              showIcon
-              message={lastError}
-              action={
-                lastFailedPayload && (
-                  <Button
-                    size="small"
-                    danger
-                    icon={<RotateCcw size={12} />}
-                    onClick={() =>
-                      sendMessage(lastFailedPayload.text, {
-                        forceRefresh: lastFailedPayload.forceRefresh,
-                        reuseExistingUserBubble: true,
-                      })
-                    }
-                  >
-                    Thử lại
-                  </Button>
-                )
-              }
-            />
-          )}
-        </div>
-
-        {messages.length > 0 && (
-          <div className="arawms-ai-quick-bar">
-            {suggestions.slice(0, 3).map((q, idx) => (
-              <button
-                key={idx}
-                type="button"
-                className="arawms-ai-quick-pill"
-                disabled={loading}
-                onClick={() => sendMessage(q)}
-              >
-                {q.length > 42 ? `${q.slice(0, 42)}…` : q}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <footer className="arawms-ai-footer">
-          <Input.TextArea
-            autoSize={{ minRows: 1, maxRows: 4 }}
-            maxLength={2000}
-            value={input}
-            disabled={loading}
-            placeholder="Nhập câu hỏi (VD: 30 ngày qua sàn Shopee bán được bao nhiêu đơn?)..."
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-          />
-          <Button
-            type="primary"
-            className="arawms-ai-send-btn"
-            disabled={loading || !input.trim()}
-            icon={<Send size={15} />}
-            onClick={() => sendMessage()}
-            aria-label="Gửi câu hỏi"
-          />
-        </footer>
-      </Drawer>
     </>
   );
 }
