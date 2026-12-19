@@ -27,9 +27,10 @@ export const packingSessionService = {
     onUploadProgress,
   }),
   // Đồng bộ lại thông tin video khi Cloudinary đã có video nhưng MongoDB chưa lưu.
+  // Bật silentError vì video mới quay sẽ luôn trả 404 VIDEO_NOT_UPLOADED ở bước kiểm tra trước khi tải lên.
   syncRecording: (job) => api.post(`/packing/sessions/${job.sessionId}/video/${job.recordingId}/sync`, {
     durationMs: job.durationMs,
-  }),
+  }, { silentError: true }),
   // Tải lại video đóng gói đã lưu để xem
   getSavedRecording: (sessionId) => api.get(`/packing/sessions/${sessionId}/video`, { responseType: 'blob' }),
 };

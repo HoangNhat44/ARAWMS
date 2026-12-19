@@ -203,20 +203,29 @@ export const listOrdersForQr = async (user) => {
   });
 };
 
-/** UC-091 - Trả về hoặc tạo token QR cho đơn đã giữ hàng hoặc đã đóng gói. */
+/** Lấy mã QR đang còn hiệu lực của đơn (không tạo mới, dùng được ở mọi trạng thái để kiểm tra / đổi trả). */
+export const getExistingOrderQr = async (orderId) => {
+  const record = (await embeddedQr(orderId))?.qr;
+  if (!record?.token || record.revokedAt) return null;
+  return qrResponse(record.token);
+};
+
+/** UC-091 - Trả về QR đang hiệu lực của đơn ở mọi trạng thái, hoặc tạo token mới cho đơn đủ điều kiện. */
 export const issueQr = async (order, userId) => {
+  await ensurePackingIndexes();
+  let record = (await embeddedQr(order._id))?.qr;
+  if (record?.token) {
+    if (record.revokedAt) return { error: 'QR_REVOKED' };
+    return qrResponse(record.token);
+  }
   if (!['CONFIRMED_RESERVED', 'PICKING', 'PACKED'].includes(order.status)) {
     return { error: 'ORDER_NOT_CONFIRMED' };
   }
   const token = generateOrderQrValue().slice(QR_PREFIX.length);
-  await ensurePackingIndexes();
-  let record = (await embeddedQr(order._id))?.qr;
-  if (!record?.token) {
-    const initial = { token, revokedAt: null, issuedBy: userId };
-    await SalesOrder.updateOne({ _id: order._id, 'qr.token': { $exists: false } },
-      { $set: { qr: initial } }, { timestamps: false });
-    record = (await embeddedQr(order._id))?.qr;
-  }
+  const initial = { token, revokedAt: null, issuedBy: userId };
+  await SalesOrder.updateOne({ _id: order._id, 'qr.token': { $exists: false } },
+    { $set: { qr: initial } }, { timestamps: false });
+  record = (await embeddedQr(order._id))?.qr;
   if (!record) return { error: 'QR_NOT_FOUND' };
   if (record.revokedAt) return { error: 'QR_REVOKED' };
   return qrResponse(record.token);
@@ -239,14 +248,14 @@ export const replaceQr = async (order, userId) => {
 };
 
 /** Đọc token còn hiệu lực ra đơn hàng thật mà không để lộ dữ liệu khách hàng trong QR.
- * Token không tồn tại / đã thu hồi và đơn đã hủy / đã hoàn đều bị từ chối.
+ * Luồng đóng hàng giữ nguyên chặn đơn đã hủy / đã hoàn; luồng tra cứu / đổi trả cho phép đọc mọi trạng thái.
  */
-export const resolveQr = async (value) => {
+export const resolveQr = async (value, { allowAllStatuses = false } = {}) => {
   const token = parseQrValue(value);
   if (!token) return { error: 'INVALID_QR' };
   const order = await SalesOrder.findOne({ 'qr.token': token, 'qr.revokedAt': null,
     isDeleted: { $ne: true } }).lean();
   if (!order) return { error: 'QR_NOT_FOUND' };
-  if (blockedStatuses.has(order.status)) return { error: 'ORDER_NOT_PACKABLE' };
+  if (!allowAllStatuses && blockedStatuses.has(order.status)) return { error: 'ORDER_NOT_PACKABLE' };
   return { order: publicOrderDetail(order) };
 };

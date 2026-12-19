@@ -68,8 +68,8 @@ const SCAN_ERROR_MESSAGES = {
   // UC-100 - Chỉ nhận đúng tem đã đóng vào đơn hoàn
   BARCODE_NOT_PACKED_IN_ORDER: 'Tem này không phải chiếc đã đóng vào đơn hoàn hiện tại.',
   UNIT_BARCODE_REQUIRED: 'Đơn này đã đóng theo tem từng chiếc: hãy quét tem sản phẩm, không quét mã SKU.',
-  ITEM_NOT_IN_ORDER: 'Mẫu, màu sắc hoặc kích cỡ của sản phẩm này không nằm trong đơn hàng gốc.',
-  QTY_EXCEEDED: 'Đã quét đủ số lượng cho mã sản phẩm này trong đơn.',
+  ITEM_NOT_IN_ORDER: 'Mẫu, màu sắc hoặc kích cỡ của sản phẩm này không thuộc yêu cầu đổi/trả của đơn hàng.',
+  QTY_EXCEEDED: 'Đã quét đủ số lượng đổi/trả cho phép đối với mã sản phẩm này.',
   BARCODE_NOT_FOUND: 'Không tìm thấy mã vạch sản phẩm hoặc mã sản phẩm tương ứng trong đơn.',
   CLOUDINARY_NOT_CONFIGURED: 'Chưa cấu hình máy chủ lưu trữ video. Video đang giữ tạm trên thiết bị.',
   CLOUDINARY_AUTH_FAILED: 'Máy chủ lưu trữ video từ chối xác thực.',
@@ -1544,7 +1544,9 @@ export default function GarmentReturnInspectionPage() {
                 {/* Danh sách SKU dự kiến trong đơn */}
                 <div style={{ marginBottom: 12 }}>
                   <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#374151', marginBottom: 6 }}>
-                    Sản phẩm trong đơn gốc:
+                    {activeSession.rmaCode
+                      ? `Sản phẩm cần kiểm theo yêu cầu đổi/trả (${activeSession.rmaCode}):`
+                      : 'Sản phẩm trong đơn gốc:'}
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                     {(activeSession.items || []).map((item, idx) => {
@@ -1592,11 +1594,28 @@ export default function GarmentReturnInspectionPage() {
                         const already = (activeSession.scannedUnits || []).some(
                           (s) => s.unitBarcode === u.barcode
                         );
+                        const expectedItem = (activeSession.items || []).find(
+                          (it) => String(it.skuId) === String(u.skuId)
+                        );
+                        const expectedForSku = Number(expectedItem?.quantity || 0);
+                        const scannedForSku = (activeSession.scannedUnits || []).filter(
+                          (s) => String(s.skuId) === String(u.skuId)
+                        ).length;
+                        const notInReturn = !expectedItem || expectedForSku <= 0;
+                        const reachedLimit = !already && !notInReturn && scannedForSku >= expectedForSku;
+                        const isDisabled = already || notInReturn || reachedLimit || busy;
                         return (
                           <button
                             key={u._id}
                             type="button"
-                            disabled={already || busy}
+                            disabled={isDisabled}
+                            title={
+                              notInReturn
+                                ? 'Sản phẩm này không thuộc yêu cầu đổi/trả'
+                                : reachedLimit
+                                  ? `Đã chọn đủ ${expectedForSku} chiếc cần đổi/trả cho SKU này`
+                                  : undefined
+                            }
                             onClick={() => handleScanUnitBarcode(u.barcode)}
                             style={{
                               padding: '3px 8px',
@@ -1604,9 +1623,10 @@ export default function GarmentReturnInspectionPage() {
                               fontSize: '0.75rem',
                               fontFamily: 'monospace',
                               border: `1px solid ${already ? '#A7F3D0' : '#D1D5DB'}`,
-                              background: already ? '#ECFDF5' : '#FFF',
-                              color: already ? '#047857' : '#374151',
-                              cursor: already ? 'default' : 'pointer',
+                              background: already ? '#ECFDF5' : isDisabled ? '#F3F4F6' : '#FFF',
+                              color: already ? '#047857' : isDisabled ? '#9CA3AF' : '#374151',
+                              cursor: isDisabled ? 'not-allowed' : 'pointer',
+                              opacity: reachedLimit || notInReturn ? 0.65 : 1,
                             }}
                           >
                             {already ? '✓ ' : ''}{u.barcode}
@@ -1874,14 +1894,16 @@ export default function GarmentReturnInspectionPage() {
                           borderRadius: 999,
                           fontSize: '0.76rem',
                           fontWeight: 700,
-                          background: unitsWithState.length < expectedQty ? '#FEF3C7' : '#ECFDF5',
-                          color: unitsWithState.length < expectedQty ? '#92400E' : '#047857',
-                          border: `1px solid ${unitsWithState.length < expectedQty ? '#FCD34D' : '#A7F3D0'}`,
+                          background: unitsWithState.length > expectedQty ? '#FEF2F2' : unitsWithState.length < expectedQty ? '#FEF3C7' : '#ECFDF5',
+                          color: unitsWithState.length > expectedQty ? '#991B1B' : unitsWithState.length < expectedQty ? '#92400E' : '#047857',
+                          border: `1px solid ${unitsWithState.length > expectedQty ? '#FECACA' : unitsWithState.length < expectedQty ? '#FCD34D' : '#A7F3D0'}`,
                         }}
                       >
-                        {unitsWithState.length < expectedQty
-                          ? `Thiếu hàng: ${unitsWithState.length}/${expectedQty} (thiếu ${expectedQty - unitsWithState.length})`
-                          : `Đủ ${unitsWithState.length}/${expectedQty} sản phẩm`}
+                        {unitsWithState.length > expectedQty
+                          ? `Vượt SL đổi/trả: ${unitsWithState.length}/${expectedQty} (dư ${unitsWithState.length - expectedQty})`
+                          : unitsWithState.length < expectedQty
+                            ? `Thiếu hàng: ${unitsWithState.length}/${expectedQty} (thiếu ${expectedQty - unitsWithState.length})`
+                            : `Đủ ${unitsWithState.length}/${expectedQty} sản phẩm`}
                       </span>
                       <span
                         style={{

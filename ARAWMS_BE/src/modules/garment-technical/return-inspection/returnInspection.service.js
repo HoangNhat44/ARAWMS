@@ -724,6 +724,62 @@ export const createReturnInboundTicket = async (payload = {}, user) => {
 };
 
 /**
+ * Tính danh sách SKU & số lượng cần kiểm hoàn:
+ * - Nếu có phiếu RMA (khách đổi/trả một phần), CHỈ cho phép các SKU trong RMA và tối đa returnedQty.
+ * - Nếu không có RMA (giao thất bại / boom hàng), kiểm theo toàn bộ số lượng đơn gốc.
+ */
+const buildExpectedReturnItems = (order, rma) => {
+  const orderItems = order?.items || [];
+  const rmaItems = Array.isArray(rma?.warehouseInspection?.items)
+    ? rma.warehouseInspection.items.filter((it) => Number(it.returnedQty) > 0)
+    : [];
+  const rmaQtyBySku = new Map();
+  for (const it of rmaItems) {
+    const key = String(it.skuId?._id || it.skuId || '');
+    if (!key) continue;
+    rmaQtyBySku.set(key, (rmaQtyBySku.get(key) || 0) + Number(it.returnedQty || 0));
+  }
+  const hasRmaLimit = rmaQtyBySku.size > 0;
+  const mapped = [];
+  for (const item of orderItems) {
+    const skuId = item.skuId?._id || item.skuId;
+    const skuKey = String(skuId || '');
+    const orderedQty = Number(item.orderedQty) || 1;
+    let expectedQty = orderedQty;
+    if (hasRmaLimit) {
+      if (!rmaQtyBySku.has(skuKey)) continue;
+      expectedQty = Math.min(orderedQty, rmaQtyBySku.get(skuKey));
+    }
+    if (expectedQty <= 0) continue;
+    mapped.push({
+      skuId,
+      skuCode: item.skuCode || item.skuId?.skuCode || '',
+      skuBarcode: item.skuBarcode || item.skuId?.skuBarcode || item.skuCode || '',
+      productName: item.productName || item.skuId?.styleName || 'Sản phẩm',
+      color: item.color || item.skuId?.color || '',
+      size: item.size || item.skuId?.size || '',
+      quantity: expectedQty,
+      condition: 'GOOD_INTACT',
+      passed: true,
+      note: '',
+    });
+  }
+  if (mapped.length > 0) return mapped;
+  return orderItems.map((item) => ({
+    skuId: item.skuId?._id || item.skuId,
+    skuCode: item.skuCode || item.skuId?.skuCode || '',
+    skuBarcode: item.skuBarcode || item.skuId?.skuBarcode || item.skuCode || '',
+    productName: item.productName || item.skuId?.styleName || 'Sản phẩm',
+    color: item.color || item.skuId?.color || '',
+    size: item.size || item.skuId?.size || '',
+    quantity: Number(item.orderedQty) || 1,
+    condition: 'GOOD_INTACT',
+    passed: true,
+    note: '',
+  }));
+};
+
+/**
  * Mở hoặc khôi phục phiên quét & quay video hàng hoàn cho một đơn hàng.
  * Chỉ chấp nhận các đơn ở trạng thái EXCHANGE_REQUESTED, RETURN_REQUESTED, hoặc RETURNED chưa KCS hoàn tất.
  */
@@ -759,28 +815,25 @@ export const openReturnInspectionSession = async (rawCode, user) => {
     sessionStatus: { $in: ['RECORDING', 'PENDING_REVIEW'] },
   });
 
+  const expectedItems = buildExpectedReturnItems(order, rma);
+
   if (session) {
+    let changed = false;
     if (!session.video?.publicId && session.sessionStatus !== 'RECORDING') {
       session.sessionStatus = 'RECORDING';
-      await session.save();
+      changed = true;
     }
+    if (rma) {
+      session.rmaId = rma._id;
+      session.rmaCode = rma.rmaCode || '';
+      session.items = expectedItems;
+      changed = true;
+    }
+    if (changed) await session.save();
   } else {
     const inspectionCode = await CounterSequence.getNextSequence('RETURN_INSPECTION_CODE', 'KTH', 5);
     const customerName = order.shippingRecipient?.name || order.customerId?.fullName || '';
     const customerPhone = order.shippingRecipient?.phone || order.customerId?.phone || '';
-
-    const initItems = (order.items || []).map((item) => ({
-      skuId: item.skuId?._id || item.skuId,
-      skuCode: item.skuCode || item.skuId?.skuCode || '',
-      skuBarcode: item.skuBarcode || item.skuId?.skuBarcode || item.skuCode || '',
-      productName: item.productName || item.skuId?.styleName || 'Sản phẩm',
-      color: item.color || item.skuId?.color || '',
-      size: item.size || item.skuId?.size || '',
-      quantity: Number(item.orderedQty) || 1,
-      condition: 'GOOD_INTACT',
-      passed: true,
-      note: '',
-    }));
 
     session = await ReturnInspection.create({
       inspectionCode,
@@ -795,7 +848,7 @@ export const openReturnInspectionSession = async (rawCode, user) => {
       customerId: order.customerId?._id || order.customerId,
       customerName,
       customerPhone,
-      items: initItems,
+      items: expectedItems,
       scannedUnits: [],
       inspectionResult: null,
       inspectedByTechId: user._id,
@@ -840,7 +893,19 @@ export const scanReturnUnitBarcode = async (sessionId, rawBarcode) => {
     return { result: 'REJECTED', reason: 'BARCODE_ALREADY_SCANNED', session: session.toObject() };
   }
 
-  const orderItems = session.items || [];
+  // Luôn đồng bộ giới hạn số lượng theo phiếu RMA mới nhất (nếu có) trước khi kiểm tra quét
+  let orderItems = session.items || [];
+  if (session.rmaId) {
+    const [orderDoc, rmaDoc] = await Promise.all([
+      SalesOrder.findById(session.orderId).lean(),
+      ReturnRequest.findById(session.rmaId).lean(),
+    ]);
+    if (orderDoc && rmaDoc) {
+      const synced = buildExpectedReturnItems(orderDoc, rmaDoc);
+      session.items = synced;
+      orderItems = synced;
+    }
+  }
   const expectedBySku = new Map();
   for (const item of orderItems) {
     const key = String(item.skuId);
@@ -1094,7 +1159,36 @@ export const finalizeReturnInspectionsAndRequestInbound = async (payload = {}, u
           }
         }
 
-        const expectedTotalQty = (order.items || []).reduce((sum, item) => sum + (Number(item.orderedQty) || 0), 0);
+        const rma = insp.rmaId
+          ? await ReturnRequest.findById(insp.rmaId).session(dbSession)
+          : null;
+        const expectedItems = buildExpectedReturnItems(order, rma);
+        const expectedBySku = new Map(expectedItems.map((it) => [String(it.skuId), it]));
+
+        // Chặn tuyệt đối nếu tổng số tem đã quét vượt quá số lượng đổi/trả cho phép hoặc sai SKU
+        const scannedCountBySku = new Map();
+        for (const unit of insp.scannedUnits) {
+          const skuKey = String(unit.skuId);
+          const expectedItem = expectedBySku.get(skuKey);
+          if (!expectedItem) {
+            throw createServiceError(
+              `Sản phẩm ${unit.skuCode || unit.unitBarcode} không thuộc yêu cầu đổi/trả của đơn ${insp.orderCode}. Hãy gỡ bỏ trước khi chốt.`,
+              400,
+              'RETURN_ITEM_NOT_IN_RMA'
+            );
+          }
+          const nextCount = (scannedCountBySku.get(skuKey) || 0) + 1;
+          scannedCountBySku.set(skuKey, nextCount);
+          if (nextCount > Number(expectedItem.quantity || 0)) {
+            throw createServiceError(
+              `Đơn ${insp.orderCode} chỉ cho phép đổi/trả ${expectedItem.quantity} chiếc ${expectedItem.skuCode}, nhưng đã quét ${nextCount} chiếc. Vui lòng gỡ bớt tem thừa trước khi chốt.`,
+              400,
+              'RETURN_QTY_EXCEEDED'
+            );
+          }
+        }
+
+        const expectedTotalQty = expectedItems.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
         const outcome = computeOrderReturnOutcome(expectedTotalQty, insp.scannedUnits);
 
         // Đánh dấu từng ProductUnit không đạt là DEFECT_PENDING (lỗi, chờ kho nhận vào kho hàng lỗi).
@@ -1123,20 +1217,20 @@ export const finalizeReturnInspectionsAndRequestInbound = async (payload = {}, u
           }
         }
 
-        // Cập nhật tóm tắt items theo SKU trên ReturnInspection
-        const updatedItems = (order.items || []).map((orderItem) => {
-          const skuKey = String(orderItem.skuId);
+        // Cập nhật tóm tắt items theo đúng số lượng cần kiểm hoàn (RMA nếu có, hoặc đơn gốc)
+        const updatedItems = expectedItems.map((expectedItem) => {
+          const skuKey = String(expectedItem.skuId);
           const skuUnits = insp.scannedUnits.filter((u) => String(u.skuId) === skuKey);
           const defectUnit = skuUnits.find((u) => u.disposition === 'QUARANTINE_DEFECT');
-          const allGood = skuUnits.length >= (Number(orderItem.orderedQty) || 1) && !defectUnit;
+          const allGood = skuUnits.length >= (Number(expectedItem.quantity) || 1) && !defectUnit;
           return {
-            skuId: orderItem.skuId,
-            skuCode: orderItem.skuCode,
-            skuBarcode: orderItem.skuBarcode || orderItem.skuCode,
-            productName: orderItem.productName || 'Sản phẩm',
-            color: orderItem.color || '',
-            size: orderItem.size || '',
-            quantity: Number(orderItem.orderedQty) || 1,
+            skuId: expectedItem.skuId,
+            skuCode: expectedItem.skuCode,
+            skuBarcode: expectedItem.skuBarcode || expectedItem.skuCode,
+            productName: expectedItem.productName || 'Sản phẩm',
+            color: expectedItem.color || '',
+            size: expectedItem.size || '',
+            quantity: Number(expectedItem.quantity) || 1,
             condition: defectUnit ? defectUnit.condition : 'GOOD_INTACT',
             passed: allGood,
             note: skuUnits.map((u) => u.note).filter(Boolean).join('; '),
@@ -1175,32 +1269,29 @@ export const finalizeReturnInspectionsAndRequestInbound = async (payload = {}, u
         await order.save({ session: dbSession });
 
         // Đồng bộ ReturnRequest (nếu có)
-        if (insp.rmaId) {
-          const rma = await ReturnRequest.findById(insp.rmaId).session(dbSession);
-          if (rma) {
-            rma.status = outcome.rmaStatus;
-            if (outcome.rmaStatus === 'REJECTED') {
-              rma.refundRequest = rma.refundRequest || {};
-              rma.refundRequest.rejectReason = insp.rejectReason;
-            }
-            rma.warehouseInspection = {
-              inspectedByStaffId: user._id,
-              inspectedAt: now,
-              unboxingVideoUrl: effectiveVideoUrl,
-              items: insp.scannedUnits.map((u) => ({
-                skuId: u.skuId,
-                skuBarcode: u.skuBarcode || u.skuCode,
-                returnedQty: 1,
-                condition: rmaConditions.has(u.condition)
-                  ? u.condition
-                  : u.disposition === 'QUARANTINE_DEFECT'
-                    ? 'DIRTY_OR_DAMAGED'
-                    : 'GOOD_INTACT',
-                disposition: u.disposition,
-              })),
-            };
-            await rma.save({ session: dbSession });
+        if (rma) {
+          rma.status = outcome.rmaStatus;
+          if (outcome.rmaStatus === 'REJECTED') {
+            rma.refundRequest = rma.refundRequest || {};
+            rma.refundRequest.rejectReason = insp.rejectReason;
           }
+          rma.warehouseInspection = {
+            inspectedByStaffId: user._id,
+            inspectedAt: now,
+            unboxingVideoUrl: effectiveVideoUrl,
+            items: insp.scannedUnits.map((u) => ({
+              skuId: u.skuId,
+              skuBarcode: u.skuBarcode || u.skuCode,
+              returnedQty: 1,
+              condition: rmaConditions.has(u.condition)
+                ? u.condition
+                : u.disposition === 'QUARANTINE_DEFECT'
+                  ? 'DIRTY_OR_DAMAGED'
+                  : 'GOOD_INTACT',
+              disposition: u.disposition,
+            })),
+          };
+          await rma.save({ session: dbSession });
         }
 
         finalizedDocs.push({ insp, outcome });

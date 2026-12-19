@@ -140,6 +140,7 @@ export default function OrderQrPage() {
   const [detailError, setDetailError] = useState('');
   const dialogRef = useRef(null);
   const triggerRef = useRef(null);
+  const printQueueRef = useRef(null);
   const scrollYRef = useRef(0);
   const detailRequestRef = useRef(0);
   const [search, setSearch] = useState('');
@@ -220,7 +221,7 @@ export default function OrderQrPage() {
     };
   }, [detailOpen]);
 
-  /** Tải đơn được chọn, quyền truy cập vẫn do máy chủ kiểm tra. */
+  /** Tải đơn được chọn, quyền truy cập vẫn do máy chủ kiểm tra. Tự nạp sẵn QR đang có của đơn ở mọi trạng thái. */
   const selectOrderById = async (id, event) => {
     const requestNumber = ++detailRequestRef.current;
     triggerRef.current = event?.currentTarget || document.activeElement;
@@ -228,7 +229,12 @@ export default function OrderQrPage() {
     setDetailQr(null); setDetailMessage(''); setDetailActionError('');
     try {
       const response = await orderQrService.lookupOrderByCode(id);
-      if (requestNumber === detailRequestRef.current) setActiveOrder(response.data.order);
+      if (requestNumber !== detailRequestRef.current) return;
+      const order = response.data.order;
+      setActiveOrder(order);
+      if (response.data.qrValue && response.data.qrImageUrl) {
+        setDetailQr(createQrPrintCard(order, response.data.qrValue, response.data.qrImageUrl));
+      }
     } catch (err) { if (requestNumber === detailRequestRef.current) setDetailError(err.message); }
     finally { if (requestNumber === detailRequestRef.current) setDetailLoading(false); }
   };
@@ -239,15 +245,20 @@ export default function OrderQrPage() {
     image: qrImageUrl,
   });
 
-  /** Thêm tem đơn vào danh sách in mà không cấp QR (đơn chưa thể cấp QR lúc này). */
+  /** Cuộn tới khu vực danh sách tem chờ in ở đầu trang để người dùng thấy ngay. */
+  const focusPrintQueue = () => requestAnimationFrame(() => {
+    printQueueRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
+  /** Thêm tem đơn vào danh sách in (giữ kèm QR đang có của đơn ở mọi trạng thái). */
   const queueOrderForPrinting = () => {
     if (!activeOrder) return;
-    // Mang theo QR đang hiển thị trong hộp thoại để tem in có kèm QR.
     const card = detailQr && detailQr.id === activeOrder.id
       ? detailQr
       : { id: activeOrder.id, orderCode: activeOrder.orderCode, order: activeOrder, image: null };
     setQrCards((current) => ({ ...current, [card.id]: card.image ? card : current[card.id] || card }));
-    setDetailMessage(`Đã thêm tem ${activeOrder.orderCode} vào danh sách in ở cuối trang.`);
+    setDetailMessage(`Đã thêm tem ${activeOrder.orderCode} vào danh sách in ở đầu trang.`);
+    dialogRef.current?.querySelector('.order-detail-body')?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   /** Hiển thị tem đơn (kèm QR) trong hộp thoại đang mở và thêm vào danh sách in. */
@@ -302,7 +313,8 @@ export default function OrderQrPage() {
       setQrCards((current) => Object.assign({}, current,
         ...generated.map((card) => ({ [card.id]: card }))));
       setSelectedIds(results.filter((result) => result.error).map((result) => result.id));
-      setMessage(`Đã tạo / lấy ${successful.length} tem trên ${results.length} đơn đã chọn. Tem nằm trong danh sách in ở cuối trang.`);
+      setMessage(`Đã tạo / lấy ${successful.length} tem trên ${results.length} đơn đã chọn. Tem hiển thị ngay ở danh sách in phía trên.`);
+      if (successful.length) focusPrintQueue();
       const failed = results.filter((result) => result.error);
       if (failed.length) setError(`Chưa tạo được tem: ${failed.map((result) => `${result.orderCode || result.id} (${result.error === 'ORDER_ALREADY_PACKED' ? 'đơn đã đóng hàng, lấy tem trong Xem đơn'
           : result.error === 'ORDER_MISSING_WAYBILL' ? 'chưa có mã vận đơn GHN' : result.error})`).join(', ')}`);
@@ -341,6 +353,20 @@ export default function OrderQrPage() {
         </p>}
       </div>}
       {message && <div role="status" style={panel}>{message}</div>}
+      {cards.length > 0 && <section className="packing-qr-print" ref={printQueueRef} style={{ ...panel, scrollMarginTop: '84px' }}>
+        <div className="qr-gallery-toolbar" style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+          <h2>Tem chờ in ({cards.length})</h2>
+          <button className="btn-ara-primary" type="button" onClick={printLabels}>In {cards.length} tem</button>
+          <button className="btn-ara-secondary" type="button" onClick={() => {
+            if (window.confirm('Bỏ tất cả tem khỏi danh sách in?')) setQrCards({});
+          }}>Xóa danh sách in</button>
+        </div>
+        <div className="order-print-labels">{cards.map((card) => <div className="order-label-slot" key={card.id}>
+          <button className="order-label-remove" type="button" aria-label={`Bỏ tem ${card.orderCode} khỏi danh sách in`}
+            onClick={() => setQrCards((current) => { const next = { ...current }; delete next[card.id]; return next; })}>×</button>
+          <OrderLabel card={card} />
+        </div>)}</div>
+      </section>}
       <section className="order-qr-card">
         <h2>Danh sách đơn hàng <small>({filteredOrders.length}/{orders.length})</small></h2>
         <div className="order-qr-filters">
@@ -423,20 +449,6 @@ export default function OrderQrPage() {
           <footer className="order-detail-footer"><button className="btn-ara-secondary" type="button" onClick={closeOrderDetail}>Đóng</button><div className="order-detail-actions">{activeOrder && !activeCanIssue && activeOrder.status !== 'PENDING' && <button className="btn-ara-secondary" type="button" disabled={busy} onClick={queueOrderForPrinting}>Thêm tem vào danh sách in</button>}{canConfirm && activeOrder?.status === 'PENDING' && <button className="btn-ara-primary" type="button" disabled={busy} onClick={confirmActiveOrder}>Chốt đơn và tạo tem</button>}{canIssue && activeCanIssue && <><button className="btn-ara-primary" type="button" disabled={busy} onClick={issueLabelForActiveOrder}>Tạo / lấy tem đơn này</button><button className="btn-ara-secondary" type="button" disabled={busy} onClick={replaceActiveOrderLabel}>Thu hồi và tạo tem mới</button></>}</div></footer>
         </section>
       </div>}
-      {cards.length > 0 && <section className="packing-qr-print" style={panel}>
-        <div className="qr-gallery-toolbar" style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-          <h2>Tem chờ in ({cards.length})</h2>
-          <button className="btn-ara-primary" type="button" onClick={printLabels}>In {cards.length} tem</button>
-          <button className="btn-ara-secondary" type="button" onClick={() => {
-            if (window.confirm('Bỏ tất cả tem khỏi danh sách in?')) setQrCards({});
-          }}>Xóa danh sách in</button>
-        </div>
-        <div className="order-print-labels">{cards.map((card) => <div className="order-label-slot" key={card.id}>
-          <button className="order-label-remove" type="button" aria-label={`Bỏ tem ${card.orderCode} khỏi danh sách in`}
-            onClick={() => setQrCards((current) => { const next = { ...current }; delete next[card.id]; return next; })}>×</button>
-          <OrderLabel card={card} />
-        </div>)}</div>
-      </section>}
       {cards.length > 0 && createPortal(<div className="order-label-print-root" aria-hidden="true">
         {cards.map((card) => <div className="order-label-page" key={card.id}><OrderLabel card={card} /></div>)}
       </div>, document.body)}

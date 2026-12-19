@@ -105,10 +105,11 @@ export const garmentTechnicalService = {
         },
         onUploadProgress,
       }),
+    // Bật silentError vì video mới quay sẽ luôn trả 404 VIDEO_NOT_UPLOADED ở bước kiểm tra trước khi tải lên.
     syncVideo: (job) =>
       api.post(`/garment-technical/return-inspection/sessions/${job.sessionId}/video/${job.recordingId}/sync`, {
         durationMs: job.durationMs || 1,
-      }),
+      }, { silentError: true }),
     getSavedVideo: (sessionId) =>
       api.get(`/garment-technical/return-inspection/sessions/${sessionId}/video`, { responseType: 'blob' }),
     finalizeAndRequestInbound: (payload) =>
