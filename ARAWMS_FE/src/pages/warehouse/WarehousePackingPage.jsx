@@ -219,7 +219,7 @@ export default function WarehousePackingPage() {
 
   /** UC-092 - Bắt đầu quay luồng camera hiện tại; việc lưu trữ thực hiện khi dừng quay. */
   const startRecording = async () => {
-    if (!window.indexedDB || !navigator.storage?.getDirectory) throw new Error('Trình duyệt này cần IndexedDB và OPFS để lưu video an toàn.');
+    if (!window.indexedDB) throw new Error('Trình duyệt này cần IndexedDB để lưu video an toàn.');
     const { usage, quota } = await storageEstimate();
     if (quota && quota - usage < 100 * 1024 * 1024) throw new Error('LOCAL_STORAGE_FULL');
     const stream = videoRef.current?.srcObject;

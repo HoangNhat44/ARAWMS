@@ -31,7 +31,14 @@ const transact = async (mode, operation) => {
   }
 };
 
-const hasOpfs = () => typeof navigator !== 'undefined' && Boolean(navigator.storage?.getDirectory);
+const hasOpfs = () =>
+  typeof navigator !== 'undefined' &&
+  typeof navigator.storage?.getDirectory === 'function';
+
+const supportsOpfsWritable = () =>
+  hasOpfs() &&
+  typeof FileSystemFileHandle !== 'undefined' &&
+  typeof FileSystemFileHandle.prototype?.createWritable === 'function';
 
 const folder = async () => {
   if (!hasOpfs()) throw new Error('OPFS_UNAVAILABLE');
@@ -41,11 +48,18 @@ const folder = async () => {
 const fileName = (recordingId, mimeType) => `${recordingId}.${mimeType === 'video/mp4' ? 'mp4' : 'webm'}`;
 
 const writeFile = async (name, blob) => {
-  const handle = await (await folder()).getFileHandle(name, { create: true });
+  if (!supportsOpfsWritable()) return false;
+  const dir = await folder();
+  const handle = await dir.getFileHandle(name, { create: true });
+  if (typeof handle.createWritable !== 'function') {
+    await dir.removeEntry(name).catch(() => {});
+    return false;
+  }
   const writable = await handle.createWritable();
   try {
     await writable.write(blob);
     await writable.close();
+    return true;
   } catch (error) {
     await writable.abort().catch(() => {});
     throw error;
@@ -79,11 +93,7 @@ export const savePendingReturnVideo = async ({
   if (quota && quota - usage < blob.size * 1.1) throw new Error('LOCAL_STORAGE_FULL');
 
   const name = fileName(recordingId, blob.type);
-  let storedInOpfs = false;
-  if (hasOpfs()) {
-    await writeFile(name, blob);
-    storedInOpfs = true;
-  }
+  const storedInOpfs = await writeFile(name, blob);
 
   const job = {
     recordingId,
