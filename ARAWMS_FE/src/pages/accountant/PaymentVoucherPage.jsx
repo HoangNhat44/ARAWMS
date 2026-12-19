@@ -282,10 +282,10 @@ const PaymentVoucherPage = () => {
     tabParam === 'direct_inbound_payments' || ticketIdParam
       ? 'DIRECT_INBOUND_PAYMENTS'
       : tabParam === 'refund_requests' || rmaIdParam
-      ? 'REFUND_REQUESTS'
-      : preselectedSupplierId || preselectedContractId || returnTo === 'debts'
-      ? 'CREATE_VOUCHER'
-      : 'VOUCHER_LIST'
+        ? 'REFUND_REQUESTS'
+        : preselectedSupplierId || preselectedContractId || returnTo === 'debts'
+          ? 'CREATE_VOUCHER'
+          : 'VOUCHER_LIST'
   );
   const [pendingRefundCount, setPendingRefundCount] = useState(0);
   const [pendingDirectInboundCount, setPendingDirectInboundCount] = useState(0);
@@ -302,11 +302,11 @@ const PaymentVoucherPage = () => {
     accountantProcurementApi
       .getRmaRefundRequests({ status: 'PENDING_ACCOUNTANT' })
       .then((list) => setPendingRefundCount(Array.isArray(list) ? list.length : 0))
-      .catch(() => {});
+      .catch(() => { });
     accountantProcurementApi
       .getDirectInboundPaymentRequests({ status: 'PENDING_ACCOUNTANT' })
       .then((list) => setPendingDirectInboundCount(Array.isArray(list) ? list.length : 0))
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const [vouchers, setVouchers] = useState([]);
@@ -1446,7 +1446,7 @@ const PaymentVoucherPage = () => {
                 {kpiStats.netCashFlow >= 0 ? <TrendingUp size={22} /> : <TrendingDown size={22} />}
               </div>
               <div className="ara-pv-kpi-body">
-                <div className="ara-pv-kpi-label">Dòng tiền thuần</div>
+                <div className="ara-pv-kpi-label">Dòng tiền ròng</div>
                 <div
                   className="ara-pv-kpi-value"
                   style={{ color: kpiStats.netCashFlow >= 0 ? '#15803d' : '#b91c1c' }}

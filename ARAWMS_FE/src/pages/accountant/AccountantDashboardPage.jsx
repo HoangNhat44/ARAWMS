@@ -620,22 +620,21 @@ const AccountantDashboardPage = () => {
                     <td style={{ fontSize: 12.5, maxWidth: 280 }}>{rep.summary}</td>
                     <td>
                       <span
-                        className={`acc-pill ${
-                          rep.status === 'REVIEWED' ? 'in' : rep.status === 'SUBMITTED' ? 'out' : ''
-                        }`}
+                        className={`acc-pill ${rep.status === 'REVIEWED' ? 'in' : rep.status === 'SUBMITTED' ? 'out' : ''
+                          }`}
                         style={
                           rep.status === 'DRAFT'
                             ? { background: '#F1F5F9', color: '#475569' }
                             : rep.status === 'SUBMITTED'
-                            ? { background: '#FEF3C7', color: '#B45309' }
-                            : undefined
+                              ? { background: '#FEF3C7', color: '#B45309' }
+                              : undefined
                         }
                       >
                         {rep.status === 'REVIEWED'
                           ? 'Chủ cửa hàng đã xem'
                           : rep.status === 'SUBMITTED'
-                          ? 'Đã gửi Chủ cửa hàng'
-                          : 'Bản nháp'}
+                            ? 'Đã gửi Chủ cửa hàng'
+                            : 'Bản nháp'}
                       </span>
                     </td>
                     <td style={{ fontSize: 12.5, color: '#334155', maxWidth: 260 }}>
@@ -704,7 +703,7 @@ const AccountantDashboardPage = () => {
                     <strong style={{ color: '#A62626' }}>-{formatVnd(kpis.cashOut?.current)}</strong>
                   </div>
                   <div>
-                    <div style={{ fontSize: 11, color: '#64748B' }}>Dòng tiền thuần</div>
+                    <div style={{ fontSize: 11, color: '#64748B' }}>Dòng tiền ròng</div>
                     <strong>{formatVnd(kpis.netCashFlow?.current)}</strong>
                   </div>
                 </div>

@@ -158,6 +158,21 @@ const numberToWordsVnd = (num) => {
   return result.charAt(0).toUpperCase() + result.slice(1) + ' đồng chẵn.';
 };
 
+// Làm tròn đẹp về bội số 1.000 ₫ khi tự động fill số tiền lẻ theo thứ tự ưu tiên: Cọc -> Lần 1 -> Lần 2 -> ... -> Lần cuối nhận phần dư
+const roundAutoVnd = (rawAmount, maxAllowed = Infinity) => {
+  const num = Math.max(0, Number(rawAmount) || 0);
+  const cap = Number.isFinite(maxAllowed) ? Math.max(0, Math.round(maxAllowed)) : Infinity;
+  if (num === 0) return 0;
+  let rounded = num >= 1000 ? Math.round(num / 1000) * 1000 : Math.round(num);
+  if (rounded > cap) {
+    rounded = cap >= 1000 ? Math.floor(cap / 1000) * 1000 : cap;
+  }
+  if (rounded === 0 && cap > 0) {
+    rounded = Math.min(cap, Math.round(num));
+  }
+  return Math.max(0, Math.min(cap, rounded));
+};
+
 const buildPaymentSchedule = (
   count,
   depositPercent,
@@ -174,7 +189,7 @@ const buildPaymentSchedule = (
   const n = Math.max(1, Math.min(12, Math.floor(Number(count) || 1)));
   const remainingPct = Number((100 - dep).toFixed(2));
   const grandTotal = Number(totalContractAmount) || 0;
-  const depositAmt = Math.round((grandTotal * dep) / 100);
+  const depositAmt = grandTotal > 0 ? roundAutoVnd((grandTotal * dep) / 100, grandTotal) : 0;
   const remainingAmt = Math.max(0, grandTotal - depositAmt);
 
   const startMs = effectiveFromStr ? new Date(effectiveFromStr).getTime() : Date.now();
@@ -217,6 +232,7 @@ const buildPaymentSchedule = (
 
   let prevDateIso = effectiveFromStr || new Date(startMs).toISOString().slice(0, 10);
   let sumEarlierAmts = 0;
+  let sumEarlierPcts = 0;
 
   return Array.from({ length: n }, (_, idx) => {
     const existing = currentSchedule[idx];
@@ -232,17 +248,19 @@ const buildPaymentSchedule = (
     prevDateIso = dueIso;
 
     const isLast = idx === n - 1;
-    const pct = percents[idx];
+    let pct = percents[idx];
     let amt = 0;
     if (isLast) {
       amt = Math.max(0, remainingAmt - sumEarlierAmts);
+      pct = Number(Math.max(0, 100 - dep - sumEarlierPcts).toFixed(2));
     } else {
-      amt = existing?.paymentAmount !== undefined && Number(existing.paymentAmount) > 0
-        ? Number(existing.paymentAmount)
-        : grandTotal > 0
-          ? Math.round((grandTotal * pct) / 100)
-          : 0;
+      const maxForSlot = Math.max(0, remainingAmt - sumEarlierAmts);
+      amt = grandTotal > 0 ? roundAutoVnd((grandTotal * pct) / 100, maxForSlot) : 0;
+      if (grandTotal > 0) {
+        pct = Number(((amt / grandTotal) * 100).toFixed(2));
+      }
       sumEarlierAmts += amt;
+      sumEarlierPcts = Number((sumEarlierPcts + pct).toFixed(2));
     }
 
     return {
@@ -803,9 +821,12 @@ const ContractFrameworkPage = () => {
     });
     const grandTotal = subtotal + vatTotal;
     const rawDepAmt = contractForm.commercialTerms.depositAmount;
+    const rawDepPct = Number(contractForm.commercialTerms.depositPercent || 0);
     const depositAmt = rawDepAmt !== undefined && rawDepAmt !== null && rawDepAmt !== ''
       ? Math.max(0, Math.round(Number(rawDepAmt) || 0))
-      : Math.round((grandTotal * Number(contractForm.commercialTerms.depositPercent || 0)) / 100);
+      : rawDepPct >= 100
+        ? grandTotal
+        : roundAutoVnd((grandTotal * rawDepPct) / 100, grandTotal);
     const depositPct = grandTotal > 0
       ? Number(((depositAmt / grandTotal) * 100).toFixed(2))
       : 0;
@@ -814,16 +835,33 @@ const ContractFrameworkPage = () => {
     return { subtotal, vatTotal, grandTotal, depositAmt, depositPct, depositExceedsTotal, remainingAmt };
   }, [contractForm.contractedMaterials, contractForm.commercialTerms]);
 
-  // Đồng bộ số tiền thanh toán và tỷ lệ cọc khi tổng giá trị hợp đồng hoặc tiền cọc thay đổi
+  // Đồng bộ số tiền thanh toán và tỷ lệ cọc khi tổng giá trị hợp đồng hoặc tiền cọc thay đổi để luôn bằng 100%
   useEffect(() => {
     const grandTotal = liveTotals.grandTotal;
-    const depAmt = liveTotals.depositAmt;
-    const depPct = liveTotals.depositPct;
+    const depAmt = Math.min(grandTotal, Math.max(0, liveTotals.depositAmt));
+    const depPct = grandTotal > 0 ? Number(((depAmt / grandTotal) * 100).toFixed(2)) : Number(contractForm.commercialTerms?.depositPercent || 0);
     const remainingAfterDep = Math.max(0, grandTotal - depAmt);
+    const remainingPctAfterDep = Number(Math.max(0, 100 - depPct).toFixed(2));
     const schedule = contractForm.commercialTerms?.paymentSchedule;
 
     const currentDepPct = Number(contractForm.commercialTerms?.depositPercent || 0);
     const depPctChanged = Math.abs(currentDepPct - depPct) > 0.01;
+
+    if (depPct >= 100 && grandTotal > 0) {
+      if (depPctChanged || (Array.isArray(schedule) && schedule.length > 0)) {
+        setContractForm((prev) => ({
+          ...prev,
+          commercialTerms: {
+            ...prev.commercialTerms,
+            depositPercent: 100,
+            depositAmount: grandTotal,
+            paymentInstallmentsCount: 0,
+            paymentSchedule: [],
+          },
+        }));
+      }
+      return;
+    }
 
     if (!Array.isArray(schedule) || schedule.length === 0 || grandTotal <= 0) {
       if (depPctChanged) {
@@ -838,9 +876,36 @@ const ContractFrameworkPage = () => {
       return;
     }
 
-    let hasChanged = depPctChanged;
     const n = schedule.length;
+    const earlierPctSum = schedule
+      .slice(0, n - 1)
+      .reduce((acc, row) => acc + Math.max(0, Number(row.paymentPercent || 0)), 0);
+
+    // Nếu tổng % các đợt trước vượt quá phần còn lại sau cọc (VD: tăng tiền cọc), tự động chia đều lại để tổng luôn bằng 100%
+    if (n > 1 && earlierPctSum >= remainingPctAfterDep - 0.001) {
+      const rebuilt = buildPaymentSchedule(
+        n,
+        depPct,
+        schedule,
+        contractForm.effectiveFrom,
+        contractForm.effectiveTo,
+        false,
+        grandTotal
+      );
+      setContractForm((prev) => ({
+        ...prev,
+        commercialTerms: {
+          ...prev.commercialTerms,
+          depositPercent: depPct,
+          paymentSchedule: rebuilt,
+        },
+      }));
+      return;
+    }
+
+    let hasChanged = depPctChanged;
     let sumEarlierAmt = 0;
+    let sumEarlierPct = 0;
 
     const nextSchedule = schedule.map((inst, idx) => {
       const isLast = idx === n - 1;
@@ -849,26 +914,24 @@ const ContractFrameworkPage = () => {
 
       if (isLast) {
         const autoAmt = Math.max(0, remainingAfterDep - sumEarlierAmt);
-        const autoPct = grandTotal > 0 ? Number(((autoAmt / grandTotal) * 100).toFixed(2)) : 0;
-        if (amt !== autoAmt || Math.abs(pct - autoPct) > 0.05) {
+        const autoPct = Number(Math.max(0, 100 - depPct - sumEarlierPct).toFixed(2));
+        if (amt !== autoAmt || Math.abs(pct - autoPct) > 0.01) {
           hasChanged = true;
           return { ...inst, paymentAmount: autoAmt, paymentPercent: autoPct };
         }
         return inst;
-      } else {
-        if (amt === 0 && pct > 0) {
-          amt = Math.round((grandTotal * pct) / 100);
-          hasChanged = true;
-        } else if (amt > 0) {
-          const newPct = Number(((amt / grandTotal) * 100).toFixed(2));
-          if (Math.abs(pct - newPct) > 0.05) {
-            pct = newPct;
-            hasChanged = true;
-          }
-        }
-        sumEarlierAmt += amt;
-        return { ...inst, paymentAmount: amt, paymentPercent: pct };
       }
+
+      const maxForSlot = Math.max(0, remainingAfterDep - sumEarlierAmt);
+      const targetAmt = pct > 0 ? roundAutoVnd((grandTotal * pct) / 100, maxForSlot) : amt;
+      const clampedAmt = Math.min(Math.max(0, targetAmt), maxForSlot);
+      const clampedPct = grandTotal > 0 ? Number(((clampedAmt / grandTotal) * 100).toFixed(2)) : pct;
+      if (amt !== clampedAmt || Math.abs(pct - clampedPct) > 0.01) {
+        hasChanged = true;
+      }
+      sumEarlierAmt += clampedAmt;
+      sumEarlierPct = Number((sumEarlierPct + clampedPct).toFixed(2));
+      return { ...inst, paymentAmount: clampedAmt, paymentPercent: clampedPct };
     });
 
     if (hasChanged) {
@@ -1055,16 +1118,19 @@ const ContractFrameworkPage = () => {
       };
 
       if (field === 'depositAmount') {
-        const parsedAmt = value === '' ? '' : Math.max(0, Math.round(Number(value) || 0));
-        nextCommercial.depositAmount = parsedAmt;
         const grandTotal = liveTotals.grandTotal;
-        const numericAmt = Number(parsedAmt || 0);
+        const rawParsed = value === '' ? '' : Math.max(0, Math.round(Number(value) || 0));
+        const clampedAmt =
+          rawParsed === '' ? '' : grandTotal > 0 ? Math.min(grandTotal, rawParsed) : rawParsed;
+        nextCommercial.depositAmount = clampedAmt;
+        const numericAmt = Number(clampedAmt || 0);
         const nextDep = grandTotal > 0 ? Number(((numericAmt / grandTotal) * 100).toFixed(2)) : 0;
         nextCommercial.depositPercent = nextDep;
-        if (grandTotal > 0 && numericAmt === grandTotal) {
+        if (grandTotal > 0 && numericAmt >= grandTotal) {
+          nextCommercial.depositPercent = 100;
           nextCommercial.paymentInstallmentsCount = 0;
           nextCommercial.paymentSchedule = [];
-        } else if (numericAmt <= grandTotal) {
+        } else {
           const nextCount = Math.max(
             1,
             Math.min(12, Number(prev.commercialTerms.paymentInstallmentsCount) || 2)
@@ -1076,12 +1142,20 @@ const ContractFrameworkPage = () => {
             prev.commercialTerms.paymentSchedule,
             prev.effectiveFrom,
             prev.effectiveTo,
-            true
+            true,
+            grandTotal
           );
         }
       } else if (field === 'depositPercent') {
+        const grandTotal = liveTotals.grandTotal;
         const nextDep = Math.max(0, Math.min(100, Number(value) || 0));
         nextCommercial.depositPercent = nextDep;
+        nextCommercial.depositAmount =
+          grandTotal > 0
+            ? nextDep >= 100
+              ? grandTotal
+              : roundAutoVnd((grandTotal * nextDep) / 100, grandTotal)
+            : '';
         if (nextDep >= 100) {
           nextCommercial.paymentInstallmentsCount = 0;
           nextCommercial.paymentSchedule = [];
@@ -1097,10 +1171,12 @@ const ContractFrameworkPage = () => {
             prev.commercialTerms.paymentSchedule,
             prev.effectiveFrom,
             prev.effectiveTo,
-            true
+            true,
+            grandTotal
           );
         }
       } else if (field === 'paymentInstallmentsCount') {
+        const grandTotal = liveTotals.grandTotal;
         const dep = Number(prev.commercialTerms.depositPercent || 0);
         if (dep >= 100) {
           nextCommercial.paymentInstallmentsCount = 0;
@@ -1114,7 +1190,8 @@ const ContractFrameworkPage = () => {
             prev.commercialTerms.paymentSchedule,
             prev.effectiveFrom,
             prev.effectiveTo,
-            false
+            false,
+            grandTotal
           );
         }
       }
@@ -1170,68 +1247,122 @@ const ContractFrameworkPage = () => {
       if (!currentList[index]) return prev;
 
       const grandTotal = liveTotals.grandTotal || 0;
-      const depPct = Number(prev.commercialTerms.depositPercent || 0);
-      const depAmt = Math.round((grandTotal * depPct) / 100);
+      let depPct = Number(prev.commercialTerms.depositPercent || 0);
+      let depAmt =
+        prev.commercialTerms.depositAmount !== '' && prev.commercialTerms.depositAmount !== undefined
+          ? Math.min(grandTotal, Math.max(0, Number(prev.commercialTerms.depositAmount) || 0))
+          : Math.round((grandTotal * depPct) / 100);
       const remainingAfterDep = Math.max(0, grandTotal - depAmt);
+      const remainingPctAfterDep = Number(Math.max(0, 100 - depPct).toFixed(2));
+      const lastIdx = currentList.length - 1;
 
       if (field === 'paymentAmount') {
-        const rawAmt = value === '' ? '' : Math.max(0, Number(value));
-        const numAmt = Number(rawAmt || 0);
-        const calculatedPct = grandTotal > 0 ? Number(((numAmt / grandTotal) * 100).toFixed(2)) : 0;
-
-        currentList[index] = {
-          ...currentList[index],
-          paymentAmount: rawAmt,
-          paymentPercent: calculatedPct,
-        };
-
-        // AUTO-FILL LẦN CUỐI CÙNG: Tự động điền số tiền và % còn thiếu
-        if (currentList.length > 0 && index < currentList.length - 1) {
-          const sumBeforeLastAmt = currentList
-            .slice(0, currentList.length - 1)
+        const isLast = index === lastIdx;
+        if (isLast && currentList.length === 1) {
+          // Chỉ có 1 đợt: tự động cân đối tiền cọc để Cọc + Đợt 1 = 100%
+          const numAmt = value === '' ? 0 : Math.min(grandTotal, Math.max(0, Math.round(Number(value) || 0)));
+          const newPct = grandTotal > 0 ? Number(((numAmt / grandTotal) * 100).toFixed(2)) : 0;
+          depAmt = Math.max(0, grandTotal - numAmt);
+          depPct = Number(Math.max(0, 100 - newPct).toFixed(2));
+          currentList[0] = {
+            ...currentList[0],
+            paymentAmount: value === '' ? '' : numAmt,
+            paymentPercent: newPct,
+          };
+        } else if (isLast && currentList.length > 1) {
+          // Sửa trực tiếp đợt cuối: tự động cân đối đợt liền trước để tổng luôn = 100%
+          const sumBeforePrevAmt = currentList
+            .slice(0, lastIdx - 1)
             .reduce((acc, row) => acc + (Number(row.paymentAmount) || 0), 0);
-          const remainingForLastAmt = Math.max(0, remainingAfterDep - sumBeforeLastAmt);
-
-          const sumBeforeLastPct = currentList
-            .slice(0, currentList.length - 1)
+          const sumBeforePrevPct = currentList
+            .slice(0, lastIdx - 1)
             .reduce((acc, row) => acc + (Number(row.paymentPercent) || 0), 0);
-          const remainingForLastPct = Number((100 - depPct - sumBeforeLastPct).toFixed(2));
+          const maxForLastTwoAmt = Math.max(0, remainingAfterDep - sumBeforePrevAmt);
+          const numAmt = value === '' ? 0 : Math.min(maxForLastTwoAmt, Math.max(0, Math.round(Number(value) || 0)));
+          const numPct = grandTotal > 0 ? Number(((numAmt / grandTotal) * 100).toFixed(2)) : 0;
+          const prevAmt = Math.max(0, maxForLastTwoAmt - numAmt);
+          const prevPct = Number(Math.max(0, 100 - depPct - sumBeforePrevPct - numPct).toFixed(2));
+          currentList[lastIdx] = { ...currentList[lastIdx], paymentAmount: value === '' ? '' : numAmt, paymentPercent: numPct };
+          currentList[lastIdx - 1] = { ...currentList[lastIdx - 1], paymentAmount: prevAmt, paymentPercent: prevPct };
+        } else {
+          // Sửa đợt trước: kẹp trong phần còn lại và tự động điền đợt cuối cho tròn 100%
+          const otherEarlierAmt = currentList
+            .slice(0, lastIdx)
+            .reduce((acc, row, i) => (i === index ? acc : acc + (Number(row.paymentAmount) || 0)), 0);
+          const maxAmt = Math.max(0, remainingAfterDep - otherEarlierAmt);
+          const numAmt = value === '' ? 0 : Math.min(maxAmt, Math.max(0, Math.round(Number(value) || 0)));
+          const calculatedPct = grandTotal > 0 ? Number(((numAmt / grandTotal) * 100).toFixed(2)) : 0;
 
-          const lastIdx = currentList.length - 1;
+          currentList[index] = {
+            ...currentList[index],
+            paymentAmount: value === '' ? '' : numAmt,
+            paymentPercent: calculatedPct,
+          };
+
+          const sumBeforeLastAmt = otherEarlierAmt + numAmt;
+          const sumBeforeLastPct = currentList
+            .slice(0, lastIdx)
+            .reduce((acc, row) => acc + (Number(row.paymentPercent) || 0), 0);
+
           currentList[lastIdx] = {
             ...currentList[lastIdx],
-            paymentAmount: remainingForLastAmt,
-            paymentPercent: remainingForLastPct,
+            paymentAmount: Math.max(0, remainingAfterDep - sumBeforeLastAmt),
+            paymentPercent: Number(Math.max(0, 100 - depPct - sumBeforeLastPct).toFixed(2)),
           };
         }
       } else if (field === 'paymentPercent') {
-        const rawPct = value === '' ? '' : Math.max(0, Number(value));
-        const numPct = Number(rawPct || 0);
-        const calculatedAmt = grandTotal > 0 ? Math.round((grandTotal * numPct) / 100) : 0;
-
-        currentList[index] = {
-          ...currentList[index],
-          paymentPercent: rawPct,
-          paymentAmount: calculatedAmt,
-        };
-
-        // Auto-fill the last installment
-        if (currentList.length > 0 && index < currentList.length - 1) {
-          const sumBeforeLastPct = currentList
-            .slice(0, currentList.length - 1)
+        const isLast = index === lastIdx;
+        if (isLast && currentList.length === 1) {
+          const numPct = value === '' ? 0 : Math.min(100, Math.max(0, Number(value) || 0));
+          const numAmt = grandTotal > 0 ? Math.round((grandTotal * numPct) / 100) : 0;
+          depPct = Number(Math.max(0, 100 - numPct).toFixed(2));
+          depAmt = Math.max(0, grandTotal - numAmt);
+          currentList[0] = {
+            ...currentList[0],
+            paymentPercent: value === '' ? '' : numPct,
+            paymentAmount: numAmt,
+          };
+        } else if (isLast && currentList.length > 1) {
+          const sumBeforePrevPct = currentList
+            .slice(0, lastIdx - 1)
             .reduce((acc, row) => acc + (Number(row.paymentPercent) || 0), 0);
-          const remainingForLastPct = Number((100 - depPct - sumBeforeLastPct).toFixed(2));
-
-          const sumBeforeLastAmt = currentList
-            .slice(0, currentList.length - 1)
+          const sumBeforePrevAmt = currentList
+            .slice(0, lastIdx - 1)
             .reduce((acc, row) => acc + (Number(row.paymentAmount) || 0), 0);
-          const remainingForLastAmt = Math.max(0, remainingAfterDep - sumBeforeLastAmt);
+          const maxForLastTwoPct = Number(Math.max(0, remainingPctAfterDep - sumBeforePrevPct).toFixed(2));
+          const numPct = value === '' ? 0 : Math.min(maxForLastTwoPct, Math.max(0, Number(value) || 0));
+          const numAmt = grandTotal > 0 ? Math.round((grandTotal * numPct) / 100) : 0;
+          const prevPct = Number(Math.max(0, maxForLastTwoPct - numPct).toFixed(2));
+          const prevAmt = Math.max(0, remainingAfterDep - sumBeforePrevAmt - numAmt);
+          currentList[lastIdx] = { ...currentList[lastIdx], paymentPercent: value === '' ? '' : numPct, paymentAmount: numAmt };
+          currentList[lastIdx - 1] = { ...currentList[lastIdx - 1], paymentPercent: prevPct, paymentAmount: prevAmt };
+        } else {
+          const otherEarlierPct = currentList
+            .slice(0, lastIdx)
+            .reduce((acc, row, i) => (i === index ? acc : acc + (Number(row.paymentPercent) || 0)), 0);
+          const maxPct = Number(Math.max(0, remainingPctAfterDep - otherEarlierPct).toFixed(2));
+          const numPct = value === '' ? 0 : Math.min(maxPct, Math.max(0, Number(value) || 0));
+          const otherEarlierAmt = currentList
+            .slice(0, lastIdx)
+            .reduce((acc, row, i) => (i === index ? acc : acc + (Number(row.paymentAmount) || 0)), 0);
+          const maxForSlot = Math.max(0, remainingAfterDep - otherEarlierAmt);
+          const calculatedAmt = grandTotal > 0 ? roundAutoVnd((grandTotal * numPct) / 100, maxForSlot) : 0;
 
-          const lastIdx = currentList.length - 1;
+          currentList[index] = {
+            ...currentList[index],
+            paymentPercent: value === '' ? '' : numPct,
+            paymentAmount: calculatedAmt,
+          };
+
+          const sumBeforeLastPct = Number((otherEarlierPct + numPct).toFixed(2));
+          const sumBeforeLastAmt = currentList
+            .slice(0, lastIdx)
+            .reduce((acc, row) => acc + (Number(row.paymentAmount) || 0), 0);
+
           currentList[lastIdx] = {
             ...currentList[lastIdx],
-            paymentPercent: remainingForLastPct,
-            paymentAmount: remainingForLastAmt,
+            paymentPercent: Number(Math.max(0, 100 - depPct - sumBeforeLastPct).toFixed(2)),
+            paymentAmount: Math.max(0, remainingAfterDep - sumBeforeLastAmt),
           };
         }
       } else {
@@ -1242,6 +1373,8 @@ const ContractFrameworkPage = () => {
         ...prev,
         commercialTerms: {
           ...prev.commercialTerms,
+          depositPercent: depPct,
+          depositAmount: grandTotal > 0 ? depAmt : prev.commercialTerms.depositAmount,
           paymentSchedule: currentList,
         },
       };

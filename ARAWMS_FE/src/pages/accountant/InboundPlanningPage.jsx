@@ -68,15 +68,47 @@ const PLAN_STATUS_BADGE = {
   },
 };
 
-const renderComplianceBadge = (plan) => {
+const renderComplianceBadge = (plan, replacedByPlan = null, onOpenReplacement = null) => {
   if (plan.status === 'RESOLVED_SUPERSEDED') {
     return (
-      <span
-        className="wms-status-badge wms-status-superseded"
-        title="Kế hoạch này đã được nâng cấp lên phiên bản mới"
-      >
-        Đã thay thế (v{plan.versionNumber || 1})
-      </span>
+      <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+        <span
+          className="wms-status-badge wms-status-superseded"
+          title={
+            replacedByPlan
+              ? `Kế hoạch này đã được thay thế bởi ${replacedByPlan.planCode}`
+              : 'Kế hoạch này đã được nâng cấp lên phiên bản mới'
+          }
+        >
+          Đã thay thế (v{plan.versionNumber || 1})
+        </span>
+        {replacedByPlan && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (onOpenReplacement) onOpenReplacement(replacedByPlan);
+            }}
+            style={{
+              background: '#FAF6F0',
+              border: '1px solid #DFD2C0',
+              borderRadius: '6px',
+              padding: '2px 7px',
+              fontSize: '11px',
+              fontWeight: 600,
+              color: '#77513A',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '3px',
+              whiteSpace: 'nowrap',
+            }}
+            title={`Nhấn để xem chi tiết kế hoạch thay thế ${replacedByPlan.planCode}`}
+          >
+            <span>↳ {replacedByPlan.planCode}</span>
+          </button>
+        )}
+      </div>
     );
   }
 
@@ -1329,8 +1361,120 @@ const InboundPlanningPage = () => {
     }
   };
 
+  // Ánh xạ kế hoạch đã bị thay thế (v1) -> kế hoạch phiên bản mới thay thế nó (v2)
+  const replacedByPlanMap = useMemo(() => {
+    const map = new Map();
+    const byBaseAndVer = new Map();
+    (plans || []).forEach((p) => {
+      if (p.parentSupersededPlanId) {
+        const parentId = String(p.parentSupersededPlanId?._id || p.parentSupersededPlanId);
+        map.set(parentId, p);
+      }
+      const base = (p.planCode || '').replace(/-V\d+$/i, '').trim().toUpperCase();
+      if (base) {
+        byBaseAndVer.set(`${base}::${Number(p.versionNumber) || 1}`, p);
+      }
+    });
+    (plans || []).forEach((p) => {
+      const idStr = String(p._id || p.id || '');
+      if (!idStr || map.has(idStr) || p.status !== 'RESOLVED_SUPERSEDED') return;
+      const base = (p.planCode || '').replace(/-V\d+$/i, '').trim().toUpperCase();
+      const nextVer = (Number(p.versionNumber) || 1) + 1;
+      const fallback = byBaseAndVer.get(`${base}::${nextVer}`);
+      if (fallback) map.set(idStr, fallback);
+    });
+    return map;
+  }, [plans]);
+
+  // Hàm phân loại trạng thái duy nhất dùng chung cho cả thẻ KPI và bộ lọc danh sách (đảm bảo khớp 100% với badge)
+  const getPlanFilterBucket = (p) => {
+    if (!p) return 'SCHEDULED';
+    if (p.status === 'RESOLVED_SUPERSEDED') return 'RESOLVED_SUPERSEDED';
+    if (p.status === 'CANCELLED') return 'CANCELLED';
+    if (p.deviationResolution?.status === 'RESOLVED') return 'DEVIATION_RESOLVED';
+
+    const isMismatched =
+      p.status === 'DEVIATION_REPORTED' ||
+      p.deliveryComplianceStatus === 'MISMATCHED' ||
+      p.technicianVerification?.isMatchedWithPlan === false;
+    if (isMismatched) return 'DEVIATION_REPORTED';
+
+    const isMatched =
+      p.status === 'VERIFIED_MATCHED' ||
+      p.deliveryComplianceStatus === 'MATCHED' ||
+      p.technicianVerification?.isMatchedWithPlan === true;
+    if (isMatched) return 'VERIFIED_MATCHED';
+
+    return p.status || 'SCHEDULED';
+  };
+
+  // Tập các chuỗi hợp đồng (rootContractId / baseCode) đã bị chấm dứt hoặc hủy ở bất kỳ phiên bản nào (kể cả v2 TERMINATED làm v1 SUPERSEDED cũng thuộc chuỗi đã chấm dứt)
+  const inactiveContractKeys = useMemo(() => {
+    const INACTIVE_STATUSES = ['TERMINATED', 'CANCELLED', 'INACTIVE', 'EXPIRED'];
+    const keys = new Set();
+    const markIfInactive = (c) => {
+      if (!c) return;
+      if (INACTIVE_STATUSES.includes(c.status) || c.isActive === false) {
+        const idStr = String(c._id || c.id || '');
+        const rootStr = String(c.rootContractId?._id || c.rootContractId || '');
+        const baseCode = (c.contractCode || '').replace(/-V\d+$/i, '').trim().toUpperCase();
+        if (idStr) keys.add(idStr);
+        if (rootStr) keys.add(rootStr);
+        if (baseCode) keys.add(`CODE:${baseCode}`);
+      }
+    };
+    (contracts || []).forEach(markIfInactive);
+    (plans || []).forEach((p) => {
+      if (typeof p.contractId === 'object' && p.contractId) markIfInactive(p.contractId);
+    });
+    return keys;
+  }, [contracts, plans]);
+
+  const isContractInactive = (plan) => {
+    if (!plan) return false;
+    const INACTIVE_STATUSES = ['TERMINATED', 'CANCELLED', 'INACTIVE', 'EXPIRED'];
+    const cObj = typeof plan.contractId === 'object' ? plan.contractId : null;
+    const cId = String(cObj?._id || cObj?.id || plan.contractId || '');
+    const fullContract = (contracts || []).find((c) => String(c._id || c.id) === cId) || cObj;
+
+    if (fullContract) {
+      if (INACTIVE_STATUSES.includes(fullContract.status) || fullContract.isActive === false) return true;
+      const rootStr = String(fullContract.rootContractId?._id || fullContract.rootContractId || '');
+      const baseCode = (fullContract.contractCode || '').replace(/-V\d+$/i, '').trim().toUpperCase();
+      if (
+        (cId && inactiveContractKeys.has(cId)) ||
+        (rootStr && inactiveContractKeys.has(rootStr)) ||
+        (baseCode && inactiveContractKeys.has(`CODE:${baseCode}`))
+      ) {
+        return true;
+      }
+    }
+
+    // Kiểm tra thêm theo chuỗi kế hoạch thay thế (v1 -> v2)
+    let cursor = replacedByPlanMap.get(String(plan._id || plan.id || ''));
+    const visited = new Set();
+    while (cursor && !visited.has(String(cursor._id || cursor.id))) {
+      visited.add(String(cursor._id || cursor.id));
+      const nextCObj = typeof cursor.contractId === 'object' ? cursor.contractId : null;
+      const nextCId = String(nextCObj?._id || nextCObj?.id || cursor.contractId || '');
+      const nextFull = (contracts || []).find((c) => String(c._id || c.id) === nextCId) || nextCObj;
+      if (nextFull && (INACTIVE_STATUSES.includes(nextFull.status) || nextFull.isActive === false)) {
+        return true;
+      }
+      cursor = replacedByPlanMap.get(String(cursor._id || cursor.id || ''));
+    }
+
+    return false;
+  };
+
+  // Chỉ hiển thị kế hoạch thuộc các hợp đồng đang còn hiệu lực (ẩn kế hoạch của hợp đồng & chuỗi phiên bản đã chấm dứt / hủy / inactive)
+  const visiblePlans = useMemo(
+    () => plans.filter((p) => !isContractInactive(p)),
+    [plans, contracts, inactiveContractKeys, replacedByPlanMap]
+  );
+
   const filteredPlans = useMemo(() => {
-    const list = plans.filter((p) => {
+    const list = visiblePlans.filter((p) => {
       const q = searchTerm.trim().toLowerCase();
       const matchSearch =
         !q ||
@@ -1338,18 +1482,7 @@ const InboundPlanningPage = () => {
         (p.contractId?.contractCode || '').toLowerCase().includes(q) ||
         (p.supplierId?.supplierName || '').toLowerCase().includes(q);
 
-      let matchStatus = statusFilter === 'ALL' || p.status === statusFilter;
-      if (statusFilter === 'VERIFIED_MATCHED') {
-        matchStatus =
-          p.status === 'VERIFIED_MATCHED' ||
-          p.deliveryComplianceStatus === 'MATCHED' ||
-          p.technicianVerification?.isMatchedWithPlan === true;
-      } else if (statusFilter === 'DEVIATION_REPORTED') {
-        matchStatus =
-          p.status === 'DEVIATION_REPORTED' ||
-          p.deliveryComplianceStatus === 'MISMATCHED' ||
-          p.technicianVerification?.isMatchedWithPlan === false;
-      }
+      const matchStatus = statusFilter === 'ALL' || getPlanFilterBucket(p) === statusFilter;
 
       return matchSearch && matchStatus;
     });
@@ -1372,32 +1505,23 @@ const InboundPlanningPage = () => {
       }
       return timeB - timeA;
     });
-  }, [plans, searchTerm, statusFilter, sortBy]);
+  }, [visiblePlans, searchTerm, statusFilter, sortBy]);
 
   const planKpis = useMemo(() => {
-    const total = plans.length;
+    const total = visiblePlans.length;
     let matched = 0;
     let mismatched = 0;
     let resolved = 0;
 
-    plans.forEach((p) => {
-      const isResolved = p.deviationResolution?.status === 'RESOLVED';
-      const isMismatched =
-        p.deliveryComplianceStatus === 'MISMATCHED' ||
-        p.status === 'DEVIATION_REPORTED' ||
-        p.technicianVerification?.isMatchedWithPlan === false;
-      const isMatched =
-        p.deliveryComplianceStatus === 'MATCHED' ||
-        p.status === 'VERIFIED_MATCHED' ||
-        p.technicianVerification?.isMatchedWithPlan === true;
-
-      if (isResolved) resolved++;
-      else if (isMismatched) mismatched++;
-      else if (isMatched) matched++;
+    visiblePlans.forEach((p) => {
+      const bucket = getPlanFilterBucket(p);
+      if (bucket === 'DEVIATION_RESOLVED') resolved++;
+      else if (bucket === 'DEVIATION_REPORTED') mismatched++;
+      else if (bucket === 'VERIFIED_MATCHED') matched++;
     });
 
     return { total, matched, mismatched, resolved };
-  }, [plans]);
+  }, [visiblePlans]);
 
   // Kiểm tra hợp đồng gắn với kế hoạch này đã bị chấm dứt/hủy hiệu lực hay chưa
   const isPlanContractTerminated = (plan) => {
@@ -1658,7 +1782,8 @@ const InboundPlanningPage = () => {
               <option value="SCHEDULED">Chờ tiếp nhận</option>
               <option value="IN_INSPECTION">Đang kiểm định</option>
               <option value="VERIFIED_MATCHED">KCS đạt chuẩn</option>
-              <option value="DEVIATION_REPORTED">Sai lệch KCS</option>
+              <option value="DEVIATION_REPORTED">Sai lệch KCS (Cần xử lý)</option>
+              <option value="DEVIATION_RESOLVED">Đã xử lý sai lệch</option>
               <option value="RESOLVED_SUPERSEDED">Đã thay thế</option>
               <option value="CANCELLED">Đã hủy lịch</option>
             </select>
@@ -1911,7 +2036,11 @@ const InboundPlanningPage = () => {
 
                         {/* 5. Trạng thái KCS */}
                         <td style={{ textAlign: 'center' }}>
-                          {renderComplianceBadge(plan)}
+                          {renderComplianceBadge(
+                            plan,
+                            replacedByPlanMap.get(String(plan._id || plan.id || '')) || null,
+                            handleOpenDetailModal
+                          )}
                         </td>
 
                         {/* 6. Thao tác */}
@@ -2040,7 +2169,11 @@ const InboundPlanningPage = () => {
                                           <strong>{Number(vTotalQty).toLocaleString('vi-VN')} {vUnit}</strong>
                                         </td>
                                         <td style={{ textAlign: 'center' }}>
-                                          {renderComplianceBadge(vPlan)}
+                                          {renderComplianceBadge(
+                                vPlan,
+                                replacedByPlanMap.get(String(vPlan._id || vPlan.id || '')) || null,
+                                handleOpenDetailModal
+                              )}
                                         </td>
                                         <td style={{ textAlign: 'center' }}>
                                           <button
@@ -3806,7 +3939,11 @@ const InboundPlanningPage = () => {
                     <div className="wms-detail-item">
                       <span className="wms-detail-label">Trạng thái Giao nhận</span>
                       <span className="wms-detail-value">
-                        {renderComplianceBadge(selectedPlanForDetail)}
+                        {renderComplianceBadge(
+                      selectedPlanForDetail,
+                      replacedByPlanMap.get(String(selectedPlanForDetail._id || selectedPlanForDetail.id || '')) || null,
+                      handleOpenDetailModal
+                    )}
                       </span>
                     </div>
 

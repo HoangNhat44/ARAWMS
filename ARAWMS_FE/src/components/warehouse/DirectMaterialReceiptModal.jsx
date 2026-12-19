@@ -492,6 +492,12 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
               receipt?.inboundRequestId?.inboundPlanId?.planCode ||
               inboundRequest?.inboundPlanId?.planCode ||
               '';
+            const sentAt =
+              inboundRequest?.requestedAt ||
+              inboundRequest?.createdAt ||
+              receipt?.inboundRequestId?.requestedAt ||
+              receipt?.inboundRequestId?.createdAt ||
+              null;
             return (
               <>
                 {requestMode && (
@@ -499,7 +505,7 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
                     <div><span>Mã yêu cầu</span><strong>{inboundRequest?.ticketCode || receipt?.inboundRequestId?.ticketCode || '—'}</strong></div>
                     <div><span>Mã kế hoạch</span><strong>{planCode || 'Không theo kế hoạch'}</strong></div>
                     <div><span>Người gửi</span><strong>{inboundRequest?.requestedByTechnicianId?.fullName || '—'}</strong></div>
-                    <div><span>Ngày gửi</span><strong>{inboundRequest?.requestedAt ? new Date(inboundRequest.requestedAt).toLocaleString('vi-VN') : '—'}</strong></div>
+                    <div><span>Ngày gửi</span><strong>{sentAt ? new Date(sentAt).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'}</strong></div>
                   </div>
                 )}
                 {!requestMode && planCode && (

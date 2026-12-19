@@ -1155,7 +1155,7 @@ export default function OwnerCashFlowReportPage() {
                 </strong>
               </div>
               <div style={{ padding: 14, borderRadius: 8, background: '#FAF7F2', border: '1px solid #E5DDD2' }}>
-                <div style={{ fontSize: 12, color: '#574F46' }}>Dòng tiền Thuần</div>
+                <div style={{ fontSize: 12, color: '#574F46' }}>Dòng tiền ròng</div>
                 <strong
                   style={{
                     fontSize: 18,
