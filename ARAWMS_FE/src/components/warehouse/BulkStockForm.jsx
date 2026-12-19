@@ -414,7 +414,7 @@ export default function BulkStockForm({ direction, products, ownerId, sourceTick
           </div>;
         })}
       </section>}
-      {invalidAllocation && <p role="alert" className="receiving-quantity-error">Chọn đủ ô kệ cho toàn bộ số lượng đạt của từng SKU. Số phân bổ phải hợp lệ và không vượt sức chứa ô.</p>}
+      {invalidAllocation && <p role="status" data-no-toast="true" className="receiving-quantity-error">Chọn đủ ô kệ cho toàn bộ số lượng đạt của từng SKU. Số phân bổ phải hợp lệ và không vượt sức chứa ô.</p>}
       <div style={{ display: 'flex', gap: '.75rem' }}>
         <button className="btn-ara-secondary" disabled={saving || !restored} type="button" onClick={() => saveNow().catch((failure) => setError(failure.message))}>Lưu kết quả trên máy</button>
         <button className="btn-ara-primary" disabled={saving || !restored || invalidInspection || invalidAllocation || products.length === 0 || (direction === 'IN' && loadingBins)} type="submit">{saving ? 'Đang gửi...' : direction === 'IN' ? 'Xác nhận nhập kho' : 'Tạo yêu cầu xuất kho'}</button>
