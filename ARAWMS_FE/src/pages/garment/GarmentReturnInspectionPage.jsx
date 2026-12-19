@@ -678,6 +678,32 @@ export default function GarmentReturnInspectionPage() {
     }
   };
 
+  /** Removes an extra or mistakenly scanned unit barcode during Phase 2 review. */
+  const handleRemovePendingUnit = async (inspectionId, orderCode, barcode) => {
+    if (!inspectionId || !barcode || busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const res = await garmentTechnicalService.returnInspection.removeUnit(inspectionId, barcode);
+      const updated = res.data.session;
+      setPendingReviews((prev) =>
+        prev.map((item) => (item._id === inspectionId ? { ...item, ...updated } : item))
+      );
+      setReviewEdits((prev) => {
+        if (!prev[inspectionId]?.units?.[barcode]) return prev;
+        const nextUnits = { ...prev[inspectionId].units };
+        delete nextUnits[barcode];
+        return { ...prev, [inspectionId]: { ...prev[inspectionId], units: nextUnits } };
+      });
+      showAlert('success', `Đã gỡ mã vạch ${barcode} khỏi đơn ${orderCode}`);
+    } catch (err) {
+      showAlert('error', err.message || 'Không thể gỡ mã vạch');
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
   /** Removes a mistakenly scanned unit barcode during recording. */
   const handleRemoveScannedUnit = async (barcode) => {
     const sess = activeSessionRef.current;
@@ -948,8 +974,25 @@ export default function GarmentReturnInspectionPage() {
   const getActiveUploadForSession = (sessionId) =>
     (uploadQueue.jobs || []).find((j) => j.sessionId === sessionId && j.status !== 'COMPLETED');
 
+  const hasInspectionQtyIssue = (insp) => {
+    const units = insp.scannedUnits || [];
+    const expectedItems = insp.items || [];
+    const expectedQty = expectedItems.reduce((s, it) => s + (Number(it.quantity) || 0), 0);
+    const expectedBySku = new Map(expectedItems.map((it) => [String(it.skuId), Number(it.quantity) || 0]));
+    const countBySku = new Map();
+    for (const u of units) {
+      const k = String(u.skuId);
+      countBySku.set(k, (countBySku.get(k) || 0) + 1);
+    }
+    return (
+      units.length > expectedQty ||
+      units.some((u) => !expectedBySku.has(String(u.skuId))) ||
+      [...countBySku.entries()].some(([skuKey, cnt]) => cnt > (expectedBySku.get(skuKey) || 0))
+    );
+  };
+
   const readyReviewIds = useMemo(
-    () => pendingReviews.filter((insp) => isVideoReady(insp)).map((insp) => insp._id),
+    () => pendingReviews.filter((insp) => isVideoReady(insp) && !hasInspectionQtyIssue(insp)).map((insp) => insp._id),
     [pendingReviews]
   );
 
@@ -1838,8 +1881,22 @@ export default function GarmentReturnInspectionPage() {
                 ...(edit.units[u.unitBarcode] || {}),
               }));
               const expectedQty = (insp.items || []).reduce((s, it) => s + (Number(it.quantity) || 0), 0);
+              const expectedBySku = new Map(
+                (insp.items || []).map((it) => [String(it.skuId), Number(it.quantity) || 0])
+              );
+              const scannedCountBySku = new Map();
+              for (const u of unitsWithState) {
+                const key = String(u.skuId);
+                scannedCountBySku.set(key, (scannedCountBySku.get(key) || 0) + 1);
+              }
+              const hasInvalidSku = unitsWithState.some((u) => !expectedBySku.has(String(u.skuId)));
+              const hasExceededQty =
+                unitsWithState.length > expectedQty ||
+                [...scannedCountBySku.entries()].some(([skuKey, cnt]) => cnt > (expectedBySku.get(skuKey) || 0));
+              const hasQtyIssue = hasInvalidSku || hasExceededQty;
               const preview = previewOutcome(expectedQty, unitsWithState);
               const videoReady = isVideoReady(insp);
+              const canFinalizeThis = videoReady && !hasQtyIssue;
               const activeJob = getActiveUploadForSession(insp._id);
               const checked = selectedReviewIds.includes(insp._id);
 
@@ -1868,9 +1925,9 @@ export default function GarmentReturnInspectionPage() {
                       <input
                         type="checkbox"
                         checked={checked}
-                        disabled={!videoReady}
+                        disabled={!canFinalizeThis}
                         onChange={() => toggleSelectReview(insp._id)}
-                        style={{ width: 18, height: 18, cursor: videoReady ? 'pointer' : 'not-allowed' }}
+                        style={{ width: 18, height: 18, cursor: canFinalizeThis ? 'pointer' : 'not-allowed' }}
                       />
                       <strong style={{ fontSize: '1rem', color: '#111827' }}>{insp.orderCode}</strong>
                       <span style={{ fontSize: '0.8rem', color: '#6B7280' }}>({insp.inspectionCode})</span>
@@ -1911,12 +1968,12 @@ export default function GarmentReturnInspectionPage() {
                           borderRadius: 999,
                           fontSize: '0.76rem',
                           fontWeight: 700,
-                          background: preview.style.bg,
-                          color: preview.style.color,
-                          border: `1px solid ${preview.style.border}`,
+                          background: hasQtyIssue ? '#FEF2F2' : preview.style.bg,
+                          color: hasQtyIssue ? '#991B1B' : preview.style.color,
+                          border: `1px solid ${hasQtyIssue ? '#FECACA' : preview.style.border}`,
                         }}
                       >
-                        Dự kiến: {preview.label}
+                        {hasQtyIssue ? 'Cần gỡ bớt tem thừa' : `Dự kiến: ${preview.label}`}
                       </span>
                     </div>
 
@@ -1960,17 +2017,18 @@ export default function GarmentReturnInspectionPage() {
 
                       <button
                         type="button"
-                        disabled={!videoReady || finalizingBatch}
+                        disabled={!canFinalizeThis || finalizingBatch}
                         onClick={() => handleFinalizeBatch([insp._id])}
+                        title={hasQtyIssue ? 'Hãy gỡ bớt sản phẩm vượt số lượng đổi/trả trước khi chốt' : undefined}
                         style={{
                           padding: '5px 11px',
                           borderRadius: 8,
                           border: 'none',
-                          background: videoReady ? '#2563EB' : '#D1D5DB',
+                          background: canFinalizeThis ? '#2563EB' : '#D1D5DB',
                           color: '#FFF',
                           fontSize: '0.8rem',
                           fontWeight: 600,
-                          cursor: videoReady ? 'pointer' : 'not-allowed',
+                          cursor: canFinalizeThis ? 'pointer' : 'not-allowed',
                         }}
                       >
                         Chốt riêng đơn này
@@ -1994,6 +2052,22 @@ export default function GarmentReturnInspectionPage() {
                     </div>
                   ) : (
                     <div style={{ overflowX: 'auto', marginBottom: 10 }}>
+                      {hasQtyIssue && (
+                        <div
+                          style={{
+                            padding: '0.6rem 0.9rem',
+                            borderRadius: 8,
+                            background: '#FEF2F2',
+                            border: '1px solid #FECACA',
+                            color: '#991B1B',
+                            fontSize: '0.82rem',
+                            fontWeight: 600,
+                            marginBottom: 8,
+                          }}
+                        >
+                          Đơn này chỉ đổi/trả {expectedQty} sản phẩm nhưng đang có {unitsWithState.length} tem được quét. Vui lòng bấm <strong>Gỡ</strong> bớt tem thừa để đúng số lượng đổi/trả rồi mới chốt.
+                        </div>
+                      )}
                       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem', background: '#FFF', borderRadius: 8, overflow: 'hidden' }}>
                         <thead>
                           <tr style={{ background: '#F3F4F6', textAlign: 'left', color: '#374151' }}>
@@ -2002,6 +2076,7 @@ export default function GarmentReturnInspectionPage() {
                             <th style={{ padding: '8px 10px' }}>Phân loại nhập kho</th>
                             <th style={{ padding: '8px 10px' }}>Tình trạng / Lý do lỗi</th>
                             <th style={{ padding: '8px 10px' }}>Ghi chú sản phẩm</th>
+                            <th style={{ padding: '8px 10px', textAlign: 'right' }}>Thao tác</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -2106,6 +2181,25 @@ export default function GarmentReturnInspectionPage() {
                                       fontSize: '0.8rem',
                                     }}
                                   />
+                                </td>
+                                <td style={{ padding: '8px 10px', textAlign: 'right' }}>
+                                  <button
+                                    type="button"
+                                    disabled={busy || finalizingBatch}
+                                    onClick={() => handleRemovePendingUnit(insp._id, insp.orderCode, u.unitBarcode)}
+                                    style={{
+                                      padding: '4px 10px',
+                                      borderRadius: 6,
+                                      border: '1px solid #FECACA',
+                                      background: '#FEF2F2',
+                                      color: '#B91C1C',
+                                      fontSize: '0.78rem',
+                                      fontWeight: 600,
+                                      cursor: busy || finalizingBatch ? 'not-allowed' : 'pointer',
+                                    }}
+                                  >
+                                    Gỡ
+                                  </button>
                                 </td>
                               </tr>
                             );

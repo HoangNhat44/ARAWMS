@@ -83,8 +83,26 @@ export const createExchangeOrder = async (rmaId, exchangeData, user, req) => {
     throw new Error('Đơn hàng đổi mới phải có ít nhất một sản phẩm thay thế');
   }
 
+  const originalOrder = await SalesOrder.findById(rma.originalOrderId);
+  if (!originalOrder) {
+    throw new Error('Không tìm thấy đơn hàng gốc liên kết với phiếu đổi hàng');
+  }
+
+  // Mở rộng danh sách đơn giá từng sản phẩm hoàn trả (từ đơn gốc) để đối chiếu 1-1
+  const originalPriceBySku = new Map(
+    (originalOrder.items || []).map((it) => [String(it.skuId), Number(it.unitSalePrice) || 0])
+  );
+  const returnedUnitPrices = [];
+  for (const retItem of rma.warehouseInspection?.items || []) {
+    const qty = Math.max(0, Number(retItem.returnedQty) || 0);
+    const unitPrice = originalPriceBySku.get(String(retItem.skuId)) ?? 0;
+    for (let i = 0; i < qty; i++) returnedUnitPrices.push(unitPrice);
+  }
+  returnedUnitPrices.sort((a, b) => a - b);
+
   let itemsSubtotal = 0;
   const processedItems = [];
+  const newUnitPrices = [];
 
   for (const item of newItems) {
     const sku = await Sku.findOne({ _id: item.skuId, isDeleted: { $ne: true } })
@@ -94,16 +112,20 @@ export const createExchangeOrder = async (rmaId, exchangeData, user, req) => {
     }
 
     const available = (sku.onHandQty || 0) - (sku.reservedQty || 0);
-    const qty = Number(item.orderedQty) || 1;
+    const qty = Number(item.orderedQty);
+    if (!Number.isInteger(qty) || qty < 1) {
+      throw new Error(`Số lượng sản phẩm đổi ${sku.skuCode} phải là số nguyên lớn hơn 0`);
+    }
 
     if (available < qty) {
       throw new Error(`Sản phẩm ${sku.skuCode} không đủ tồn khả dụng (Còn ${available}, yêu cầu ${qty})`);
     }
 
-    const salePrice = item.unitSalePrice !== undefined && item.unitSalePrice !== null && !Number.isNaN(Number(item.unitSalePrice))
-      ? Number(item.unitSalePrice)
-      : sku.retailPrice;
+    // Luôn dùng giá niêm yết thực tế từ DB để kiểm tra quy tắc đổi hàng (không tin giá client gửi lên)
+    const liveRetailPrice = Number(sku.retailPrice) || 0;
+    const salePrice = liveRetailPrice;
     itemsSubtotal += qty * salePrice;
+    for (let i = 0; i < qty; i++) newUnitPrices.push(liveRetailPrice);
 
     processedItems.push({
       skuId: sku._id,
@@ -115,6 +137,23 @@ export const createExchangeOrder = async (rmaId, exchangeData, user, req) => {
       fifoPickList: [],
       packedScannedQty: 0,
     });
+  }
+
+  // Ràng buộc nghiệp vụ đổi hàng: đổi từng sản phẩm 1-1, mỗi sản phẩm mới phải có đơn giá >= sản phẩm trả tương ứng
+  newUnitPrices.sort((a, b) => a - b);
+  if (returnedUnitPrices.length > 0) {
+    if (newUnitPrices.length !== returnedUnitPrices.length) {
+      throw new Error(
+        `Số lượng sản phẩm đổi mới (${newUnitPrices.length} chiếc) phải bằng đúng số lượng sản phẩm hoàn trả (${returnedUnitPrices.length} chiếc).`
+      );
+    }
+    for (let i = 0; i < returnedUnitPrices.length; i++) {
+      if (newUnitPrices[i] < returnedUnitPrices[i]) {
+        throw new Error(
+          `Không thể đổi sang sản phẩm giá thấp hơn: sản phẩm đổi mới (${newUnitPrices[i].toLocaleString('vi-VN')} ₫) nhỏ hơn sản phẩm trả lại (${returnedUnitPrices[i].toLocaleString('vi-VN')} ₫). Chỉ được đổi từng sản phẩm sang sản phẩm có giá trị lớn hơn hoặc bằng.`
+        );
+      }
+    }
   }
 
   const DEFAULT_EXCHANGE_SHIPPING_FEE = 30000;
@@ -135,12 +174,16 @@ export const createExchangeOrder = async (rmaId, exchangeData, user, req) => {
   );
 
   const returnedValue = rma.financialAccounting?.returnedMerchandiseValue || 0;
+  if (itemsSubtotal < returnedValue) {
+    throw new Error(
+      `Tổng giá trị sản phẩm đổi mới (${itemsSubtotal.toLocaleString('vi-VN')} ₫) phải lớn hơn hoặc bằng giá trị sản phẩm hoàn trả (${returnedValue.toLocaleString('vi-VN')} ₫).`
+    );
+  }
   // Tiền thu COD đơn đổi hàng = Tiền chênh lệch hàng (mới - cũ) + Phụ phí đổi (nếu có) + 30.000đ ship
   const varianceAmount = itemsSubtotal - returnedValue + surchargeAmount + shippingFee;
   const expectedCodAmount = Math.max(0, varianceAmount);
   const totalOrderAmount = expectedCodAmount;
 
-  const originalOrder = await SalesOrder.findById(rma.originalOrderId);
   const originalWaybill = originalOrder?.warehouseFulfillment?.waybillCode || 'Không có';
   const originalOrderSnapshot = originalOrder
     ? {

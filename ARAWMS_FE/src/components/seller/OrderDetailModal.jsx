@@ -179,6 +179,11 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
     pickedStatuses.includes(String(ghnStatus || '').toLowerCase()) ||
     ['PACKED', 'HANDED_OVER_CARRIER', 'CARRIER_PICKED_UP', 'DELIVERED', 'COMPLETED', 'RETURN_REQUESTED', 'EXCHANGE_REQUESTED', 'RETURNED', 'RETURN_COMPLETED'].includes(status);
   const isCancelable = ['PENDING', 'CONFIRMED_RESERVED', 'PICKING'].includes(status) && !isShipperPicked && status !== 'CANCELLED';
+  const hasRefundVoucher = Boolean(
+    order.linkedReturnVoucherCode ||
+    order.linkedReturnRequestId?.refundRequest?.voucherId ||
+    order.linkedReturnRequestId?.refundRequest?.status === 'APPROVED'
+  );
   const isCancelableReturnRequest = status === 'RETURN_REQUESTED' && Boolean(order.linkedReturnRequestId);
 
   /*
@@ -414,6 +419,13 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
    * Mở hộp thoại xác nhận hỏi lại khách & lý do hủy đơn hàng
    */
   const handleCancelOrder = () => {
+    if (isCancelableReturnRequest && hasRefundVoucher) {
+      showError(
+        `Không thể hủy yêu cầu trả hàng vì Kế toán đã lập phiếu chi hoàn tiền${order.linkedReturnVoucherCode ? ` (${order.linkedReturnVoucherCode})` : ''}.`,
+        'Không thể hủy'
+      );
+      return;
+    }
     if (!isCancelable && !isCancelableReturnRequest) {
       showError('Shipper đã lấy hàng, không thể hủy đơn hàng này.', 'Không thể hủy đơn');
       return;
@@ -988,10 +1000,20 @@ const OrderDetailModal = ({ isOpen, order, onClose, onStatusUpdated, onOpenRma }
                 size="sm"
                 variant="outline-danger"
                 className="d-flex align-items-center gap-1"
-                disabled={updating}
+                disabled={updating || (isCancelableReturnRequest && hasRefundVoucher)}
+                title={
+                  isCancelableReturnRequest && hasRefundVoucher
+                    ? `Kế toán đã lập phiếu chi hoàn tiền${order.linkedReturnVoucherCode ? ` (${order.linkedReturnVoucherCode})` : ''}, không thể hủy yêu cầu trả hàng.`
+                    : undefined
+                }
                 onClick={handleCancelOrder}
               >
-                <Icon name="x-circle" /> {isCancelableReturnRequest ? 'Hủy yêu cầu trả hàng' : 'Hủy Đơn Hàng'}
+                <Icon name="x-circle" />{' '}
+                {isCancelableReturnRequest
+                  ? hasRefundVoucher
+                    ? 'Đã có phiếu chi (không thể hủy)'
+                    : 'Hủy yêu cầu trả hàng'
+                  : 'Hủy Đơn Hàng'}
               </Button>
             )}
             <Button size="sm" className="btn-wms-default" onClick={onClose}>

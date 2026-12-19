@@ -25,6 +25,7 @@ import SystemLog from '../../../models/SystemLog.model.js';
 import SystemSetting from '../../../models/SystemSetting.model.js';
 import { emitRmaAlert } from '../../../config/socket.js';
 import { notifyWorkflow } from '../../../common/services/workflowNotify.js';
+import { publishRealtime } from '../../../common/services/realtime.js';
 import {
   RMA_BUSINESS_RULES,
   RMA_ELIGIBLE_ORDER_STATUSES,
@@ -301,6 +302,12 @@ export const createReturnRequest = async (rmaData, user, req) => {
 
   // Với đơn Trả hàng hoàn tiền: thông báo NGAY cho Kế toán để tạo phiếu chi hoàn 100% giá trị sản phẩm
   if (!isExchange && netRefundAmount > 0) {
+    publishRealtime('refund-request:changed', {
+      rmaId: String(newRma._id),
+      rmaCode: newRma.rmaCode,
+      orderCode: originalOrder.orderCode,
+      status: 'PENDING_ACCOUNTANT',
+    });
     notifyWorkflow({
       roles: {
         WAREHOUSE_ACCOUNTANT: `/accountant/cash-flow-vouchers?tab=refund_requests&rmaId=${newRma._id}`,
@@ -461,7 +468,7 @@ export const approveRefundRequest = async (
   if (!rma) throw new Error('Không tìm thấy phiếu RMA. Hướng dẫn: tải lại danh sách yêu cầu hoàn tiền.');
 
   if (rma.status === 'REJECTED') {
-    throw new Error(`Phiếu ${rma.rmaCode} đã bị KCS từ chối (REJECTED), không thể duyệt chi hoàn tiền.`);
+    throw new Error(`Phiếu ${rma.rmaCode} đã bị hủy hoặc từ chối (REJECTED), không thể duyệt chi hoàn tiền.`);
   }
 
   if (rma.refundRequest?.status !== 'PENDING_ACCOUNTANT') {
@@ -535,6 +542,13 @@ export const approveRefundRequest = async (
   // Đồng bộ trạng thái thanh toán của đơn hàng gốc sang REFUNDED
   await SalesOrder.updateOne({ _id: salesOrderId }, { $set: { paymentStatus: 'REFUNDED' } });
 
+  publishRealtime('refund-request:changed', {
+    rmaId: String(rma._id),
+    rmaCode: rma.rmaCode,
+    orderCode: rma.originalOrderId?.orderCode || '',
+    status: 'APPROVED',
+  });
+
   // Gửi thông báo realtime + chuông kèm chứng từ ảnh chuyển khoản về cho Seller
   const sellerTargetUrl = `/seller/orders?tab=rma_returns&rmaId=${rma._id}`;
   notifyWorkflow({
@@ -576,7 +590,7 @@ export const rejectRefundRequest = async (rmaId, { reason } = {}, accountant, re
   const rma = await ReturnRequest.findById(rmaId);
   if (!rma) throw new Error('Không tìm thấy phiếu RMA. Hướng dẫn: tải lại danh sách yêu cầu hoàn tiền.');
   if (rma.status === 'REJECTED') {
-    throw new Error(`Phiếu ${rma.rmaCode} đã bị KCS từ chối (REJECTED), không thể duyệt chi hoàn tiền.`);
+    throw new Error(`Phiếu ${rma.rmaCode} đã bị hủy hoặc từ chối (REJECTED), không thể duyệt chi hoàn tiền.`);
   }
 
   if (rma.refundRequest?.status !== 'PENDING_ACCOUNTANT') {

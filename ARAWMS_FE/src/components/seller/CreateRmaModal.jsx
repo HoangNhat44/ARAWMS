@@ -277,6 +277,38 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
     0
   );
 
+  // Ràng buộc đổi hàng 1-1: từng sản phẩm mới phải có đơn giá >= sản phẩm hoàn trả tương ứng
+  const returnedUnitPrices = [];
+  for (const item of currentOrder?.items || []) {
+    const qty = Math.max(0, Number(selectedItems[skuKeyOf(item)] || 0));
+    const unitPrice = Number(item.unitSalePrice) || 0;
+    for (let i = 0; i < qty; i++) returnedUnitPrices.push(unitPrice);
+  }
+  returnedUnitPrices.sort((a, b) => a - b);
+  const minReturnedUnitPrice = returnedUnitPrices.length > 0 ? returnedUnitPrices[0] : 0;
+
+  const newExchangeUnitPrices = [];
+  for (const s of selectedExchangeSkus) {
+    const qty = Math.max(0, Number(s.qty) || 0);
+    const unitPrice = Number(s.retailPrice) || 0;
+    for (let i = 0; i < qty; i++) newExchangeUnitPrices.push(unitPrice);
+  }
+  newExchangeUnitPrices.sort((a, b) => a - b);
+
+  let exchangePriceValidationError = '';
+  if (returnType === 'EXCHANGE_PRODUCT' && returnedUnitPrices.length > 0 && selectedExchangeSkus.length > 0) {
+    if (newExchangeUnitPrices.length !== returnedUnitPrices.length) {
+      exchangePriceValidationError = `Số lượng sản phẩm đổi mới (${newExchangeUnitPrices.length} chiếc) phải bằng đúng số lượng sản phẩm cần đổi (${returnedUnitPrices.length} chiếc).`;
+    } else {
+      for (let i = 0; i < returnedUnitPrices.length; i++) {
+        if (newExchangeUnitPrices[i] < returnedUnitPrices[i]) {
+          exchangePriceValidationError = `Chỉ được đổi từng sản phẩm sang sản phẩm có giá trị lớn hơn hoặc bằng. Phát hiện sản phẩm đổi mới (${formatVnd(newExchangeUnitPrices[i])}) thấp hơn sản phẩm cần đổi (${formatVnd(returnedUnitPrices[i])}).`;
+          break;
+        }
+      }
+    }
+  }
+
   // Tiền thu COD đơn đổi: Chênh lệch hàng (mới - cũ) + phụ phí đổi hàng (nếu có) + 30.000đ ship
   const priceDifference =
     calculatedExchangeValue - calculatedReturnedValue + exchangeSurchargeAmount + EXCHANGE_SHIPPING_FEE;
@@ -309,6 +341,11 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
 
     if (returnType === 'EXCHANGE_PRODUCT' && selectedExchangeSkus.length === 0) {
       setError('Khi đổi sản phẩm, vui lòng chọn ít nhất một sản phẩm mới thay thế');
+      return;
+    }
+
+    if (returnType === 'EXCHANGE_PRODUCT' && exchangePriceValidationError) {
+      setError(exchangePriceValidationError);
       return;
     }
 
@@ -608,30 +645,49 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
                       )}
 
                       {exchangeSkuResults.length > 0 ? (
-                        <ListGroup className="mb-3 border" style={{ maxHeight: 180, overflowY: 'auto' }}>
+                        <ListGroup className="mb-3 border" style={{ maxHeight: 180, overflowY: 'auto', overflowX: 'hidden' }}>
                           {exchangeSkuResults.map((sku, idx) => {
                             const skuId = String(sku.skuId || sku._id || idx);
                             const avail = sku.availableQty ?? Math.max(0, (sku.onHandQty || 0) - (sku.reservedQty || 0));
+                            const unitPrice = Number(sku.retailPrice) || 0;
+                            const isLowerPrice =
+                              returnedUnitPrices.length > 0 && unitPrice < minReturnedUnitPrice;
+                            const isItemDisabled = avail <= 0 || isLowerPrice;
+                            const variantText = [sku.color, sku.size].filter(Boolean).join(' / ');
+                            const fullLabel = `${sku.skuCode} - ${sku.productName || sku.styleName || ''}${variantText ? ` (${variantText})` : ''} ${formatVnd(sku.retailPrice)}`;
                             return (
                               <ListGroup.Item
                                 key={skuId}
                                 action
                                 type="button"
-                                disabled={avail <= 0}
+                                disabled={isItemDisabled}
                                 onClick={() => handleAddExchangeSku(sku)}
-                                className="d-flex justify-content-between align-items-center py-1"
+                                className="d-flex justify-content-between align-items-center gap-2 py-1"
+                                title={
+                                  isLowerPrice
+                                    ? `Giá ${formatVnd(unitPrice)} thấp hơn sản phẩm cần đổi (${formatVnd(minReturnedUnitPrice)})`
+                                    : fullLabel
+                                }
                               >
-                                <div>
+                                <div
+                                  style={{
+                                    minWidth: 0,
+                                    flex: 1,
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
                                   <span className="fw-bold">{sku.skuCode}</span> - {sku.productName || sku.styleName}
-                                  {(sku.color || sku.size) && (
+                                  {variantText && (
                                     <span className="text-muted ms-1">
-                                      ({[sku.color, sku.size].filter(Boolean).join(' / ')})
+                                      ({variantText})
                                     </span>
                                   )}
                                   <span className="text-muted ms-2">{formatVnd(sku.retailPrice)}</span>
                                 </div>
-                                <Badge bg={avail > 0 ? 'success' : 'danger'}>
-                                  {avail > 0 ? `Còn ${avail}` : 'Hết hàng'}
+                                <Badge bg={avail <= 0 ? 'danger' : isLowerPrice ? 'secondary' : 'success'} className="flex-shrink-0">
+                                  {avail <= 0 ? 'Hết hàng' : isLowerPrice ? 'Giá thấp hơn' : `Còn ${avail}`}
                                 </Badge>
                               </ListGroup.Item>
                             );
@@ -699,6 +755,13 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
                         <div className="text-center py-2 text-muted fst-italic">
                           Chưa chọn sản phẩm mới. Tìm kiếm ở trên để thêm sản phẩm đổi.
                         </div>
+                      )}
+
+                      {exchangePriceValidationError && (
+                        <Alert variant="danger" className="py-2 px-3 small mb-2">
+                          <Icon name="exclamation-triangle-fill" className="me-1" />
+                          {exchangePriceValidationError}
+                        </Alert>
                       )}
 
                       {/* Phụ phí đổi hàng (chỉ áp dụng cho Đơn Đổi Hàng) */}
@@ -918,7 +981,11 @@ const CreateRmaModal = ({ isOpen, onClose, order: initialOrder, onRmaCreated }) 
             className="btn-wms-primary"
             type="submit"
             form="advanced-rma-form"
-            disabled={loading || !currentOrder}
+            disabled={
+              loading ||
+              !currentOrder ||
+              (returnType === 'EXCHANGE_PRODUCT' && Boolean(exchangePriceValidationError))
+            }
           >
             {loading ? <><Spinner animation="border" size="sm" className="me-1" />Đang xử lý...</> : 'Tạo Phiếu Đổi / Trả Hàng'}
           </Button>

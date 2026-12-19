@@ -8,7 +8,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Code128Reader } from '@zxing/library';
 import { Link } from 'react-router-dom';
+import { Printer } from 'lucide-react';
 import { orderQrService } from '../../services/orderQrService';
+import { printProductLabels } from '../../utils/productLabelPrint';
 import '../../styles/orderQr.css';
 import '../../styles/orderQrModal.css';
 import { useAuth } from '../../hooks/useAuth';
@@ -333,6 +335,25 @@ export default function OrderQrPage() {
     } else setDetailMessage(`Đã chốt đơn ${activeOrder.orderCode}.`);
   });
 
+  /** In một hoặc nhiều tem barcode sản phẩm (Code 128) đã đóng trong đơn hàng. */
+  const printUnitBarcodes = (item, barcodes) => {
+    setDetailActionError('');
+    try {
+      const labels = (barcodes || []).map((entry) => ({
+        barcode: entry.barcode,
+        imageUrl: entry.imageUrl,
+        skuCode: item.skuCode,
+        productName: item.name,
+        color: item.color,
+        size: item.size,
+      }));
+      if (!labels.length) return;
+      printProductLabels(labels);
+    } catch (err) {
+      setDetailActionError(err.message || 'Không thể mở cửa sổ in tem barcode sản phẩm.');
+    }
+  };
+
   /** Thu hồi QR trên tem đã in và tạo tem thay thế. */
   const replaceActiveOrderLabel = () => {
     if (!window.confirm('QR trên tem cũ sẽ ngừng hoạt động. Tạo tem mới cho đơn này?')) return;
@@ -442,7 +463,7 @@ export default function OrderQrPage() {
                 <div className="order-label-screen"><OrderLabel card={detailQr} /></div>
               </section>}
               <section className="order-detail-recipient"><h3>Thông tin người nhận</h3><dl><div><dt>Người nhận</dt><dd>{activeOrder.recipient?.name || activeOrder.recipientName || '—'}</dd></div><div><dt>Điện thoại</dt><dd>{activeOrder.recipient?.phone || '—'}</dd></div><div><dt>Địa chỉ</dt><dd>{activeOrder.recipient?.address || '—'}</dd></div></dl>{activeOrder.note && <p className="order-detail-note"><strong>Ghi chú:</strong> {activeOrder.note}</p>}{activeOrder.packagingVideoUrl && <p className="order-detail-note"><strong>Video đóng hàng:</strong> <a href={activeOrder.packagingVideoUrl} target="_blank" rel="noreferrer">Mở video</a></p>}{/* UC-100 - Link video kiểm hàng hoàn, hiển thị giống dòng video đóng hàng */}{activeOrder.returnUnboxingVideoUrl && <p className="order-detail-note"><strong>Video kiểm tra hàng hoàn:</strong> <a href={activeOrder.returnUnboxingVideoUrl} target="_blank" rel="noreferrer">Mở video</a></p>}</section>
-              <section className="order-detail-products"><h3>Sản phẩm ({activeOrder.items.reduce((sum, item) => sum + Number(item.quantity || 0), 0)} chiếc)</h3><div className="order-detail-table-wrap"><table><thead><tr><th>Sản phẩm</th><th>Màu</th><th>Size</th><th>SKU</th><th>Số lượng</th></tr></thead><tbody>{activeOrder.items.map((item, index) => <tr key={`${item.skuId || item.skuCode}-${index}`}><td>{item.name || '—'}</td><td>{item.color || '—'}</td><td>{item.size || '—'}</td><td>{item.skuCode || item.skuId || '—'}</td><td>{item.quantity}</td></tr>)}</tbody></table></div></section>
+              <section className="order-detail-products"><h3>Sản phẩm ({activeOrder.items.reduce((sum, item) => sum + Number(item.quantity || 0), 0)} chiếc)</h3><div className="order-detail-table-wrap"><table><thead><tr><th>Sản phẩm</th><th>Màu</th><th>Size</th><th>SKU</th><th>Số lượng</th><th>Barcode sản phẩm</th></tr></thead><tbody>{activeOrder.items.map((item, index) => <tr key={`${item.skuId || item.skuCode}-${index}`}><td>{item.name || '—'}</td><td>{item.color || '—'}</td><td>{item.size || '—'}</td><td>{item.skuCode || item.skuId || '—'}</td><td>{item.quantity}</td><td>{item.packedBarcodes?.length > 0 ? <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>{item.packedBarcodes.map((bc) => <div key={bc.barcode} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}><code style={{ fontSize: '0.8rem', fontWeight: 600, color: '#111827' }}>{bc.barcode}</code><button type="button" className="btn-ara-secondary" onClick={() => printUnitBarcodes(item, [bc])} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', fontSize: '0.76rem', minHeight: 28, whiteSpace: 'nowrap' }}><Printer size={13} /> In</button></div>)}{item.packedBarcodes.length > 1 && <button type="button" className="btn-ara-secondary" onClick={() => printUnitBarcodes(item, item.packedBarcodes)} style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', fontSize: '0.76rem', minHeight: 28 }}><Printer size={13} /> In tất cả ({item.packedBarcodes.length})</button>}</div> : <span style={{ color: '#6B7280', fontSize: '0.8rem' }}>Chưa đóng gói</span>}</td></tr>)}</tbody></table></div></section>
               <p className="order-detail-hint">Barcode từng món được nhân viên kho gắn sau khi quét QR đơn.</p>
             </>}
           </div>

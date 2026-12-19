@@ -22,6 +22,7 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import accountantProcurementApi from '../../services/accountantProcurementApi';
+import { useRealtimeRefresh } from '../../hooks/useRealtimeRefresh';
 
 const formatVnd = (amount) => `${Math.round(Number(amount || 0)).toLocaleString('vi-VN')} ₫`;
 
@@ -120,6 +121,41 @@ export default function AccountantRefundRequestsPanel({
   useEffect(() => {
     fetchList(statusFilter);
   }, [statusFilter, fetchList]);
+
+  // Tự động làm mới danh sách & số lượng chờ duyệt khi Seller tạo hoặc hủy yêu cầu trả hàng
+  useRealtimeRefresh(['arawms-refund-request-realtime'], () => {
+    fetchList(statusFilter);
+    if (statusFilter !== 'PENDING_ACCOUNTANT' && onPendingCountChange) {
+      accountantProcurementApi
+        .getRmaRefundRequests({ status: 'PENDING_ACCOUNTANT' })
+        .then((pending) => onPendingCountChange(pending.length))
+        .catch(() => {});
+    }
+  });
+
+  // Nếu Kế toán đang mở đúng modal của phiếu vừa bị hủy -> cảnh báo ngay
+  useEffect(() => {
+    const onRefundRealtime = (event) => {
+      const payload = event?.detail;
+      if (!payload || !selectedRma) return;
+      if (String(payload.rmaId) === String(selectedRma._id) && payload.cancelled) {
+        setSelectedRma((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: 'REJECTED',
+                refundRequest: { ...(prev.refundRequest || {}), status: 'REJECTED', rejectionReason: payload.reason || '' },
+              }
+            : prev
+        );
+        setModalError(
+          `Yêu cầu trả hàng ${payload.rmaCode || selectedRma.rmaCode} vừa bị hủy${payload.reason ? `: ${payload.reason}` : ''}. Không thể duyệt chi hoàn tiền.`
+        );
+      }
+    };
+    window.addEventListener('arawms-refund-request-realtime', onRefundRealtime);
+    return () => window.removeEventListener('arawms-refund-request-realtime', onRefundRealtime);
+  }, [selectedRma]);
 
   // Khi Kế toán nhấn thông báo có ?rmaId=... -> tự động tìm & mở modal đúng đơn đó
   useEffect(() => {

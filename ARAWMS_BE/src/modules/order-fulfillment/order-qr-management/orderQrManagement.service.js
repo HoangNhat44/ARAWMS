@@ -11,10 +11,12 @@ import Sku from '../../../models/Sku.model.js';
 import Product from '../../../models/Product.model.js';
 import FinishedGoodsBatch from '../../../models/FinishedGoodsBatch.model.js';
 import WarehouseLocation from '../../../models/WarehouseLocation.model.js';
+import ProductUnit from '../../../models/ProductUnit.js';
+import PackingSession from '../../../models/PackingSession.js';
 import { usablePickLocationFilter } from './orderReservation.service.js';
 import { ensurePackingIndexes } from '../packing-verification/packingIndexes.js';
 import { canViewOrder, canIssueQr, hasCarrierWaybill } from '../../../common/services/orderAccessService.js';
-import { qrDataUrl } from '../../../common/services/codeImageRenderer.js';
+import { code128DataUrl, qrDataUrl } from '../../../common/services/codeImageRenderer.js';
 import { carrierCodAmount, requiredNoteLabel, shippingSender } from '../../../common/services/shippingLabelData.js';
 
 const QR_PREFIX = 'PACK:v1:';
@@ -107,6 +109,7 @@ export const publicOrderDetail = (order) => {
     discountAmount: item.discountAmount ?? null,
     lineTotal: item.lineTotal ?? ((item.orderedQty != null && item.unitSalePrice != null)
       ? item.orderedQty * item.unitSalePrice : null),
+    packedBarcodes: order.packedBarcodesBySku?.[String(item.skuId)] || [],
   })),
   // Model lưu ghi chú ở `notes`; `note` chỉ còn để tương thích dữ liệu cũ.
   note: order.notes || order.note || null,
@@ -127,8 +130,13 @@ export const findOrder = async (idOrCode) => {
     : { orderCode: value };
   const order = await SalesOrder.findOne({ ...query, isDeleted: { $ne: true } }).lean();
   if (!order) return null;
-  const skus = await Sku.find({ _id: { $in: order.items.map((item) => item.skuId) } })
-    .select('productId styleName color size').lean();
+  const [skus, packedUnits, packingSessions] = await Promise.all([
+    Sku.find({ _id: { $in: order.items.map((item) => item.skuId) } })
+      .select('productId styleName color size').lean(),
+    ProductUnit.find({ $or: [{ packedOrderId: order._id }, { returnedFromOrderId: order._id }] })
+      .select('barcode skuId').lean(),
+    PackingSession.find({ orderId: order._id }).select('scannedUnits').lean(),
+  ]);
   const products = await Product.find({ _id: { $in: skus.map((sku) => sku.productId) } })
     .select('productName').lean();
   const names = new Map(products.map((product) => [String(product._id), product.productName]));
@@ -136,6 +144,31 @@ export const findOrder = async (idOrCode) => {
     productName: names.get(String(sku.productId)) || sku.styleName,
     color: sku.color, size: sku.size,
   }]));
+  // Gom toàn bộ barcode từng chiếc đã đóng cho đơn (kể cả chiếc đã hoàn về kệ sau khi kiểm hàng hoàn)
+  const packedBarcodesBySku = {};
+  const seenBySku = new Map();
+  const addPackedBarcode = (skuKey, rawBarcode) => {
+    const barcode = String(rawBarcode || '').trim();
+    if (!skuKey || !barcode) return;
+    const seen = seenBySku.get(skuKey) || new Set();
+    if (seen.has(barcode)) return;
+    seen.add(barcode);
+    seenBySku.set(skuKey, seen);
+    if (!packedBarcodesBySku[skuKey]) packedBarcodesBySku[skuKey] = [];
+    packedBarcodesBySku[skuKey].push({ barcode, imageUrl: code128DataUrl(barcode) });
+  };
+  for (const session of packingSessions) {
+    for (const scanned of session.scannedUnits || []) {
+      const idx = Number.parseInt(scanned.lineKey, 10);
+      const item = Number.isInteger(idx) ? order.items[idx] : null;
+      const skuKey = item ? String(item.skuId) : '';
+      addPackedBarcode(skuKey, scanned.barcode);
+    }
+  }
+  for (const unit of packedUnits) {
+    addPackedBarcode(String(unit.skuId), unit.barcode);
+  }
+  order.packedBarcodesBySku = packedBarcodesBySku;
   return order;
 };
 

@@ -23,9 +23,12 @@ import CounterSequence from '../../../models/CounterSequence.model.js';
 import SystemLog from '../../../models/SystemLog.model.js';
 import User from '../../../models/User.model.js';
 import ReturnRequest from '../../../models/ReturnRequest.model.js';
+import CashFlowVoucher from '../../../models/CashFlowVoucher.model.js';
 import FinishedGoodsBatch from '../../../models/FinishedGoodsBatch.model.js';
 import { assertWarehouseUnlockedForStocktake } from '../../../common/services/stocktakeLockGuard.js';
 import { emitOrderStatusUpdated } from '../../../config/socket.js';
+import { notifyWorkflow } from '../../../common/services/workflowNotify.js';
+import { publishRealtime } from '../../../common/services/realtime.js';
 import { ORDER_STATUS, getOrderStatusLabel } from '../../../common/constants/enums.js';
 import notificationTemplateService from '../../conversational-commerce/chat-interface/notificationTemplate.service.js';
 import {
@@ -968,6 +971,58 @@ export const switchOrderGhnStatus = async (orderId, targetGhnStatus, user, req) 
  * và trả đơn gốc từ EXCHANGE_REQUESTED / RETURN_REQUESTED về trạng thái COMPLETED
  * nếu không còn đơn đổi hàng nào khác đang hoạt động.
  */
+/** Chặn hủy yêu cầu trả hàng khi Kế toán đã lập phiếu chi hoàn tiền (DRAFT / CONFIRMED / PAID). */
+const assertRmaNoActivePaymentVoucher = async (rma) => {
+  if (!rma) return;
+  if (rma.refundRequest?.status === 'APPROVED' || rma.refundRequest?.voucherId) {
+    throw new Error(
+      `Không thể hủy yêu cầu trả hàng vì Kế toán đã lập phiếu chi hoàn tiền cho phiếu ${rma.rmaCode}.`
+    );
+  }
+  const existingVoucher = await CashFlowVoucher.findOne({
+    returnRequestId: rma._id,
+    status: { $in: ['DRAFT', 'CONFIRMED', 'PAID'] },
+    isDeleted: { $ne: true },
+  })
+    .select('voucherCode status')
+    .lean();
+  if (existingVoucher) {
+    throw new Error(
+      `Không thể hủy yêu cầu trả hàng vì Kế toán đã tạo phiếu chi ${existingVoucher.voucherCode} cho phiếu ${rma.rmaCode}.`
+    );
+  }
+};
+
+/** Phát thông báo realtime (Socket.io + chuông DB) cho Kế toán khi yêu cầu trả hàng bị hủy. */
+const notifyAccountantReturnCancelled = ({ rma, orderCode = '', reason = '', actor = null }) => {
+  if (!rma) return;
+  publishRealtime('refund-request:changed', {
+    rmaId: String(rma._id),
+    rmaCode: rma.rmaCode,
+    orderCode,
+    status: 'REJECTED',
+    reason,
+    cancelled: true,
+  });
+  notifyWorkflow({
+    actor,
+    type: 'CUSTOMER_REFUND_DUE',
+    priority: 'HIGH',
+    roles: {
+      WAREHOUSE_ACCOUNTANT: `/accountant/cash-flow-vouchers?tab=refund_requests&rmaId=${rma._id}`,
+    },
+    title: `Đã hủy yêu cầu trả hàng: ${rma.rmaCode}`,
+    message: `Yêu cầu trả hàng ${rma.rmaCode}${orderCode ? ` (Đơn ${orderCode})` : ''} đã bị hủy${reason ? `: ${reason}` : ''}. Vui lòng không lập phiếu chi hoàn tiền cho yêu cầu này.`,
+    metadata: {
+      rmaId: String(rma._id),
+      rmaCode: rma.rmaCode,
+      orderCode,
+      reason,
+      cancelled: true,
+    },
+  });
+};
+
 export const restoreOriginalOrderAfterExchangeCancel = async (
   cancelledExchangeOrder,
   { cancelReason = '', actorUserId = null } = {}
@@ -981,6 +1036,7 @@ export const restoreOriginalOrderAfterExchangeCancel = async (
   if (cancelledExchangeOrder.linkedReturnRequestId) {
     const linkedRma = await ReturnRequest.findById(cancelledExchangeOrder.linkedReturnRequestId);
     if (linkedRma && !['COMPLETED', 'REJECTED'].includes(linkedRma.status)) {
+      await assertRmaNoActivePaymentVoucher(linkedRma);
       linkedRma.status = 'REJECTED';
       if (linkedRma.refundRequest && ['PENDING', 'PENDING_ACCOUNTANT'].includes(linkedRma.refundRequest.status)) {
         linkedRma.refundRequest.status = 'REJECTED';
@@ -989,6 +1045,12 @@ export const restoreOriginalOrderAfterExchangeCancel = async (
       const cancelNote = `Khách hủy đơn đổi #${cancelledExchangeOrder.orderCode}${trimmedReason ? `: ${trimmedReason}` : ''}`;
       linkedRma.notes = linkedRma.notes ? `${linkedRma.notes}\n${cancelNote}` : cancelNote;
       await linkedRma.save();
+      notifyAccountantReturnCancelled({
+        rma: linkedRma,
+        orderCode: cancelledExchangeOrder.orderCode,
+        reason: trimmedReason || 'Khách hủy đơn đổi hàng',
+        actor: actorUserId ? { _id: actorUserId } : null,
+      });
     }
   }
 
@@ -1065,6 +1127,8 @@ export const cancelOrder = async (orderId, cancelReason, user, req) => {
         }).sort({ createdAt: -1 });
 
     if (activeRma && !['COMPLETED', 'REJECTED'].includes(activeRma.status)) {
+      // Kiểm tra trước xem Kế toán đã tạo phiếu chi hoàn tiền cho đơn trả hàng này chưa
+      await assertRmaNoActivePaymentVoucher(activeRma);
       if (activeRma.status !== 'REQUESTED') {
         throw new Error(
           'Không thể hủy yêu cầu trả hàng vì kho/kỹ thuật đã tiếp nhận kiểm định hoặc đã chuyển kế toán hoàn tiền.'
@@ -1082,6 +1146,13 @@ export const cancelOrder = async (orderId, cancelReason, user, req) => {
       const rmaNote = `Khách hủy yêu cầu trả hàng: ${trimmedReason}`;
       activeRma.notes = activeRma.notes ? `${activeRma.notes}\n${rmaNote}` : rmaNote;
       await activeRma.save();
+
+      notifyAccountantReturnCancelled({
+        rma: activeRma,
+        orderCode: order.orderCode,
+        reason: trimmedReason,
+        actor: user,
+      });
 
       order.status = 'COMPLETED';
       order.linkedReturnRequestId = null;
@@ -1696,7 +1767,7 @@ export const getOrderList = async (filters, user) => {
     .populate('customerId', 'customerCode fullName phone facebookPsid')
     .populate('sellerId', 'employeeCode fullName email')
     .populate('items.skuId', 'skuCode styleName color size')
-    .populate('linkedReturnRequestId', 'rmaCode returnType status warehouseInspection.unboxingVideoUrl warehouseInspection.inspectedAt')
+    .populate('linkedReturnRequestId', 'rmaCode returnType status refundRequest.status refundRequest.voucherId warehouseInspection.unboxingVideoUrl warehouseInspection.inspectedAt')
     .lean();
 
   // Sắp xếp theo tên nhân viên phải join sang users, nên lấy thứ tự _id bằng aggregate rồi mới populate
@@ -1763,11 +1834,25 @@ export const getOrderById = async (orderId) => {
     .populate('sellerId', 'employeeCode fullName email')
     .populate('statusHistory.by', 'employeeCode fullName roleCode')
     .populate('items.skuId')
-    .populate('linkedReturnRequestId', 'rmaCode returnType status warehouseInspection.unboxingVideoUrl warehouseInspection.inspectedAt')
+    .populate('linkedReturnRequestId', 'rmaCode returnType status refundRequest.status refundRequest.voucherId warehouseInspection.unboxingVideoUrl warehouseInspection.inspectedAt')
     .lean();
 
   if (!order) {
     throw new Error('Đơn hàng không tồn tại');
+  }
+
+  if (order.linkedReturnRequestId?._id) {
+    const voucher = await CashFlowVoucher.findOne({
+      returnRequestId: order.linkedReturnRequestId._id,
+      status: { $in: ['DRAFT', 'CONFIRMED', 'PAID'] },
+      isDeleted: { $ne: true },
+    })
+      .select('voucherCode status')
+      .lean();
+    if (voucher) {
+      order.linkedReturnVoucherCode = voucher.voucherCode;
+      order.linkedReturnVoucherStatus = voucher.status;
+    }
   }
 
   return order;

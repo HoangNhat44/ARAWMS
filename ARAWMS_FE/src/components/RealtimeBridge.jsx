@@ -25,6 +25,7 @@ export const REALTIME_EVENTS = {
   'technical-inbound:changed': 'arawms-technical-inbound-realtime',
   'remnant-return:changed': 'arawms-remnant-return-realtime',
   'stocktake:changed': 'arawms-stocktake-realtime',
+  'refund-request:changed': 'arawms-refund-request-realtime',
 };
 
 /** Converts server warehouse events into app-wide browser events for active pages to refresh. */

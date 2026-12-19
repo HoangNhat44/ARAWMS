@@ -111,6 +111,35 @@ const resolveTicketLocation = async (warehouseType, session) => {
  * @returns {Promise<Object>} Thông tin đơn hàng, RMA (nếu có) và lịch sử kiểm tra trước đó.
  * @throws {Error} Nếu mã tra cứu rỗng hoặc không tìm thấy bản ghi phù hợp.
  */
+/**
+ * Lấy đúng phiếu RMA đang hoạt động của đơn hàng:
+ * ưu tiên linkedReturnRequestId (bỏ qua phiếu đã hủy/từ chối), sau đó mới lấy phiếu hoạt động mới nhất.
+ */
+const findActiveRmaForOrder = async (order, { lean = true, session = null } = {}) => {
+  if (!order) return null;
+  const run = (q) => {
+    if (session) q.session(session);
+    return lean ? q.lean() : q;
+  };
+  if (order.linkedReturnRequestId) {
+    const linked = await run(
+      ReturnRequest.findOne({
+        _id: order.linkedReturnRequestId,
+        isDeleted: { $ne: true },
+        status: { $nin: ['REJECTED', 'CANCELLED'] },
+      })
+    );
+    if (linked) return linked;
+  }
+  return run(
+    ReturnRequest.findOne({
+      originalOrderId: order._id,
+      isDeleted: { $ne: true },
+      status: { $nin: ['REJECTED', 'CANCELLED', 'COMPLETED'] },
+    }).sort({ createdAt: -1 })
+  );
+};
+
 export const lookupOrderByCode = async (rawCode) => {
   let code = String(rawCode || '').trim();
   if (!code) {
@@ -178,7 +207,9 @@ export const lookupOrderByCode = async (rawCode) => {
 
     rma = await ReturnRequest.findOne({
       $or: [{ rmaCode: exactRegex }, { returnWaybillCode: exactRegex }],
+      isDeleted: { $ne: true },
     })
+      .sort({ createdAt: -1 })
       .populate('customerId', 'fullName phone email address')
       .lean();
 
@@ -193,7 +224,7 @@ export const lookupOrderByCode = async (rawCode) => {
         .lean();
     }
   } else {
-    rma = await ReturnRequest.findOne({ originalOrderId: order._id }).lean();
+    rma = await findActiveRmaForOrder(order, { lean: true });
   }
 
   // 4. Nếu vẫn chưa thấy, thử tìm khớp một phần (partial regex) cho orderCode hoặc waybillCode
@@ -217,7 +248,7 @@ export const lookupOrderByCode = async (rawCode) => {
       .lean();
 
     if (order) {
-      rma = await ReturnRequest.findOne({ originalOrderId: order._id }).lean();
+      rma = await findActiveRmaForOrder(order, { lean: true });
     }
   }
 
@@ -326,8 +357,8 @@ export const submitReturnInspection = async (payload = {}, user) => {
     throw err;
   }
 
-  // Tìm RMA liên kết nếu có
-  const rma = await ReturnRequest.findOne({ originalOrderId: order._id });
+  // Tìm RMA đang hoạt động liên kết nếu có (bỏ qua phiếu đã hủy/từ chối)
+  const rma = await findActiveRmaForOrder(order, { lean: false });
 
   // Chuẩn hóa danh sách sản phẩm kiểm tra
   if (!Array.isArray(items) || items.length === 0) {
@@ -806,16 +837,19 @@ export const openReturnInspectionSession = async (rawCode, user) => {
     );
   }
 
+  const expectedItems = buildExpectedReturnItems(order, rma);
+  const allowedReturnSkuIds = new Set(expectedItems.map((it) => String(it.skuId)));
   const packedUnits = await ProductUnit.find({ packedOrderId: order._id })
     .select('_id barcode skuId inventoryStatus')
     .lean();
+  const returnablePackedUnits = rma
+    ? packedUnits.filter((u) => allowedReturnSkuIds.has(String(u.skuId)))
+    : packedUnits;
 
   let session = await ReturnInspection.findOne({
     orderId: order._id,
     sessionStatus: { $in: ['RECORDING', 'PENDING_REVIEW'] },
   });
-
-  const expectedItems = buildExpectedReturnItems(order, rma);
 
   if (session) {
     let changed = false;
@@ -862,7 +896,7 @@ export const openReturnInspectionSession = async (rawCode, user) => {
     session: session.toObject(),
     order,
     rma: rma || null,
-    packedUnits,
+    packedUnits: returnablePackedUnits,
   };
 };
 
@@ -893,15 +927,23 @@ export const scanReturnUnitBarcode = async (sessionId, rawBarcode) => {
     return { result: 'REJECTED', reason: 'BARCODE_ALREADY_SCANNED', session: session.toObject() };
   }
 
-  // Luôn đồng bộ giới hạn số lượng theo phiếu RMA mới nhất (nếu có) trước khi kiểm tra quét
+  // Luôn đồng bộ giới hạn số lượng theo phiếu RMA đang hoạt động mới nhất (bỏ qua RMA đã hủy/từ chối)
   let orderItems = session.items || [];
-  if (session.rmaId) {
-    const [orderDoc, rmaDoc] = await Promise.all([
-      SalesOrder.findById(session.orderId).lean(),
-      ReturnRequest.findById(session.rmaId).lean(),
-    ]);
-    if (orderDoc && rmaDoc) {
-      const synced = buildExpectedReturnItems(orderDoc, rmaDoc);
+  const orderDoc = await SalesOrder.findById(session.orderId).lean();
+  if (orderDoc) {
+    const activeRmaDoc =
+      (await findActiveRmaForOrder(orderDoc, { lean: true })) ||
+      (session.rmaId
+        ? await ReturnRequest.findOne({
+            _id: session.rmaId,
+            isDeleted: { $ne: true },
+            status: { $nin: ['REJECTED', 'CANCELLED'] },
+          }).lean()
+        : null);
+    if (activeRmaDoc) {
+      const synced = buildExpectedReturnItems(orderDoc, activeRmaDoc);
+      session.rmaId = activeRmaDoc._id;
+      session.rmaCode = activeRmaDoc.rmaCode || '';
       session.items = synced;
       orderItems = synced;
     }
@@ -1159,9 +1201,15 @@ export const finalizeReturnInspectionsAndRequestInbound = async (payload = {}, u
           }
         }
 
-        const rma = insp.rmaId
-          ? await ReturnRequest.findById(insp.rmaId).session(dbSession)
-          : null;
+        const rma =
+          (await findActiveRmaForOrder(order, { lean: false, session: dbSession })) ||
+          (insp.rmaId
+            ? await ReturnRequest.findOne({
+                _id: insp.rmaId,
+                isDeleted: { $ne: true },
+                status: { $nin: ['REJECTED', 'CANCELLED'] },
+              }).session(dbSession)
+            : null);
         const expectedItems = buildExpectedReturnItems(order, rma);
         const expectedBySku = new Map(expectedItems.map((it) => [String(it.skuId), it]));
 
