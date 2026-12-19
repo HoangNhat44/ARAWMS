@@ -306,7 +306,8 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
     setError('');
     try {
       const [reqRes, taskRes, histRes, staffRes, optRes, fgOutRes] = await Promise.all([
-        api.listRequests(),
+        // UC-059 - Danh sách yêu cầu xuất kho chung chỉ dành cho Quản lý kho / Chủ cửa hàng; nhân viên kho dùng /staff-tasks (API /requests trả 403)
+        isStaff ? Promise.resolve({ data: [] }) : api.listRequests(),
         api.staffTasks(),
         api.list({ status: 'COMPLETED' }),
         // UC-058 - Danh sách nhân viên để phân công chỉ dành cho quản lý kho; nhân viên kho không gọi (API trả 403)
