@@ -3619,7 +3619,7 @@ const ContractFrameworkPage = () => {
             </div>
 
             {contractErrors.contractedMaterials && (
-              <div className="wms-feedback-banner error" style={{ margin: '8px 0' }}>
+              <div className="wms-feedback-banner error" data-no-toast="true" style={{ margin: '8px 0' }}>
                 <span>
                   <AlertCircle size={14} style={{ display: 'inline', marginRight: 6 }} />
                   {contractErrors.contractedMaterials}
@@ -5450,6 +5450,7 @@ const ContractFrameworkPage = () => {
             {feedback?.type === 'error' && Array.isArray(feedback.errorList) && feedback.errorList.length > 0 && (
               <div
                 className="wms-feedback-banner error"
+                data-no-toast="true"
                 style={{
                   margin: '16px 0',
                   textAlign: 'left',

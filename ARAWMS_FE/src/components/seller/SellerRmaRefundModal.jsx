@@ -33,6 +33,7 @@ const formatDateTime = (val) => {
 const SellerRmaRefundModal = ({ isOpen, rmaId, onClose }) => {
   const [rma, setRma] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [hasFetched, setHasFetched] = useState(false);
   const [error, setError] = useState('');
   const [previewDoc, setPreviewDoc] = useState(null);
 
@@ -40,27 +41,40 @@ const SellerRmaRefundModal = ({ isOpen, rmaId, onClose }) => {
     if (!rmaId) return;
     try {
       setLoading(true);
+      setHasFetched(false);
       setError('');
       const res = await sellerService.getRmaById(rmaId);
       setRma(res?.data || res || null);
     } catch (err) {
+      setRma(null);
       setError(err?.message || 'Không thể tải thông tin phiếu trả hàng.');
     } finally {
       setLoading(false);
+      setHasFetched(true);
     }
   }, [rmaId]);
 
   useEffect(() => {
     if (isOpen && rmaId) {
       loadRma();
+    } else if (!isOpen) {
+      setRma(null);
+      setError('');
+      setHasFetched(false);
+      setPreviewDoc(null);
     }
   }, [isOpen, rmaId, loadRma]);
 
   if (!isOpen) return null;
 
+  const isExchange = rma?.returnType === 'EXCHANGE_PRODUCT';
+  const isWaitingFetch = loading || (!hasFetched && !error);
   const productValue = Number(rma?.financialAccounting?.returnedMerchandiseValue || 0);
+  const exchangeDiff = Number(rma?.financialAccounting?.exchangePriceVarianceAmount || 0);
   const refundStatus = rma?.refundRequest?.status || 'NONE';
-  const refundStatusMeta = REFUND_STATUS_BADGE[refundStatus] || REFUND_STATUS_BADGE.NONE;
+  const refundStatusMeta = isExchange && refundStatus === 'NONE'
+    ? { label: 'Đơn đổi hàng — không hoàn tiền mặt', bg: 'info', text: 'dark' }
+    : (REFUND_STATUS_BADGE[refundStatus] || REFUND_STATUS_BADGE.NONE);
 
   const proofDocs =
     (rma?.refundRequest?.supportingDocuments?.length > 0
@@ -78,13 +92,13 @@ const SellerRmaRefundModal = ({ isOpen, rmaId, onClose }) => {
       </Modal.Header>
 
       <Modal.Body style={{ backgroundColor: '#F3EDE4', padding: '1rem' }}>
-        {loading ? (
+        {isWaitingFetch ? (
           <div className="text-center py-5">
             <Spinner animation="border" size="sm" className="me-2" />
             Đang tải thông tin phiếu trả hàng...
           </div>
         ) : !rma ? (
-          <Alert variant="warning" className="mb-0">
+          <Alert variant="warning" className="mb-0" data-no-toast="true">
             {error || 'Không tìm thấy dữ liệu phiếu trả hàng.'}
           </Alert>
         ) : (
@@ -106,12 +120,26 @@ const SellerRmaRefundModal = ({ isOpen, rmaId, onClose }) => {
               </div>
 
               <div className="p-2 rounded bg-light border">
-                <div className="fw-semibold text-dark mb-1">Thông tin tài khoản nhận hoàn tiền:</div>
-                <div>
-                  Ngân hàng: <strong>{rma.refundBanking?.bankName || '—'}</strong> · STK:{' '}
-                  <strong className="font-monospace">{rma.refundBanking?.accountNumber || '—'}</strong> · Chủ TK:{' '}
-                  <strong>{rma.refundBanking?.accountHolder || '—'}</strong>
-                </div>
+                {isExchange ? (
+                  <>
+                    <div className="fw-semibold text-dark mb-1">Thông tin đổi hàng:</div>
+                    <div>
+                      Giá trị hàng gửi về: <strong>{formatVnd(productValue)}</strong>
+                      {exchangeDiff > 0 && (
+                        <> · Chênh lệch khách trả thêm: <strong className="text-primary">{formatVnd(exchangeDiff)}</strong></>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="fw-semibold text-dark mb-1">Thông tin tài khoản nhận hoàn tiền:</div>
+                    <div>
+                      Ngân hàng: <strong>{rma.refundBanking?.bankName || '—'}</strong> · STK:{' '}
+                      <strong className="font-monospace">{rma.refundBanking?.accountNumber || '—'}</strong> · Chủ TK:{' '}
+                      <strong>{rma.refundBanking?.accountHolder || '—'}</strong>
+                    </div>
+                  </>
+                )}
                 {rma.reasonDescription && (
                   <div className="text-muted mt-1">Lý do hoàn trả: {rma.reasonDescription}</div>
                 )}

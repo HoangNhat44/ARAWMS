@@ -23,10 +23,36 @@ const panel = {
   padding: '1.5rem', boxShadow: 'var(--ara-shadow-sm)',
 };
 
-const statusNames = { PENDING: 'Chờ chốt', CONFIRMED: 'Đã chốt', CONFIRMED_RESERVED: 'Đã giữ hàng',
-  PICKING: 'Đang soạn hàng', PACKED: 'Sẵn sàng vận chuyển', HANDED_OVER_CARRIER: 'Đã bàn giao vận chuyển',
-  DELIVERED: 'Đã giao', CANCELLED: 'Đã hủy', RETURN_REQUESTED: 'Yêu cầu trả hàng', RETURNED: 'Đã hoàn về kho', RETURN_COMPLETED: 'Đã hoàn – Đạt kiểm định' };
-const packedStatuses = new Set(['PACKED', 'HANDED_OVER_CARRIER', 'DELIVERED', 'RETURN_REQUESTED', 'RETURNED', 'RETURN_COMPLETED']);
+// Đồng bộ với ORDER_STATUS_LABELS trong ARAWMS_BE/src/common/constants/enums.js
+const statusNames = {
+  PENDING: 'Chờ xác nhận',
+  CONFIRMED_RESERVED: 'Đã xác nhận, đã giữ hàng',
+  PICKING: 'Đang soạn hàng',
+  PACKED: 'Đã đóng hàng, chờ bàn giao',
+  HANDED_OVER_CARRIER: 'Đã bàn giao cho bên vận chuyển',
+  CARRIER_PICKED_UP: 'Đã lấy hàng',
+  DELIVERED: 'Đã giao thành công',
+  COMPLETED: 'Hoàn thành tại quầy',
+  CANCELLED: 'Đã hủy',
+  RETURN_REQUESTED: 'Khách yêu cầu trả hàng',
+  EXCHANGE_REQUESTED: 'Đang đổi hàng',
+  RETURNED: 'Đã hoàn về kho',
+  RETURN_COMPLETED: 'Đã hoàn – Đạt kiểm định',
+  PARTIALLY_RETURNED: 'Đã hoàn – Đạt một phần',
+  RETURN_FAILED: 'Đã hoàn – Không đạt',
+};
+const packedStatuses = new Set([
+  'PACKED',
+  'HANDED_OVER_CARRIER',
+  'CARRIER_PICKED_UP',
+  'DELIVERED',
+  'RETURN_REQUESTED',
+  'EXCHANGE_REQUESTED',
+  'RETURNED',
+  'RETURN_COMPLETED',
+  'PARTIALLY_RETURNED',
+  'RETURN_FAILED',
+]);
 // Tên trạng thái đơn bằng tiếng Việt
 const statusLabel = (status) => statusNames[status] || status;
 const unplacedStockMessage = 'Hàng của SKU còn trong kho nhưng chưa đủ chiếc ở vị trí có thể soạn. Hãy xếp hàng vào kệ, rồi chốt đơn và tạo QR lại.';
@@ -252,14 +278,20 @@ export default function OrderQrPage() {
     printQueueRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
-  /** Thêm tem đơn vào danh sách in (giữ kèm QR đang có của đơn ở mọi trạng thái). */
+  /** Thêm tem đơn vào danh sách in và hiển thị luôn bản xem trước ngay trong popup (giữ kèm QR đang có). */
   const queueOrderForPrinting = () => {
     if (!activeOrder) return;
-    const card = detailQr && detailQr.id === activeOrder.id
+    const baseCard = detailQr && detailQr.id === activeOrder.id
       ? detailQr
       : { id: activeOrder.id, orderCode: activeOrder.orderCode, order: activeOrder, image: null };
+    const card = baseCard.image ? baseCard : (qrCards[baseCard.id] || baseCard);
+    setDetailQr(card);
     setQrCards((current) => ({ ...current, [card.id]: card.image ? card : current[card.id] || card }));
-    setDetailMessage(`Đã thêm tem ${activeOrder.orderCode} vào danh sách in ở đầu trang.`);
+    setDetailMessage(
+      card.image
+        ? `Đã thêm tem ${activeOrder.orderCode} vào danh sách in và hiển thị ngay bên dưới.`
+        : `Đã thêm tem ${activeOrder.orderCode} vào danh sách in (chưa có QR vì đơn chưa có mã vận đơn GHN).`
+    );
     dialogRef.current?.querySelector('.order-detail-body')?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -429,16 +461,16 @@ export default function OrderQrPage() {
                 onChange={() => setSelectedIds((current) => current.includes(order.id)
                   ? current.filter((id) => id !== order.id) : [...current, order.id])} /></td>}
               <td>{order.orderCode}</td>
-              <td>{order.recipientName || '—'}</td><td>{order.itemCount}</td><td>{statusLabel(order.status)}{order.canPack && <><br /><small style={{ color: 'var(--ara-success)', fontWeight: 600 }}>Sẵn sàng đóng</small></>}
+              <td>{order.recipientName || '—'}</td><td>{order.itemCount}</td><td><span className={`order-status-badge status-${String(order.status || '').toLowerCase()}`}>{statusLabel(order.status)}</span>{order.canPack && <><br /><small className="order-status-hint order-status-hint-ready">Sẵn sàng đóng</small></>}
                 {/* UC-091, UC-093 - Đơn đã giữ hàng nhưng GHN chưa trả mã vận đơn: chưa đóng được */}
-                {!order.waybillCode && ['CONFIRMED_RESERVED', 'PICKING'].includes(order.status) && <><br /><small style={{ color: '#b45309', fontWeight: 600 }}>Chưa có mã vận đơn GHN</small></>}</td>
+                {!order.waybillCode && ['CONFIRMED_RESERVED', 'PICKING'].includes(order.status) && <><br /><small className="order-status-hint order-status-hint-warn">Chưa có mã vận đơn GHN</small></>}</td>
               <td>{order.hasQr ? 'Đã tạo' : 'Chưa tạo'}</td>
               <td><button className="btn-ara-secondary" type="button" disabled={busy} onClick={(event) => selectOrderById(order.id, event)}>Xem đơn</button></td>
             </tr>)}</tbody>
           </table>
           {!filteredOrders.length && <p style={{ padding: '1rem 0' }}>Không có đơn hàng phù hợp.</p>}
         </div>}
-        <small>Đơn chờ chốt cần được chốt trước khi tạo tem. Đơn đã đóng xong hiển thị “Sẵn sàng vận chuyển” và không chọn tạo tem hàng loạt được: mở “Xem đơn” rồi bấm “Tạo / lấy tem đơn này” để in tem.</small>
+        <small>Đơn chờ xác nhận cần được chốt trước khi tạo tem. Đơn đã đóng xong hiển thị “Đã đóng hàng, chờ bàn giao” và không chọn tạo tem hàng loạt được: mở “Xem đơn” rồi bấm “Tạo / lấy tem đơn này” để in tem.</small>
       </section>
       {detailOpen && <div className="order-detail-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeOrderDetail(); }}>
         <section className="order-detail-modal" role="dialog" aria-modal="true" aria-labelledby="order-detail-title" tabIndex={-1} ref={dialogRef}>
@@ -454,7 +486,7 @@ export default function OrderQrPage() {
               {detailQr?.id === activeOrder.id && <section className="order-detail-label-preview">
                 <div className="order-detail-label-head">
                   <h3>Tem đơn {activeOrder.orderCode}</h3>
-                  <small>QR trên tem dùng để quét ở màn Đóng hàng; chỉ nhân viên đã đăng nhập mới xem được đơn.</small>
+                  <small>{detailQr.image ? 'QR trên tem dùng để quét ở màn Đóng hàng; chỉ nhân viên đã đăng nhập mới xem được đơn.' : 'Đơn chưa có mã vận đơn GHN nên chưa cấp được mã QR đóng hàng.'}</small>
                   <div className="order-detail-label-actions">
                     <button className="btn-ara-primary" type="button" onClick={() => { closeOrderDetail(); printLabels(); }}>In tem ({cards.length})</button>
                     {detailQr.image && <a href={detailQr.image} download={`QR-${activeOrder.orderCode}.svg`}>Tải ảnh QR</a>}

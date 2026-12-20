@@ -110,10 +110,18 @@ export default function MaterialSearchSelect({ materials = [], value = '', onCha
         const active = matId === String(value);
         const specs = formatMaterialSpecs(mat);
         return (
-          <button
+          <div
             key={matId}
-            type="button"
+            role="option"
+            aria-selected={active}
+            tabIndex={0}
             onClick={() => handleSelect(matId)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handleSelect(matId);
+              }
+            }}
             style={{
               width: '100%',
               textAlign: 'left',
@@ -158,7 +166,7 @@ export default function MaterialSearchSelect({ materials = [], value = '', onCha
                 )}
               </div>
             </div>
-          </button>
+          </div>
         );
       })}
     </div>
