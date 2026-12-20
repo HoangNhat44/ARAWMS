@@ -1090,47 +1090,11 @@ export default function MaterialOutboundPage({ isStaffMode = false }) {
         </div>
       </header>
 
-      {/* Toast Pop-up thông báo đơn giản */}
-      {error && (
-        <div
-          role="alert"
-          style={{
-            position: 'fixed',
-            top: 24,
-            right: 24,
-            zIndex: 10000,
-            background: '#c5221f',
-            color: '#FFFFFF',
-            padding: '12px 18px',
-            borderRadius: 8,
-            boxShadow: '0 8px 28px rgba(0,0,0,0.25)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            fontSize: 14,
-            fontWeight: 500,
-            maxWidth: 'min(460px, calc(100vw - 32px))',
-            animation: 'moScanShake 0.35s ease-in-out',
-          }}
-        >
-          <AlertCircle size={20} color="#fff" style={{ flexShrink: 0 }} />
-          <span style={{ flex: 1 }}>{error}</span>
-          <button
-            type="button"
-            onClick={() => setError('')}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: '#fff',
-              fontSize: 20,
-              cursor: 'pointer',
-              padding: '0 4px',
-              lineHeight: 1,
-            }}
-          >
-            ×
-          </button>
-        </div>
+      {/* Hiển thị lỗi nội tuyến khi không mở modal; toast nổi do hệ thống GlobalToast quản lý duy nhất */}
+      {error && !approvingRequest && !pickingTask && !scanPrompt && (
+        <p role="alert" className="mo-error" style={{ margin: '0 0 14px' }}>
+          {error}
+        </p>
       )}
 
       {message && (

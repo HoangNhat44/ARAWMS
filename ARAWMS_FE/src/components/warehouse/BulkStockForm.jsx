@@ -163,8 +163,17 @@ export default function BulkStockForm({ direction, products, ownerId, sourceTick
     if (direction === 'IN' && field === 'quantity') setAllocations((current) => {
       const matching = current.filter((row) => row.lineKey === key);
       if (Number(value) === 0) return current.filter((row) => row.lineKey !== key);
-      return matching.length === 1 ? current.map((row) => row.lineKey === key
-        ? { ...row, quantity: value } : row) : current;
+      if (matching.length !== 1) return current;
+      const target = matching[0];
+      const bin = bins.find((item) => item.id === target.locationId);
+      const otherBinQty = current
+        .filter((item) => item.key !== target.key && item.locationId === target.locationId)
+        .reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+      const numericVal = Number(value);
+      const nextQty = bin && value !== '' && Number.isFinite(numericVal)
+        ? String(Math.max(0, Math.min(numericVal, Math.max(0, bin.available - otherBinQty))))
+        : value;
+      return current.map((row) => row.key === target.key ? { ...row, quantity: nextQty } : row);
     });
     setLines((current) => current.map((line) => {
     if (line.key !== key) return line;
@@ -351,7 +360,7 @@ export default function BulkStockForm({ direction, products, ownerId, sourceTick
       </table></div>
       {direction === 'IN' && <p className="product-muted">Trả xưởng sửa được tính tự động: thực nhận − đạt nhập kho.</p>}
       {invalidInspection &&
-        <p role="alert" className="receiving-quantity-error">{inspectionError}</p>}
+        <p role="status" data-no-toast="true" className="receiving-quantity-error">{inspectionError}</p>}
       {direction === 'IN' && <div className="receiving-totals"><span>Thực nhận <strong>{totalReceived}</strong></span><span>Đạt nhập kho <strong>{totalAccepted}</strong></span><span>Trả xưởng sửa <strong>{invalidInspection ? '—' : totalRepair}</strong></span></div>}
       {direction !== 'IN' && <button className="btn-ara-secondary" style={{ justifySelf: 'start' }} type="button" disabled={lines.length >= 100 || saving} onClick={() => setLines((current) => [...current, createEmptyStockLine()])}>+ Thêm dòng sản phẩm</button>}
       <label style={{ maxWidth: 580 }}>Ghi chú
@@ -389,20 +398,46 @@ export default function BulkStockForm({ direction, products, ownerId, sourceTick
               <span>Đạt {Number(line.quantity) || 0} · Đã phân bổ {allocated} · Chưa phân bổ {Math.max(0, (Number(line.quantity) || 0) - allocated)}</span>
             </div>
             {rows.map((row) => {
+              const acceptedQty = Number(line.quantity) || 0;
               const bin = bins.find((item) => item.id === row.locationId);
               const otherSkuQty = rows.filter((item) => item.key !== row.key)
                 .reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
               const otherBinQty = allocations.filter((item) => item.key !== row.key && item.locationId === row.locationId)
                 .reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
-              const maxQuantity = Math.max(0, Math.min(Number(line.quantity) - otherSkuQty,
-                bin ? bin.available - otherBinQty : Number(line.quantity)));
+              const maxQuantity = Math.max(0, Math.min(acceptedQty - otherSkuQty,
+                bin ? bin.available - otherBinQty : acceptedQty));
               return <div className="receiving-allocation-row" key={row.key}>
-                <select style={input} aria-label={`Ô kệ cho ${sku?.skuCode}`} value={row.locationId} onChange={(event) => setAllocations((current) => current.map((item) => item.key === row.key ? { ...item, locationId: event.target.value } : item))}>
+                <select style={input} aria-label={`Ô kệ cho ${sku?.skuCode}`} value={row.locationId} onChange={(event) => {
+                  const nextLocationId = event.target.value;
+                  setAllocations((current) => current.map((item) => {
+                    if (item.key !== row.key) return item;
+                    if (!nextLocationId) return { ...item, locationId: '', quantity: '' };
+                    const nextBin = bins.find((b) => b.id === nextLocationId);
+                    const nextOtherSkuQty = current
+                      .filter((planned) => planned.key !== row.key && planned.lineKey === line.key)
+                      .reduce((sum, planned) => sum + (Number(planned.quantity) || 0), 0);
+                    const nextOtherBinQty = current
+                      .filter((planned) => planned.key !== row.key && planned.locationId === nextLocationId)
+                      .reduce((sum, planned) => sum + (Number(planned.quantity) || 0), 0);
+                    const nextMaxQty = Math.max(0, Math.min(acceptedQty - nextOtherSkuQty,
+                      nextBin ? nextBin.available - nextOtherBinQty : acceptedQty));
+                    return { ...item, locationId: nextLocationId, quantity: nextMaxQty > 0 ? String(nextMaxQty) : '' };
+                  }));
+                }}>
                   <option value="">Chọn ô kệ</option>
                   {eligible.map((item) => <option key={item.id} value={item.id}>{item.rackLabel || item.rackCode} · Tầng {item.floorNo} · Ô {item.binNo} ({item.locationCode}) · khả dụng {Math.max(0, item.available - allocations.filter((planned) => planned.key !== row.key && planned.locationId === item.id).reduce((sum, planned) => sum + (Number(planned.quantity) || 0), 0))}</option>)}
                   {bin && !eligible.some((item) => item.id === bin.id) && <option value={bin.id}>{bin.rackLabel || bin.rackCode} · Tầng {bin.floorNo} · Ô {bin.binNo} ({bin.locationCode})</option>}
                 </select>
-                <input style={input} aria-label="Số phân bổ lần này" type="number" min="1" max={maxQuantity} step="1" value={row.quantity} onChange={(event) => setAllocations((current) => current.map((item) => item.key === row.key ? { ...item, quantity: event.target.value && Number(event.target.value) > maxQuantity ? String(maxQuantity) : event.target.value } : item))} />
+                <input style={input} aria-label="Số phân bổ lần này" type="number" min="1" max={maxQuantity} step="1" value={row.quantity} onChange={(event) => {
+                  const raw = event.target.value;
+                  let nextValue = raw;
+                  if (raw !== '') {
+                    const num = Number(raw);
+                    if (Number.isFinite(num) && num > maxQuantity) nextValue = String(maxQuantity);
+                    else if (Number.isFinite(num) && num < 0) nextValue = '';
+                  }
+                  setAllocations((current) => current.map((item) => item.key === row.key ? { ...item, quantity: nextValue } : item));
+                }} />
                 <small>Tối đa {maxQuantity} chiếc đạt có thể phân bổ vào ô này.</small>
                 {bin && <small>Sức chứa {bin.maxCapacity} · Đang có {bin.currentOccupancy} · Đã giữ {bin.plannedReservedQty} · Còn {bin.available}</small>}
                 <button className="btn-ara-secondary" type="button" disabled={rows.length === 1} onClick={() => {
