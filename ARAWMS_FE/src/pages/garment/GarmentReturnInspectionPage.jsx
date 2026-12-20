@@ -171,12 +171,12 @@ function ReturnVideoUploadPanel({ queue }) {
         marginBottom: '1.25rem',
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+      <div className="gri-upload-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, color: '#1F2937' }}>
           <UploadCloud size={18} color="#2563EB" />
           <span>Trạng thái tải video hoàn/trả lên máy chủ</span>
         </div>
-        <div style={{ fontSize: '0.82rem', color: '#4B5563', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+        <div className="gri-upload-stats" style={{ fontSize: '0.82rem', color: '#4B5563', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
           <span>Mạng: <strong style={{ color: queue.online ? '#059669' : '#DC2626' }}>{queue.online ? 'Đang kết nối' : 'Mất kết nối'}</strong></span>
           <span>Đang tải: <strong>{counts.uploading}</strong></span>
           <span>Đang chờ: <strong>{counts.waiting}</strong></span>
@@ -854,6 +854,7 @@ export default function GarmentReturnInspectionPage() {
       streamRef.current = stream;
       videoEl.srcObject = stream;
       videoEl.setAttribute('playsinline', 'true');
+      videoEl.setAttribute('webkit-playsinline', 'true');
       videoEl.setAttribute('autoplay', 'true');
       videoEl.muted = true;
       await videoEl.play().catch(() => {});
@@ -1102,36 +1103,145 @@ export default function GarmentReturnInspectionPage() {
   return (
     <div className="gri-page" style={{ padding: '1.5rem', maxWidth: 1440, margin: '0 auto' }}>
       <style>{`
+        .gri-page, .gri-page * { box-sizing: border-box; }
+        .gri-page { width: 100%; overflow-x: clip; }
         @keyframes pulseRec {
           0%, 100% { opacity: 1; }
           50% { opacity: 0.25; }
         }
-        @media (max-width: 960px) {
-          .gri-phase1-grid { grid-template-columns: 1fr !important; }
+        @media (max-width: 1024px) {
+          .gri-phase1-grid { grid-template-columns: minmax(0, 1fr) !important; }
         }
         @media (max-width: 768px) {
-          .gri-page input,
+          .gri-page input:not([type="checkbox"]),
           .gri-page select,
           .gri-page textarea { font-size: 16px !important; }
-          .gri-page button { min-height: 44px; }
+          .gri-page button { min-height: 44px; touch-action: manipulation; }
+          .gri-page .gri-chip-btn { min-height: 36px; }
+          .gri-page .gri-icon-btn { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+          .gri-unit-table-wrap { overflow-x: visible !important; }
+          .gri-unit-table { min-width: 0 !important; background: transparent !important; }
+          .gri-unit-table thead { display: none; }
+          .gri-unit-table tbody { display: flex; flex-direction: column; gap: 10px; }
+          .gri-unit-table tbody tr {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            padding: 12px;
+            border: 1px solid #E5E7EB !important;
+            border-radius: 10px;
+            background: #FFF;
+          }
+          .gri-unit-table tbody td {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            padding: 0 !important;
+            border: none !important;
+            text-align: left !important;
+          }
+          .gri-unit-table tbody td::before {
+            content: attr(data-label);
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+            color: #6B7280;
+          }
+          .gri-unit-table tbody td .gri-disposition-btns {
+            display: flex !important;
+            width: 100%;
+            gap: 8px;
+          }
+          .gri-unit-table tbody td .gri-disposition-btns > button {
+            flex: 1 1 0;
+            justify-content: center;
+          }
+          .gri-unit-table tbody td select,
+          .gri-unit-table tbody td input {
+            width: 100% !important;
+            min-width: 0 !important;
+            padding: 10px 12px !important;
+          }
+          .gri-unit-table tbody td[data-label="Thao tác"] > button {
+            width: 100%;
+            justify-content: center;
+          }
         }
         @media (max-width: 640px) {
           .gri-page { padding: 14px 12px calc(32px + env(safe-area-inset-bottom, 0px)) !important; }
-          .gri-page h1 { font-size: 1.28rem !important; }
-          .gri-page h2 { font-size: 1.02rem !important; }
-          .gri-page section { padding: 0.9rem !important; }
-          .gri-kpi-grid { grid-template-columns: 1fr 1fr !important; gap: 8px !important; }
+          .gri-page h1 { font-size: 1.22rem !important; line-height: 1.3; }
+          .gri-page h2 { font-size: 1rem !important; line-height: 1.35; }
+          .gri-page section { padding: 0.9rem !important; border-radius: 12px !important; }
+          .gri-header { flex-direction: column !important; align-items: stretch !important; }
+          .gri-header > button { width: 100%; justify-content: center; }
+          .gri-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
+          .gri-kpi-card { padding: 0.75rem 0.85rem !important; min-width: 0; }
+          .gri-kpi-value { font-size: 1.3rem !important; }
+          .gri-upload-stats { gap: 6px 12px !important; font-size: 0.78rem !important; }
           .gri-camera-box { aspect-ratio: 4 / 3 !important; max-height: 55dvh; }
-          .gri-camera-actions { width: 100%; flex-wrap: wrap; }
-          .gri-camera-actions > button { flex: 1 1 auto; justify-content: center; }
+          .gri-rec-badge {
+            top: 8px !important;
+            left: 8px !important;
+            max-width: calc(100% - 16px);
+            font-size: 0.74rem !important;
+            padding: 5px 10px !important;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
+          .gri-camera-actions,
+          .gri-phase2-actions,
+          .gri-card-actions { width: 100%; flex-wrap: wrap; }
+          .gri-camera-actions > button,
+          .gri-phase2-actions > button,
+          .gri-card-actions > button { flex: 1 1 100%; justify-content: center; text-align: center; }
           .gri-scan-row { flex-direction: column !important; }
           .gri-scan-row > button { width: 100%; justify-content: center; }
-          .gri-note-grid { grid-template-columns: 1fr !important; }
+          .gri-session-footer { flex-direction: column !important; }
+          .gri-session-footer > button { width: 100%; justify-content: center; }
+          .gri-review-card { padding: 0.85rem !important; }
+          .gri-card-header { align-items: flex-start !important; }
+          .gri-note-grid { grid-template-columns: minmax(0, 1fr) !important; }
+          .gri-history-filters { width: 100%; }
+          .gri-history-tabs {
+            display: flex;
+            flex-wrap: nowrap !important;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            width: 100%;
+            padding-bottom: 4px;
+            scrollbar-width: none;
+          }
+          .gri-history-tabs::-webkit-scrollbar { display: none; }
+          .gri-history-tabs > button { flex: 0 0 auto; white-space: nowrap; }
+          .gri-history-search { width: 100%; }
+          .gri-history-search > input { width: 100% !important; min-height: 44px; padding-left: 34px !important; }
           .gri-toast { left: 12px !important; right: 12px !important; top: 68px !important; max-width: none !important; }
-          .gri-table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+          .gri-table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 -2px; }
           .gri-table-scroll table { min-width: 680px; }
-          .gri-modal-overlay { padding: 10px !important; }
-          .gri-modal-card { max-height: 92dvh !important; padding: 1rem !important; overflow-y: auto; }
+          .gri-pagination { justify-content: center !important; }
+          .gri-modal-overlay { padding: 8px !important; align-items: flex-end !important; }
+          .gri-modal-card {
+            max-height: 92dvh !important;
+            padding: 0 0.95rem calc(1rem + env(safe-area-inset-bottom, 0px)) !important;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            border-radius: 16px !important;
+          }
+          .gri-modal-header {
+            position: sticky;
+            top: 0;
+            z-index: 2;
+            background: #FFF;
+            padding: 0.85rem 0 0.7rem !important;
+            margin: 0 0 10px !important;
+            border-bottom: 1px solid #F3F4F6;
+          }
+          .gri-modal-card video { max-height: 62dvh !important; }
+        }
+        @media (max-width: 380px) {
+          .gri-kpi-grid { grid-template-columns: minmax(0, 1fr) !important; }
         }
       `}</style>
 
@@ -1184,6 +1294,7 @@ export default function GarmentReturnInspectionPage() {
 
       {/* Page Header */}
       <header
+        className="gri-header"
         style={{
           display: 'flex',
           justifyContent: 'space-between',
@@ -1241,6 +1352,7 @@ export default function GarmentReturnInspectionPage() {
         ].map((kpi) => (
           <div
             key={kpi.label}
+            className="gri-kpi-card"
             style={{
               background: '#FFF',
               border: '1px solid #E5E7EB',
@@ -1249,13 +1361,14 @@ export default function GarmentReturnInspectionPage() {
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
+              gap: 8,
             }}
           >
-            <div>
+            <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: '0.78rem', color: '#6B7280', fontWeight: 600 }}>{kpi.label}</div>
-              <div style={{ fontSize: '1.5rem', fontWeight: 800, color: kpi.color, marginTop: 4 }}>{kpi.value || 0}</div>
+              <div className="gri-kpi-value" style={{ fontSize: '1.5rem', fontWeight: 800, color: kpi.color, marginTop: 4 }}>{kpi.value || 0}</div>
             </div>
-            <div style={{ width: 10, height: 36, borderRadius: 6, background: kpi.bg, border: `1px solid ${kpi.color}33` }} />
+            <div style={{ width: 10, height: 36, flexShrink: 0, borderRadius: 6, background: kpi.bg, border: `1px solid ${kpi.color}33` }} />
           </div>
         ))}
       </div>
@@ -1379,6 +1492,7 @@ export default function GarmentReturnInspectionPage() {
 
               {recording && (
                 <div
+                  className="gri-rec-badge"
                   style={{
                     position: 'absolute',
                     top: 12,
@@ -1467,6 +1581,7 @@ export default function GarmentReturnInspectionPage() {
                       <button
                         key={ord._id}
                         type="button"
+                        className="gri-chip-btn"
                         disabled={busy}
                         onClick={() => openOrSwitchOrderFromQr(ord.orderCode)}
                         style={{
@@ -1684,6 +1799,7 @@ export default function GarmentReturnInspectionPage() {
                           <button
                             key={u._id}
                             type="button"
+                            className="gri-chip-btn"
                             disabled={isDisabled}
                             title={
                               notInReturn
@@ -1761,7 +1877,7 @@ export default function GarmentReturnInspectionPage() {
                 )}
 
                 {/* Controls kết thúc đơn cuối / hủy phiên */}
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingTop: 10, borderTop: '1px solid #E5E7EB' }}>
+                <div className="gri-session-footer" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingTop: 10, borderTop: '1px solid #E5E7EB' }}>
                   <button
                     type="button"
                     disabled={busy}
@@ -1844,7 +1960,7 @@ export default function GarmentReturnInspectionPage() {
             </p>
           </div>
           {pendingReviews.length > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div className="gri-phase2-actions" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <button
                 type="button"
                 onClick={toggleSelectAllReady}
@@ -1936,6 +2052,7 @@ export default function GarmentReturnInspectionPage() {
               return (
                 <div
                   key={insp._id}
+                  className="gri-review-card"
                   style={{
                     border: `1.5px solid ${checked ? '#059669' : '#E5E7EB'}`,
                     borderRadius: 12,
@@ -1945,6 +2062,7 @@ export default function GarmentReturnInspectionPage() {
                 >
                   {/* Card Header */}
                   <div
+                    className="gri-card-header"
                     style={{
                       display: 'flex',
                       justifyContent: 'space-between',
@@ -2010,7 +2128,7 @@ export default function GarmentReturnInspectionPage() {
                       </span>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <div className="gri-card-actions" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       {videoReady ? (
                         <button
                           type="button"
@@ -2084,7 +2202,7 @@ export default function GarmentReturnInspectionPage() {
                       Chưa có mã vạch sản phẩm nào được quét cho đơn này (0/{expectedQty}). Nếu chốt ngay, đơn sẽ chuyển thành <strong>Đã hoàn – Không đạt</strong>.
                     </div>
                   ) : (
-                    <div className="gri-table-scroll" style={{ overflowX: 'auto', marginBottom: 10 }}>
+                    <div className="gri-unit-table-wrap" style={{ overflowX: 'auto', marginBottom: 10 }}>
                       {hasQtyIssue && (
                         <div
                           style={{
@@ -2101,7 +2219,7 @@ export default function GarmentReturnInspectionPage() {
                           Đơn này chỉ đổi/trả {expectedQty} sản phẩm nhưng đang có {unitsWithState.length} tem được quét. Vui lòng bấm <strong>Gỡ</strong> bớt tem thừa để đúng số lượng đổi/trả rồi mới chốt.
                         </div>
                       )}
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem', background: '#FFF', borderRadius: 8, overflow: 'hidden' }}>
+                      <table className="gri-unit-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem', background: '#FFF', borderRadius: 8, overflow: 'hidden' }}>
                         <thead>
                           <tr style={{ background: '#F3F4F6', textAlign: 'left', color: '#374151' }}>
                             <th style={{ padding: '8px 10px' }}>Mã vạch sản phẩm</th>
@@ -2117,18 +2235,18 @@ export default function GarmentReturnInspectionPage() {
                             const isDefect = u.disposition === 'QUARANTINE_DEFECT';
                             return (
                               <tr key={u.unitBarcode} style={{ borderTop: '1px solid #E5E7EB' }}>
-                                <td style={{ padding: '8px 10px', fontFamily: 'monospace', fontWeight: 700 }}>
+                                <td data-label="Mã vạch" style={{ padding: '8px 10px', fontFamily: 'monospace', fontWeight: 700 }}>
                                   {u.unitBarcode}
                                 </td>
-                                <td style={{ padding: '8px 10px' }}>
+                                <td data-label="Sản phẩm" style={{ padding: '8px 10px' }}>
                                   <div style={{ fontWeight: 600 }}>{u.skuCode}</div>
                                   <div style={{ fontSize: '0.76rem', color: '#6B7280' }}>
                                     {translateProductNameVi(u.productName)}{' '}
                                     {[u.color && `Màu ${translateColorVi(u.color)}`, u.size && `Cỡ ${u.size}`].filter(Boolean).join(' · ')}
                                   </div>
                                 </td>
-                                <td style={{ padding: '8px 10px' }}>
-                                  <div style={{ display: 'inline-flex', gap: 6 }}>
+                                <td data-label="Phân loại" style={{ padding: '8px 10px' }}>
+                                  <div className="gri-disposition-btns" style={{ display: 'inline-flex', gap: 6 }}>
                                     <button
                                       type="button"
                                       onClick={() =>
@@ -2173,7 +2291,7 @@ export default function GarmentReturnInspectionPage() {
                                     </button>
                                   </div>
                                 </td>
-                                <td style={{ padding: '8px 10px' }}>
+                                <td data-label="Tình trạng" style={{ padding: '8px 10px' }}>
                                   <select
                                     value={u.condition || 'GOOD_INTACT'}
                                     onChange={(e) => {
@@ -2198,7 +2316,7 @@ export default function GarmentReturnInspectionPage() {
                                     ))}
                                   </select>
                                 </td>
-                                <td style={{ padding: '8px 10px' }}>
+                                <td data-label="Ghi chú" style={{ padding: '8px 10px' }}>
                                   <input
                                     value={u.note || ''}
                                     onChange={(e) =>
@@ -2215,7 +2333,7 @@ export default function GarmentReturnInspectionPage() {
                                     }}
                                   />
                                 </td>
-                                <td style={{ padding: '8px 10px', textAlign: 'right' }}>
+                                <td data-label="Thao tác" style={{ padding: '8px 10px', textAlign: 'right' }}>
                                   <button
                                     type="button"
                                     disabled={busy || finalizingBatch}
@@ -2283,7 +2401,8 @@ export default function GarmentReturnInspectionPage() {
           <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#111827' }}>
             Lịch sử kiểm định hàng hoàn/trả ({stats.totalCount})
           </h2>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <div className="gri-history-filters" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div className="gri-history-tabs" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             {[
               { key: 'ALL', label: 'Tất cả' },
               { key: 'PASSED', label: 'Đã hoàn – Đạt kiểm định' },
@@ -2293,6 +2412,7 @@ export default function GarmentReturnInspectionPage() {
               <button
                 key={tab.key}
                 type="button"
+                className="gri-chip-btn"
                 onClick={() => {
                   setResultFilter(tab.key);
                   setPage(1);
@@ -2311,9 +2431,10 @@ export default function GarmentReturnInspectionPage() {
                 {tab.label}
               </button>
             ))}
+            </div>
 
-            <div style={{ position: 'relative' }}>
-              <Search size={14} style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: '#9CA3AF' }} />
+            <div className="gri-history-search" style={{ position: 'relative' }}>
+              <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#9CA3AF' }} />
               <input
                 value={tableSearch}
                 onChange={(e) => setTableSearch(e.target.value)}
@@ -2325,7 +2446,7 @@ export default function GarmentReturnInspectionPage() {
                 }}
                 placeholder="Tìm mã đơn / mã biên bản / số điện thoại..."
                 style={{
-                  padding: '5px 10px 5px 28px',
+                  padding: '5px 10px 5px 30px',
                   borderRadius: 8,
                   border: '1px solid #D1D5DB',
                   fontSize: '0.82rem',
@@ -2463,7 +2584,7 @@ export default function GarmentReturnInspectionPage() {
         </div>
 
         {totalPages > 1 && (
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
+          <div className="gri-pagination" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
             <button
               type="button"
               disabled={page <= 1}
@@ -2514,10 +2635,12 @@ export default function GarmentReturnInspectionPage() {
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <div className="gri-modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 8 }}>
               <strong style={{ fontSize: '1rem' }}>{videoModal.title}</strong>
               <button
                 type="button"
+                className="gri-icon-btn"
+                aria-label="Đóng video"
                 onClick={() => setVideoModal(null)}
                 style={{ border: 'none', background: 'none', cursor: 'pointer' }}
               >
@@ -2527,7 +2650,7 @@ export default function GarmentReturnInspectionPage() {
             {videoModal.loading && <div style={{ padding: '2rem', textAlign: 'center' }}>Đang tải video từ hệ thống...</div>}
             {videoModal.error && <div style={{ padding: '1rem', color: '#DC2626' }}>{videoModal.error}</div>}
             {!videoModal.loading && videoModal.url && (
-              <video controls autoPlay src={videoModal.url} style={{ width: '100%', maxHeight: 520, borderRadius: 8, background: '#000' }} />
+              <video controls autoPlay playsInline src={videoModal.url} style={{ width: '100%', maxHeight: 520, borderRadius: 8, background: '#000' }} />
             )}
           </div>
         </div>
@@ -2562,16 +2685,16 @@ export default function GarmentReturnInspectionPage() {
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <div>
-                <h3 style={{ margin: 0 }}>
+            <div className="gri-modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 8 }}>
+              <div style={{ minWidth: 0 }}>
+                <h3 style={{ margin: 0, fontSize: '1rem' }}>
                   Chi tiết biên bản {viewingInspection.inspectionCode} — {viewingInspection.orderCode}
                 </h3>
                 <div style={{ fontSize: '0.82rem', color: '#6B7280', marginTop: 2 }}>
                   Kiểm tra lúc {formatDateTime(viewingInspection.inspectedAt)}
                 </div>
               </div>
-              <button type="button" onClick={() => setViewingInspection(null)} style={{ border: 'none', background: 'none', cursor: 'pointer' }}>
+              <button type="button" className="gri-icon-btn" aria-label="Đóng chi tiết" onClick={() => setViewingInspection(null)} style={{ border: 'none', background: 'none', cursor: 'pointer' }}>
                 <X size={20} />
               </button>
             </div>
