@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
+import { Printer } from 'lucide-react';
 import { formatNumber } from '../../utils/warehouseFormat';
 import { productService } from '../../services/productService';
 import { materialInboundService } from '../../services/materialInboundService';
+import { warehouseLayoutService } from '../../services/warehouseLayoutService';
+import { writeLocationLabel, writeLocationLabels } from '../../utils/locationLabelPrint';
+import { toastError } from '../../utils/globalToast';
 import { materialUnitLabel } from '../../utils/materialUnits';
 
 /** Số lượng có thể là số lẻ (mét, kilôgam). */
@@ -43,19 +47,118 @@ function usePlacements(request, inbound, finished) {
   return state;
 }
 
-/** Thành phẩm: mọi ô quản lý đã chọn cho từng SKU kèm tiến độ xếp kệ. */
+/** Thành phẩm: mọi ô quản lý đã chọn cho từng SKU kèm tiến độ xếp kệ và nút in mã kệ. */
 function FinishedPlacements({ detail, skuCodes }) {
+  const [printingKey, setPrintingKey] = useState('');
   const rows = detail.progress.flatMap((item) => item.rows.map((row) => ({ ...row, skuId: item.skuId })));
   const unallocated = detail.progress.filter((item) => item.unallocated > 0);
+  const uniqueBinIds = [...new Set(rows.map((row) => String(row.location?._id || row.location?.id || '')).filter(Boolean))];
+
+  const printOneLocation = async (location) => {
+    const binId = String(location?._id || location?.id || '');
+    if (!binId || printingKey) return;
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      toastError('Trình duyệt đã chặn cửa sổ in tem mã kệ.');
+      return;
+    }
+    printWindow.document.write('<p>Đang chuẩn bị tem mã kệ...</p>');
+    setPrintingKey(binId);
+    try {
+      const [label, qrImage] = await Promise.all([
+        warehouseLayoutService.label(binId),
+        warehouseLayoutService.labelQrImage(binId),
+      ]);
+      if (!(qrImage instanceof Blob)) throw new Error('Không tải được ảnh QR vị trí.');
+      const imageUrl = URL.createObjectURL(qrImage);
+      try {
+        await warehouseLayoutService.printIntent(binId).catch(() => {});
+        writeLocationLabel(printWindow, { ...label.data.bin, imageUrl });
+        printWindow.onload = () => printWindow.print();
+        printWindow.onafterprint = () => URL.revokeObjectURL(imageUrl);
+      } catch (err) {
+        URL.revokeObjectURL(imageUrl);
+        throw err;
+      }
+    } catch (err) {
+      printWindow.close();
+      toastError(err?.response?.data?.message || err?.message || 'Không in được tem mã kệ.');
+    } finally {
+      setPrintingKey('');
+    }
+  };
+
+  const printAllLocations = async () => {
+    if (!uniqueBinIds.length || printingKey) return;
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      toastError('Trình duyệt đã chặn cửa sổ in tem mã kệ.');
+      return;
+    }
+    printWindow.document.write('<p>Đang chuẩn bị danh sách tem mã kệ...</p>');
+    setPrintingKey('ALL');
+    const imageUrls = [];
+    try {
+      const labels = [];
+      for (const binId of uniqueBinIds) {
+        const [label, qrImage] = await Promise.all([
+          warehouseLayoutService.label(binId),
+          warehouseLayoutService.labelQrImage(binId),
+        ]);
+        if (!(qrImage instanceof Blob)) throw new Error('Không tải được ảnh QR vị trí.');
+        const imageUrl = URL.createObjectURL(qrImage);
+        imageUrls.push(imageUrl);
+        await warehouseLayoutService.printIntent(binId).catch(() => {});
+        labels.push({ ...label.data.bin, imageUrl });
+      }
+      writeLocationLabels(printWindow, labels);
+      printWindow.onload = () => printWindow.print();
+      printWindow.onafterprint = () => imageUrls.forEach(URL.revokeObjectURL);
+    } catch (err) {
+      printWindow.close();
+      imageUrls.forEach(URL.revokeObjectURL);
+      toastError(err?.response?.data?.message || err?.message || 'Không in được danh sách tem mã kệ.');
+    } finally {
+      setPrintingKey('');
+    }
+  };
+
   return <>
-    <p>Phiếu nhập {detail.document?.documentCode || '—'}</p>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: '.5rem' }}>
+      <p style={{ margin: 0 }}>Phiếu nhập {detail.document?.documentCode || '—'}</p>
+      {uniqueBinIds.length > 1 && (
+        <button
+          type="button"
+          className="btn-ara-secondary"
+          disabled={Boolean(printingKey)}
+          onClick={printAllLocations}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '.35rem .75rem', fontSize: '.85rem' }}
+        >
+          <Printer size={15} /> {printingKey === 'ALL' ? 'Đang chuẩn bị...' : `In tất cả mã kệ (${uniqueBinIds.length})`}
+        </button>
+      )}
+    </div>
     {rows.length > 0 && <div className="product-table-scroll"><table className="product-table">
-      <thead><tr><th>SKU</th><th>Vị trí đã chọn</th><th>Phân bổ</th><th>Đã xếp</th><th>Chờ xếp</th></tr></thead>
-      <tbody>{rows.map((row, index) => <tr key={`${row.allocationCode}-${row.skuId}-${index}`}>
-        <td>{skuCodes.get(row.skuId) || row.skuId}</td>
-        <td>{locationText(row.location)}</td>
-        <td>{row.allocated}</td><td>{row.placed}</td><td>{row.pending}</td>
-      </tr>)}</tbody></table></div>}
+      <thead><tr><th>SKU</th><th>Vị trí đã chọn</th><th>Phân bổ</th><th>Đã xếp</th><th>Chờ xếp</th><th>In mã kệ</th></tr></thead>
+      <tbody>{rows.map((row, index) => {
+        const binId = String(row.location?._id || row.location?.id || '');
+        return <tr key={`${row.allocationCode}-${row.skuId}-${index}`}>
+          <td>{skuCodes.get(row.skuId) || row.skuId}</td>
+          <td>{locationText(row.location)}</td>
+          <td>{row.allocated}</td><td>{row.placed}</td><td>{row.pending}</td>
+          <td>
+            <button
+              type="button"
+              className="btn-ara-secondary"
+              disabled={!binId || Boolean(printingKey)}
+              onClick={() => printOneLocation(row.location)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '.3rem .65rem', fontSize: '.82rem', whiteSpace: 'nowrap' }}
+            >
+              <Printer size={14} /> {printingKey === binId ? 'Đang tải...' : 'In mã kệ'}
+            </button>
+          </td>
+        </tr>;
+      })}</tbody></table></div>}
     {!rows.length && <p>Quản lý kho chưa phân bổ vị trí cho phiếu này.</p>}
     {unallocated.map((item) => <p key={`un-${item.skuId}`}>
       {skuCodes.get(item.skuId) || item.skuId}: còn {item.unallocated} chiếc chưa phân bổ vị trí.</p>)}

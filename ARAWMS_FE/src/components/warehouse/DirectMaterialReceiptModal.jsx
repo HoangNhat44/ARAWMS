@@ -3,7 +3,10 @@
  * Mô tả: UC-062, UC-061, UC-057 - Nhận hàng mua trực tiếp và hàng giao theo yêu cầu của kỹ thuật qua luồng chung: nhập tồn, in tem và phân bổ kệ.
  */
 import { useEffect, useRef, useState } from 'react';
+import { Printer } from 'lucide-react';
 import { materialInboundService as api } from '../../services/materialInboundService';
+import { warehouseLayoutService } from '../../services/warehouseLayoutService';
+import { writeLocationLabel } from '../../utils/locationLabelPrint';
 import { MATERIAL_UNIT_OPTIONS, isFractionalMaterialUnit, materialUnitLabel } from '../../utils/materialUnits';
 import { toId as id } from '../../utils/warehouseFormat';
 import MaterialImageThumb from '../common/MaterialImageThumb';
@@ -15,7 +18,7 @@ import {
   validateFabricGsm,
   validateFabricWidthCm,
 } from '../../utils/fabricSpecValidation';
-import { toastWarning } from '../../utils/globalToast';
+import { toastError, toastWarning } from '../../utils/globalToast';
 
 const field = { width: '100%', padding: '10px', border: '1px solid #ded0bf', borderRadius: 8, background: '#fff' };
 const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 14 };
@@ -173,7 +176,42 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
   const [detailLabel, setDetailLabel] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [printingBinId, setPrintingBinId] = useState('');
   const [discrepancyReason, setDiscrepancyReason] = useState('');
+
+  const printBinLabel = async (binId) => {
+    const targetId = String(binId || '');
+    if (!targetId || printingBinId) return;
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      toastError('Trình duyệt đã chặn cửa sổ in tem mã kệ.');
+      return;
+    }
+    printWindow.document.write('<p>Đang chuẩn bị tem mã kệ...</p>');
+    setPrintingBinId(targetId);
+    try {
+      const [label, qrImage] = await Promise.all([
+        warehouseLayoutService.label(targetId),
+        warehouseLayoutService.labelQrImage(targetId),
+      ]);
+      if (!(qrImage instanceof Blob)) throw new Error('Không tải được ảnh QR vị trí.');
+      const imageUrl = URL.createObjectURL(qrImage);
+      try {
+        await warehouseLayoutService.printIntent(targetId).catch(() => {});
+        writeLocationLabel(printWindow, { ...label.data.bin, imageUrl });
+        printWindow.onload = () => printWindow.print();
+        printWindow.onafterprint = () => URL.revokeObjectURL(imageUrl);
+      } catch (err) {
+        URL.revokeObjectURL(imageUrl);
+        throw err;
+      }
+    } catch (err) {
+      printWindow.close();
+      toastError(err?.response?.data?.message || err?.message || 'Không in được tem mã kệ.');
+    } finally {
+      setPrintingBinId('');
+    }
+  };
   const [notice, setNotice] = useState('');
   const [materialSearch, setMaterialSearch] = useState('');
   const [newMaterialOpen, setNewMaterialOpen] = useState(false);
@@ -679,11 +717,11 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
                   {!requestMode && <label>Kết quả<select style={field} value={roll.quality || ''} disabled={locked} onChange={(event) =>
                     changeRoll(index, rollIndex, { quality: event.target.value, locationId: '' })}>
                     <option value="">Chưa kiểm tra</option><option value="ACCEPTED">Đạt</option><option value="REJECTED">Không đạt</option></select></label>}
-                  <label>Vị trí dự kiến<select style={field} value={id(roll.locationId)} disabled={locked} onChange={(event) => changeRoll(index, rollIndex, { locationId: event.target.value })}>
+                  <label>Vị trí dự kiến<div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><select style={{ ...field, flex: 1, minWidth: 0 }} value={id(roll.locationId)} disabled={locked} onChange={(event) => changeRoll(index, rollIndex, { locationId: event.target.value })}>
                     <option value="">Chọn ô</option>{rackOptionGroups(roll.quality === 'REJECTED' ? eligibleQuarantine : eligibleBins)
                       .map((group) => <optgroup key={`${group.rackCode}:${group.rackName}`} label={`Kệ ${group.rackCode} · ${group.rackName}`}>
                         {group.locations.map((item) => <option key={id(item)} value={id(item)}>{rackBinOptionLabel(item, material.unit)}</option>)}
-                      </optgroup>)}</select></label>
+                      </optgroup>)}</select><button type="button" className="btn-ara-secondary" disabled={!id(roll.locationId) || Boolean(printingBinId)} onClick={() => printBinLabel(id(roll.locationId))} title="In tem QR mã kệ đã chọn" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap', flexShrink: 0, padding: '9px 10px' }}><Printer size={14} /> {printingBinId === id(roll.locationId) ? 'Đang tải...' : 'In mã kệ'}</button></div></label>
                   {roll.quality === 'REJECTED' && <label>Lý do không đạt<input style={field} disabled={locked}
                     value={roll.defectReason || ''} onChange={(event) => changeRoll(index, rollIndex, { defectReason: event.target.value })} /></label>}
                   {!locked && !requestMode && line.rolls.length > 1 && <button type="button" onClick={() => {
@@ -694,25 +732,31 @@ export default function DirectMaterialReceiptModal({ target, options, user, onCl
                   rolls: [...line.rolls,
                   { clientLineId: crypto.randomUUID(), widthCm: material.widthCm || '', lengthMeters: '', quality: '', locationId: '' }]
                 })}>+ Thêm cây vải</button>}
-              </> : <>{line.lots.filter((lot) => requestMode || lot.quality === 'ACCEPTED').map((lot, lotIndex) => <label key={lot.clientLineId}>
-                {requestMode ? `Vị trí dự kiến · lô ${lot.supplierLotCode || lotIndex + 1} · ${lot.countedQty} ${materialUnitLabel(material.unit)}` : `Vị trí dự kiến trong Khu ${receiving?.zoneCode || 'nguyên phụ liệu'}`}<select style={field} disabled={locked}
-                  value={id(lot.allocations?.[0]?.locationId)} onChange={(event) => changeLine(index, {
+              </> : <>{line.lots.filter((lot) => requestMode || lot.quality === 'ACCEPTED').map((lot, lotIndex) => {
+                const selectedBinId = id(lot.allocations?.[0]?.locationId);
+                return <label key={lot.clientLineId}>
+                {requestMode ? `Vị trí dự kiến · lô ${lot.supplierLotCode || lotIndex + 1} · ${lot.countedQty} ${materialUnitLabel(material.unit)}` : `Vị trí dự kiến trong Khu ${receiving?.zoneCode || 'nguyên phụ liệu'}`}<div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><select style={{ ...field, flex: 1, minWidth: 0 }} disabled={locked}
+                  value={selectedBinId} onChange={(event) => changeLine(index, {
                     lots: line.lots.map((item) => item.clientLineId === lot.clientLineId
                       ? { ...item, allocations: [{ locationId: event.target.value, quantity: item.countedQty }] } : item)
                   })}>
                   <option value="">Chọn ô lưu trữ</option>{rackOptionGroups(eligibleBins).map((group) =>
                     <optgroup key={`${group.rackCode}:${group.rackName}`} label={`Kệ ${group.rackCode} · ${group.rackName}`}>
                       {group.locations.map((item) => <option key={id(item)} value={id(item)}>{rackBinOptionLabel(item, material.unit)}</option>)}
-                    </optgroup>)}</select></label>)}
+                    </optgroup>)}</select><button type="button" className="btn-ara-secondary" disabled={!selectedBinId || Boolean(printingBinId)} onClick={() => printBinLabel(selectedBinId)} title="In tem QR mã kệ đã chọn" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap', flexShrink: 0, padding: '9px 10px' }}><Printer size={14} /> {printingBinId === selectedBinId ? 'Đang tải...' : 'In mã kệ'}</button></div></label>;
+              })}
                 {qty(line.rejectedQty) > 0 && <><label>Lý do không đạt<input style={field} disabled={locked} value={line.defectReason || ''}
                   onChange={(event) => changeLine(index, { defectReason: event.target.value })} /></label>
-                  <label>Ô cách ly<select style={field} disabled={locked}
-                    value={id(line.lots.find((lot) => lot.quality === 'REJECTED')?.allocations?.[0]?.locationId)}
-                    onChange={(event) => changeLine(index, {
-                      lots: line.lots.map((lot) => lot.quality === 'REJECTED'
-                        ? { ...lot, allocations: [{ locationId: event.target.value, quantity: lot.countedQty }] } : lot)
-                    })}>
-                    <option value="">Chọn ô cách ly</option>{eligibleQuarantine.map((item) => <option key={id(item)} value={id(item)}>{item.locationCode}</option>)}</select></label></>}
+                  {(() => {
+                    const rejectedBinId = id(line.lots.find((lot) => lot.quality === 'REJECTED')?.allocations?.[0]?.locationId);
+                    return <label>Ô cách ly<div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><select style={{ ...field, flex: 1, minWidth: 0 }} disabled={locked}
+                      value={rejectedBinId}
+                      onChange={(event) => changeLine(index, {
+                        lots: line.lots.map((lot) => lot.quality === 'REJECTED'
+                          ? { ...lot, allocations: [{ locationId: event.target.value, quantity: lot.countedQty }] } : lot)
+                      })}>
+                      <option value="">Chọn ô cách ly</option>{eligibleQuarantine.map((item) => <option key={id(item)} value={id(item)}>{item.locationCode}</option>)}</select><button type="button" className="btn-ara-secondary" disabled={!rejectedBinId || Boolean(printingBinId)} onClick={() => printBinLabel(rejectedBinId)} title="In tem QR mã kệ cách ly đã chọn" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap', flexShrink: 0, padding: '9px 10px' }}><Printer size={14} /> {printingBinId === rejectedBinId ? 'Đang tải...' : 'In mã kệ'}</button></div></label>;
+                  })()}</>}
               </>}
             </div>;
           })}
