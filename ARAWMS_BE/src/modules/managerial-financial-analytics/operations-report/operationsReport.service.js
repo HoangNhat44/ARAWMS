@@ -1,0 +1,163 @@
+/* Người thực hiện: Nguyễn Ngọc Huy-HE171157 | Ngày: 2-11-2026
+ * Report 3 — UC-009, UC-103, UC-104, UC-114. Báo cáo bán hàng theo kỳ, nguồn nhập, tồn hiện tại và công nợ.
+ * Tách dữ liệu theo kỳ khỏi ảnh chụp vận hành tại thời điểm truy vấn.
+ */
+import mongoose from 'mongoose';
+import { httpError } from '../../../common/utils/httpError.js';
+import { defectQtyBySku } from '../../../common/services/defectStock.js';
+import { channels, paymentStatusOf, salesChannelOf, salesReportScope } from './salesReportScope.js';
+
+/** Quy giá trị thiếu hoặc không chuyển được sang số về 0 khi tổng hợp chỉ số báo cáo. */
+export const num = (v) => Number(v) || 0;
+/** Cộng giá trị do callback lấy từ từng dòng sau khi chuyển về số. */
+export const sum = (rows, fn) => rows.reduce((a, r) => a + num(fn(r)), 0);
+const active = { isDeleted: { $ne: true } };
+// Đọc collection thật trên kết nối MongoDB đang dùng; mọi truy vấn mặc định loại bản ghi xóa mềm.
+// projection giới hạn trường cần đọc ở những truy vấn chỉ dùng ID hoặc thông tin tóm tắt.
+/** Đọc dữ liệu collection, mặc định bỏ bản ghi xóa mềm và cho bên gọi chọn trường cần lấy. */
+export const read = (name, filter = {}, projection) => mongoose.connection.collection(name).find({ ...active, ...filter }, { projection }).toArray();
+// UC-009/UC-104: Ngày Việt Nam, khoảng kết thúc mở; kiểm tra ngày thực, tối đa một năm mỗi kỳ.
+/** Kiểm tra khoảng ngày rồi tạo mốc truy vấn UTC+7. Dùng mốc đầu ngày hôm sau làm cận trên để lấy trọn ngày kết thúc. */
+export function period(from, to) {
+  const valid = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
+  if (!valid(from) || !valid(to) || to < from || Date.parse(to) - Date.parse(from) >= 366 * 86400000) throw httpError(400, 'Chọn khoảng ngày hợp lệ, tối đa 366 ngày.');
+  // Khoảng [đầu ngày from, đầu ngày sau to) theo UTC+7 bao gồm trọn ngày kết thúc.
+  return { $gte: new Date(`${from}T00:00:00+07:00`), $lt: new Date(Date.parse(`${to}T00:00:00+07:00`) + 86400000) };
+}
+// Ngoại lệ chia cho 0: Khi kỳ đối chiếu có giá trị bằng 0 thì trả về null thay vì Infinity/NaN
+// để FE hiển thị "—" (chưa đủ cơ sở so sánh) thay vì làm hỏng biểu đồ và KPI.
+export const percent = (current, previous) => previous === 0 ? null : (current - previous) / Math.abs(previous) * 100;
+/** Lấy ngày báo cáo hiện tại ở múi giờ Việt Nam theo dạng YYYY-MM-DD. */
+export const ownerToday = (now = new Date()) => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(now);
+
+// Kiểm tra khoảng gốc rồi giới hạn thống kê ở ngày Việt Nam hiện tại.
+// Khoảng hoàn toàn trong tương lai trả về tập rỗng.
+/** Giới hạn dữ liệu đến hôm nay. Kỳ hoàn toàn trong tương lai nhận khoảng truy vấn rỗng. */
+export function reportPeriod(from, to, today = ownerToday()) {
+  period(from, to);
+  return { to: to < today ? to : today, range: from > today
+    ? { $gte: new Date(`${from}T00:00:00+07:00`), $lt: new Date(`${from}T00:00:00+07:00`) }
+    : period(from, to < today ? to : today) };
+}
+// Ghép phiếu hoàn với đơn gốc ngay ở MongoDB. Đơn có thể được đóng gói ở kỳ trước.
+/** Lấy đơn và hồ sơ hoàn theo mốc ghi nhận của mỗi loại. Áp dụng bộ lọc bán hàng cho đơn gốc của hồ sơ hoàn. */
+export async function readSalesPeriod(range, scope) {
+  const [orders, returns] = await Promise.all([
+    read('sales_orders', { ...scope, $or: [
+      { 'warehouseFulfillment.packedAt': range },
+      { 'warehouseFulfillment.packedAt': null, createdAt: range },
+    ] }, {
+      salesChannel: 1, channel: 1, sourceDetails: 1, conversationId: 1, paymentStatus: 1,
+      status: 1, createdAt: 1, financialSummary: 1, 'warehouseFulfillment.packedAt': 1,
+      'warehouseFulfillment.deliveredAt': 1, deliveredAt: 1, expectedDeliveryAt: 1,
+    }),
+    mongoose.connection.collection('return_requests').aggregate([
+      { $match: { ...active, $or: [
+        { 'financialAccounting.approvedAt': range },
+        { 'financialAccounting.approvedAt': null, createdAt: range },
+      ] } },
+      { $lookup: {
+        from: 'sales_orders', localField: 'originalOrderId', foreignField: '_id', as: 'originalOrder',
+        pipeline: [{ $match: { ...active, ...scope } }, {
+          $project: { salesChannel: 1, channel: 1, sourceDetails: 1, conversationId: 1 },
+        }],
+      } },
+      ...(Object.keys(scope).length ? [{ $match: { 'originalOrder.0': { $exists: true } } }] : []),
+      { $project: { status: 1, reasonCode: 1, financialAccounting: 1, createdAt: 1, originalOrder: { $first: '$originalOrder' } } },
+    ]).toArray(),
+  ]);
+  return { orders, returns };
+}
+// UC-104: Doanh thu ghi nhận khi đóng gói, trừ giá trị hàng trả được duyệt trong kỳ; thanh toán đếm theo trường riêng.
+/** Tổng hợp doanh thu, giá trị đơn và tình trạng thanh toán theo kênh. Chỉ trừ giá trị hàng hoàn đã được duyệt hoặc hoàn tất. */
+export function salesSummary(orders, returns) {
+  const refundsByChannel = new Map();
+  for (const request of returns) {
+    if (!['ACCOUNTANT_APPROVED', 'COMPLETED'].includes(request.status)) continue;
+    const channel = salesChannelOf(request.originalOrder || {});
+    refundsByChannel.set(channel, (refundsByChannel.get(channel) || 0) + num(request.financialAccounting?.returnedMerchandiseValue));
+  }
+  // Gom từng nguồn bán. Tiền hàng chỉ ghi nhận với đơn đã đóng gói và không ở trạng thái hủy.
+  const grouped = channels.map((channel) => {
+    const rows = orders.filter((o) => salesChannelOf(o) === channel);
+    // Tổng giá trị đơn lấy totalOrderAmount của đơn chưa hủy (đã gồm giảm giá/phí vận chuyển).
+    // Giữ riêng revenue vì doanh thu sau hoàn và tổng giá trị đơn là hai chỉ số khác nhau.
+    const grossRevenue = sum(rows.filter((r) => r.warehouseFulfillment?.packedAt && r.status !== 'CANCELLED'), (o) => num(o.financialSummary?.itemsSubtotal) - num(o.financialSummary?.discountAmount));
+    const refunded = refundsByChannel.get(channel) || 0;
+    return { channel, orders: rows.length, orderValue: sum(rows.filter((o) => o.status !== 'CANCELLED'), (o) => o.financialSummary?.totalOrderAmount),
+      grossRevenue, refunded, revenue: grossRevenue - refunded,
+      paid: rows.filter((o) => paymentStatusOf(o) === 'PAID').length, unpaid: rows.filter((o) => ['UNPAID', 'PARTIAL'].includes(paymentStatusOf(o))).length,
+      unknownPayment: rows.filter((o) => paymentStatusOf(o) === 'UNKNOWN').length, shipping: sum(rows.filter((o) => o.status !== 'CANCELLED'), (o) => o.financialSummary?.shippingFee),
+      late: rows.filter((o) => o.expectedDeliveryAt && new Date(o.deliveredAt || o.warehouseFulfillment?.deliveredAt || Date.now()) > new Date(o.expectedDeliveryAt) && o.status !== 'CANCELLED').length };
+  });
+  // Chỉ trừ giá trị hàng hoàn đã được kế toán duyệt/hoàn tất; phí vận chuyển là chỉ số riêng.
+  const refunded = sum(grouped, (r) => r.refunded);
+  return { channels: grouped, orderValue: sum(grouped, (r) => r.orderValue), revenue: sum(grouped, (r) => r.revenue), refunded, orders: orders.length, returns: returns.length,
+    shipping: sum(grouped, (r) => r.shipping), paid: sum(grouped, (r) => r.paid), unpaid: sum(grouped, (r) => r.unpaid),
+    returnReasons: ['CUSTOMER_REFUSED', 'INVALID_ORDER', 'PRODUCT_DEFECT', 'OTHER', 'UNKNOWN'].map((reason) => ({ reason, count: returns.filter((r) => (r.reasonCode || 'UNKNOWN') === reason).length })),
+    returnStatuses: ['REQUESTED', 'UNBOXED_INSPECTED', 'ACCOUNTANT_APPROVED', 'COMPLETED', 'REJECTED'].map((status) => ({ status, count: returns.filter((r) => r.status === status).length })) };
+}
+/**
+ * Nguồn dữ liệu chính của Tổng quan/Báo cáo doanh thu và các danh sách nhập, tồn kho.
+ * sales_orders + return_requests: chỉ số bán hàng theo kỳ; raw_materials + skus: tồn hiện tại.
+ * material_inbound_plans + supplier_contracts + suppliers: kế hoạch nhập và thông tin hợp đồng.
+ * inventory_transactions: số nhập/xuất đã ghi sổ, khác với số lượng mới kiểm hàng đạt.
+ */
+export async function operationsReport(query) {
+  if (query.scope && !['all', 'period'].includes(query.scope)) throw httpError(400, 'Phạm vi không hợp lệ.');
+  const today = ownerToday();
+  const range = period(query.from, query.to);
+  const { range: salesRange } = reportPeriod(query.from, query.to, today);
+  const { range: previousRange } = reportPeriod(query.compareFrom, query.compareTo, today);
+  const salesScope = salesReportScope(query);
+  // Các truy vấn độc lập chạy song song; đọc cả kỳ đang xem và kỳ đối chiếu để dùng cùng công thức.
+  const [current, old, materials, skus, plans, contracts, suppliers, sessions, movements, employees] = await Promise.all([
+    readSalesPeriod(salesRange, salesScope), readSalesPeriod(previousRange, salesScope),
+    read('raw_materials'), read('skus'), read('material_inbound_plans', query.scope === 'all' ? {} : { scheduledDeliveryDate: range }), read('supplier_contracts'), read('suppliers'),
+    read('stocktake_sessions', { createdAt: range }), read('inventory_transactions', { createdAt: range }),
+    read('users', { status: 'ACTIVE', roleCode: { $ne: 'OWNER' } }, { fullName: 1, employeeCode: 1 }),
+  ]);
+  // Defective finished goods are counted per unit (ProductUnit), not stored on the SKU.
+  const defectBySku = await defectQtyBySku();
+  const sales = salesSummary(current.orders, current.returns); const previous = salesSummary(old.orders, old.returns);
+  // Tạo bảng tra theo ObjectId để ghép tên nhà cung cấp/nguyên liệu mà không truy vấn riêng từng dòng.
+  const supplierMap = new Map(suppliers.map((r) => [String(r._id), r])); const contractMap = new Map(contracts.map((r) => [String(r._id), r]));
+  const materialMap = new Map(materials.map((r) => [String(r._id), r]));
+  // Phản hồi 3/4: Nhập trễ kế hoạch từ tháng trước vẫn xuất hiện trong tháng thực nhập.
+  const periodTickets = await read('material_tickets', { _id: { $in: movements.filter((m) => m.referenceModel === 'MaterialTicket' && m.transactionType === 'INBOUND_PUTAWAY').map((m) => m.referenceId) }, ticketType: 'INBOUND_FROM_PLAN' });
+  const extraPlans = await read('material_inbound_plans', { _id: { $in: periodTickets.map((t) => t.inboundPlanId).filter(Boolean), $nin: plans.map((p) => p._id) } });
+  plans.push(...extraPlans);
+  const tickets = await read('material_tickets', { inboundPlanId: { $in: plans.map((p) => p._id) }, ticketType: 'INBOUND_FROM_PLAN' });
+  const ticketMap = new Map(tickets.map((t) => [String(t._id), String(t.inboundPlanId)]));
+  const allReceipts = await read('inventory_transactions', { referenceId: { $in: tickets.map((t) => t._id) }, referenceModel: 'MaterialTicket', transactionType: 'INBOUND_PUTAWAY' });
+  // Chỉ cộng lượng đã ghi sổ cho đúng kế hoạch và mã nguyên liệu của dòng đang tổng hợp.
+  const receiptQty = (rows, p, item) => sum(rows.filter((m) => ticketMap.get(String(m.referenceId)) === String(p._id) && String(m.rawMaterialId) === String(item.rawMaterialId)), (m) => m.quantityChange);
+  // Phản hồi 3: Tiền hợp đồng chỉ cộng một lần dù có nhiều đợt nhập. Lượng đã nhập lấy sổ kho, không lấy số kiểm đạt.
+  const purchases = plans.flatMap((p) => (p.expectedItems?.length ? p.expectedItems : [{}]).map((item) => {
+    const contract = contractMap.get(String(p.contractId)); const material = materialMap.get(String(item.rawMaterialId));
+    return { id: `${p._id}-${item.rawMaterialId}`, planCode: p.planCode, contractCode: contract?.contractCode || 'Chưa rõ hợp đồng', status: p.status, supplier: supplierMap.get(String(p.supplierId))?.supplierName || 'Chưa rõ nhà cung cấp',
+      material: material?.materialName || 'Chưa có dòng nguyên liệu', unit: material?.unit, planned: num(item.plannedQty), verified: num(item.actualVerifiedPassedQty),
+      received: receiptQty(allReceipts.filter((m) => m.createdAt >= range.$gte && m.createdAt < range.$lt), p, item), totalReceived: receiptQty(allReceipts, p, item),
+      unitPrice: contract?.contractedMaterials?.find((r) => String(r.rawMaterialId) === String(item.rawMaterialId))?.unitPrice ?? null,
+      planId: String(p._id), revision: p.assignmentRevision || 0,
+      buyer: employees.find((r) => String(r._id) === String(p.assignedBuyerId || p.createdByAccountantId))?.fullName || 'Chưa phân công',
+      receiver: employees.find((r) => String(r._id) === String(p.assignedReceiverId))?.fullName || 'Chưa phân công', scheduledDeliveryDate: p.scheduledDeliveryDate };
+  }));
+  const debts = contracts.filter((c) => query.scope !== 'period' || (c.createdAt >= range.$gte && c.createdAt < range.$lt) || plans.some((p) => String(p.contractId) === String(c._id))).map((c) => ({ id: String(c._id), code: c.contractCode, status: c.status, planCount: plans.filter((p) => String(p.contractId) === String(c._id)).length, supplier: supplierMap.get(String(c.supplierId))?.supplierName || 'Chưa rõ nhà cung cấp', total: num(c.totalContractAmount), paid: num(c.totalPaidAmount), debt: Math.max(0, num(c.totalContractAmount) - num(c.totalPaidAmount)) }));
+  // [BR: GBR-16] Số lượng hàng lỗi nằm riêng ở chỉ số cách ly. Tồn khả dụng lấy tồn dùng được trừ giữ chỗ.
+  const inventory = [...materials.map((r) => ({ id: String(r._id), code: r.materialCode, name: r.materialName, type: 'RAW_MATERIAL', unit: r.unit, onHand: num(r.onHandQty), reserved: num(r.reservedQty), available: num(r.onHandQty) - num(r.reservedQty), quarantine: 0, price: r.unitCost })),
+    ...skus.map((r) => ({ id: String(r._id), code: r.skuCode, name: r.styleName, type: 'FINISHED_GOODS', unit: 'PIECE', onHand: num(r.onHandQty), reserved: num(r.reservedQty), available: num(r.onHandQty) - num(r.reservedQty), quarantine: num(defectBySku.get(String(r._id))), price: r.unitCogs ?? null }))];
+  // Phân loại theo ngưỡng riêng của từng mã: hết hàng, dưới ngưỡng an toàn hoặc còn đủ hàng.
+  inventory.forEach((r) => { const source = r.type === 'RAW_MATERIAL' ? materials.find((m) => String(m._id) === r.id) : skus.find((s) => String(s._id) === r.id); r.status = r.available <= 0 ? 'OUT_OF_STOCK' : r.available < num(source.safetyStockThreshold) ? 'LOW_STOCK' : 'AVAILABLE'; });
+  const sewingTickets = await read('finished_goods_tickets', { _id: { $in: movements.filter((m) => m.referenceModel === 'FinishedGoodsTicket').map((m) => m.referenceId) }, ticketType: 'INBOUND_FROM_SEWING' });
+  const sewingIds = new Set(sewingTickets.map((t) => String(t._id)));
+  const output = sum(movements.filter((m) => m.warehouseType === 'FINISHED_GOODS' && m.transactionType === 'INBOUND_PUTAWAY' && m.referenceModel === 'FinishedGoodsTicket' && sewingIds.has(String(m.referenceId))), (m) => m.quantityChange);
+  const outboundMaterial = await read('material_tickets', { createdAt: range, ticketType: { $in: ['OUTBOUND_FOR_CUTTING', 'OUTBOUND_SUPPLEMENTARY'] } });
+  const outboundSales = await read('sales_orders', { expectedDeliveryAt: range }, { orderCode: 1, status: 1, expectedDeliveryAt: 1, items: 1 });
+  const outboundPlans = [...outboundMaterial.map((r) => ({ id: String(r._id), code: r.ticketCode, type: 'RAW_MATERIAL', date: r.createdAt, status: r.status, quantity: sum(r.items || [], (i) => i.expectedQty) })), ...outboundSales.map((r) => ({ id: String(r._id), code: r.orderCode, type: 'FINISHED_GOODS', date: r.expectedDeliveryAt, status: r.status, quantity: sum(r.items || [], (i) => i.orderedQty) }))];
+  return { sales, previous, returnStatuses: sales.returnStatuses, change: percent(sales.revenue, previous.revenue), orderValueChange: percent(sales.orderValue, previous.orderValue),
+    purchases, debts, inventory, outboundPlans, sessions, movements, employees: employees.map((r) => ({ id: String(r._id), name: r.fullName })), output,
+    generatedAt: new Date(), basis: 'Doanh thu theo ngày đóng gói, trừ hàng trả đã duyệt trong kỳ. Tồn kho và công nợ là số hiện tại; số nhập và sản lượng theo sổ kho trong kỳ.' };
+}

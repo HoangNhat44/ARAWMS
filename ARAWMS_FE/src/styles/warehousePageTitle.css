@@ -1,0 +1,74 @@
+/*
+ * File: warehousePageTitle.css
+ * Mô tả: Kiểu tiêu đề trang chuẩn của khu vực kho (lấy theo trang Nhập kho Nguyên Phụ Liệu).
+ *        Dùng !important vì nhiều trang có CSS riêng cho h1 / p trong phần đầu trang (clamp, font serif, margin…)
+ *        sẽ làm tiêu đề lệch khỏi thiết kế chuẩn.
+ */
+.wms-std-title { min-width: 0; }
+
+/* Dòng nhãn nhỏ phía trên tiêu đề: icon + "KHU / CHỨC NĂNG" */
+.wms-std-title .wms-std-title-eyebrow {
+  display: flex !important;
+  align-items: center !important;
+  gap: 0.4rem !important;
+  margin: 0 0 0.25rem 0 !important;
+  color: #8A6A46 !important; /* màu vàng nhãn của trang Nhập NPL */
+  font-family: var(--font-sans) !important;
+  font-size: 0.8rem !important;
+  font-weight: 700 !important;
+  line-height: normal !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.05em !important;
+}
+
+/* Tiêu đề trang */
+.wms-std-title .wms-std-title-h1 {
+  margin: 0 0 8px 0 !important;
+  color: #141210 !important; /* màu chữ tiêu đề của trang Nhập NPL */
+  font-family: var(--font-sans) !important;
+  font-size: 24px !important;
+  font-weight: 700 !important;
+  line-height: 1.2 !important;
+  letter-spacing: -0.02em !important;
+}
+
+@media (max-width: 768px) {
+  .wms-std-title .wms-std-title-h1 { font-size: 20px !important; }
+}
+
+/* Dòng dữ liệu bổ sung dưới tiêu đề (ngày, mã sản phẩm, phạm vi kiểm kê…) */
+.wms-std-title > p {
+  margin: 0 !important;
+  color: #6b6258 !important;
+  font-size: 14px !important;
+}
+
+/*
+ * Khung đầu trang chứa tiêu đề chuẩn của kho: không nền, không viền, không bóng (bỏ thẻ nền trắng mà class
+ * wms-page-header nhận từ CSS khu kế toán) để mọi trang kho, kể cả Nhập kho NPL, giống hệt nhau.
+ * :has() chỉ áp cho khung có tiêu đề chuẩn của kho, không ảnh hưởng trang kế toán.
+ */
+.wms-page-header:has(> .wms-std-title),
+.wms-page-header:has(> div > .wms-std-title) {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: flex-start !important;
+  justify-content: space-between !important;
+  gap: 16px 24px !important;
+  margin: 0 0 24px 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+@media (max-width: 768px) {
+  .wms-page-header:has(> .wms-std-title),
+  .wms-page-header:has(> div > .wms-std-title) {
+    flex-direction: column !important;
+  }
+}
+
+/* Trang Nhập kho NPL: khung đầu trang nằm trong lưới .wms-container đã có khoảng cách 24px, bỏ lề dưới để không hở gấp đôi */
+.wms-container > .wms-page-header:has(> div > .wms-std-title) { margin-bottom: 0 !important; }

@@ -1,3 +1,9 @@
+/*
+ * File: CodReconciliationItem.model.js
+ * Author: Duy Anh
+ * Date: 2026-10-26
+ * Description: Defines a waybill line in a COD reconciliation batch. Tracks expected amounts, carrier amounts, and match results.
+ */
 import mongoose from 'mongoose';
 import baseSchemaPlugin from './plugins/baseSchema.plugin.js';
 
@@ -21,10 +27,23 @@ const codReconciliationItemSchema = new Schema(
     },
     redFlagStatus: {
       type: String,
-      enum: ['NONE', 'PENDING_INVESTIGATION', 'ESCALATED_TO_DISPUTE', 'RESOLVED_ADJUSTED'],
+      enum: ['NONE', 'PENDING_INVESTIGATION', 'ESCALATED_TO_DISPUTE', 'CARRIER_FEEDBACK_RECEIVED', 'RESOLVED_ADJUSTED'],
       default: 'NONE',
       index: true,
     },
+    carrierDisputeFeedback: { type: String },
+    carrierDisputeFeedbackAt: { type: Date },
+    carrierProposedFaultParty: {
+      type: String,
+      enum: ['NONE', 'ARA_STORE', 'CARRIER_GHN'],
+      default: 'NONE',
+    },
+    resolvedFaultParty: {
+      type: String,
+      enum: ['NONE', 'ARA_STORE', 'CARRIER_GHN'],
+      default: 'NONE',
+    },
+    resolvedCodAmount: { type: Number },
     investigationNote: { type: String },
     updatedByAccountantId: { type: Schema.Types.ObjectId, ref: 'User' },
   },

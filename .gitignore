@@ -8,6 +8,7 @@ yarn-error.log*
 node_modules
 dist
 dist-ssr
+.playwright-cli/
 *.local
 .vscode/*
 !.vscode/extensions.json
@@ -17,3 +18,37 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local browser QA artifacts
+/output/
+/test/
+
+# Documentation and support files (not part of source code)
+/*.md
+!/README.md
+/docs/
+/image/
+/.migration-backups/
+
+# Office files (planning, diagrams, notes)
+*.docx
+*.xlsx
+*.pptx
+*.doc
+*.xls
+*.ppt
+
+# PDF files (unless needed for deployment)
+*.pdf
+
+# Design files (HTML prototypes and mockups in ARAWMS_FE root)
+/ARAWMS_FE/*.html
+
+# Tài liệu và học liệu cá nhân (chỉ giữ ở máy local, không commit lên git)
+/ARAWMS_DOCS/
+
+# Tài liệu test cá nhân (chỉ giữ ở máy, không thuộc mã nguồn chung)
+/ARAWMS_BE/gear_test/
+/ARAWMS_BE/tests/
+/ARAWMS_BE/jest.finishedGoodsInbound.config.cjs
+/ARAWMS_BE/uploads/

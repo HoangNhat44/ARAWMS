@@ -1,0 +1,1413 @@
+/*
+ * File: warehousePutaway.css
+ * Mô tả: ARA ATELIER Design System - Trang Xếp hàng vào kệ (/warehouse/putaway).
+ * Đồng bộ bảng màu, kiểu chữ, thẻ nội dung, bảng dữ liệu và hộp thoại với toàn bộ hệ thống kho.
+ */
+
+.main-content:has(.putaway-page) {
+  width: 100%;
+  min-width: 0;
+  align-items: stretch;
+}
+
+.putaway-page {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  color: #141210;
+  font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  scroll-margin-top: 80px;
+}
+
+.putaway-page * {
+  box-sizing: border-box;
+}
+
+.putaway-page h1,
+.putaway-page h2,
+.putaway-page h3,
+.putaway-page p {
+  margin: 0;
+}
+
+.putaway-panel-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+/* ========== TAB LOẠI HÀNG (NGUYÊN PHỤ LIỆU / THÀNH PHẨM) ========== */
+.putaway-type-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.putaway-type-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: #F3EDE4;
+  border: 1px solid #C8B9A6;
+  border-radius: 10px;
+}
+
+.putaway-type-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: #574F46;
+  padding: 8px 16px;
+  font: 600 13px var(--font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.putaway-type-tabs button:hover:not(.active) {
+  color: #141210;
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.putaway-type-tabs button.active {
+  background: #FFFFFF;
+  color: #141210;
+  border-color: #E3D9CD;
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgba(20, 18, 16, 0.08);
+}
+
+/* ========== ĐẦU TRANG ========== */
+.putaway-page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px 24px;
+  flex-wrap: wrap;
+}
+
+.putaway-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.putaway-head-actions a {
+  text-decoration: none;
+}
+
+.putaway-eyebrow {
+  display: block;
+  color: #8A6A46;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+
+/* ========== NÚT BẤM ========== */
+.putaway-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid #C8B9A6;
+  background: #FFFFFF;
+  color: #141210;
+  border-radius: 8px;
+  padding: 8px 14px;
+  min-height: 36px;
+  font: 600 13px var(--font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.putaway-button:hover:not(:disabled) {
+  background: #EFE6DA;
+  border-color: #8A6A46;
+}
+
+.putaway-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.putaway-button-sm {
+  padding: 6px 11px;
+  min-height: 32px;
+  font-size: 12.5px;
+  border-radius: 6px;
+}
+
+.putaway-button-primary {
+  background: #141210;
+  color: #FAF7F2;
+  border-color: #141210;
+}
+
+.putaway-button-primary:hover:not(:disabled) {
+  background: #24201C;
+  border-color: #24201C;
+  color: #FFFFFF;
+}
+
+.putaway-button-muted {
+  background: #FAF7F2;
+  border-color: #C8B9A6;
+  color: #574F46;
+}
+
+.putaway-button-light {
+  background: #FFFFFF;
+  box-shadow: 0 1px 4px rgba(20, 18, 16, 0.06);
+}
+
+/* ========== THẺ NỘI DUNG ========== */
+.putaway-card {
+  width: 100%;
+  background: #FFFFFF;
+  border: 1px solid #E3D9CD;
+  border-radius: 12px;
+  padding: 20px 24px;
+  box-shadow: 0 2px 10px rgba(20, 18, 16, 0.05);
+  min-width: 0;
+}
+
+.putaway-section-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #EFE6DA;
+}
+
+.putaway-section-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.putaway-section-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.putaway-section-title h2 {
+  font-size: 16px;
+  font-weight: 700;
+  color: #141210;
+  line-height: 1.3;
+}
+
+.putaway-section-title p,
+.putaway-modal-head p {
+  color: #574F46;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.putaway-step {
+  flex: none;
+  background: #EFE6DA;
+  color: #6E5233;
+  border: 1px solid #D4B48C;
+  border-radius: 8px;
+  width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 700;
+  margin-top: 1px;
+}
+
+.putaway-count {
+  background: #FAF7F2;
+  color: #6E5233;
+  border: 1px solid #C8B9A6;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* ========== BỘ LỌC & TÌM KIẾM ========== */
+.putaway-filterbar,
+.putaway-task-controls {
+  background: #FAF7F2;
+  border: 1px solid #E3D9CD;
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.putaway-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 240px;
+  flex: 1;
+  background: #FFFFFF;
+  border-radius: 6px;
+  border: 1px solid #C8B9A6;
+  padding: 0 12px;
+  color: #786E63;
+  transition: border-color 0.15s ease;
+}
+
+.putaway-search:focus-within {
+  border-color: #8A6A46;
+  box-shadow: 0 0 0 2px rgba(138, 106, 70, 0.12);
+}
+
+.putaway-page input,
+.putaway-page select,
+.putaway-page textarea {
+  font: inherit;
+  border: 1px solid #C8B9A6;
+  border-radius: 6px;
+  background: #FFFFFF;
+  color: #141210;
+  padding: 8px 12px;
+  min-width: 0;
+}
+
+.putaway-page input:focus,
+.putaway-page select:focus,
+.putaway-page textarea:focus {
+  outline: none;
+  border-color: #8A6A46;
+  box-shadow: 0 0 0 2px rgba(138, 106, 70, 0.12);
+}
+
+.putaway-search input {
+  border: 0;
+  width: 100%;
+  height: 36px;
+  font-size: 13px;
+  padding: 0;
+  background: transparent;
+}
+
+.putaway-search input:focus {
+  box-shadow: none;
+}
+
+.putaway-task-controls select {
+  min-width: 200px;
+  height: 36px;
+  font-size: 13px;
+}
+
+.putaway-tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.putaway-tabs button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #574F46;
+  border-radius: 6px;
+  padding: 7px 12px;
+  font: 600 12.5px var(--font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.putaway-tabs button:hover:not(.active) {
+  background: rgba(255, 255, 255, 0.65);
+  color: #141210;
+}
+
+.putaway-tabs button.active {
+  background: #FFFFFF;
+  color: #141210;
+  border-color: #E3D9CD;
+  box-shadow: 0 1px 4px rgba(20, 18, 16, 0.08);
+  font-weight: 700;
+}
+
+.putaway-tabs span {
+  font-size: 11px;
+  color: #8A6A46;
+  margin-left: 4px;
+  font-weight: 700;
+}
+
+/* ========== BẢNG DỮ LIỆU ========== */
+.putaway-table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+  border: 1px solid #E3D9CD;
+  border-radius: 8px;
+}
+
+.putaway-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+
+.putaway-task-table {
+  table-layout: fixed;
+}
+
+.putaway-task-table th:nth-child(1) { width: 28%; }
+.putaway-task-table th:nth-child(2) { width: 13%; }
+.putaway-task-table th:nth-child(3) { width: 16%; }
+.putaway-task-table th:nth-child(4) { width: 11%; }
+.putaway-task-table th:nth-child(5) { width: 10%; }
+.putaway-task-table th:nth-child(6) { width: 22%; }
+
+.putaway-table th {
+  text-align: left;
+  color: #574F46;
+  background: #FAF7F2;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-weight: 700;
+  padding: 11px 14px;
+  white-space: nowrap;
+  border-bottom: 1px solid #E3D9CD;
+}
+
+.putaway-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid #F3EDE4;
+  vertical-align: middle;
+  color: #26221E;
+  overflow-wrap: anywhere;
+}
+
+.putaway-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.putaway-table tbody tr:hover {
+  background-color: #FAF7F2;
+}
+
+.putaway-table td strong {
+  display: block;
+  color: #141210;
+  font-weight: 700;
+}
+
+.putaway-table td small {
+  display: block;
+  color: #786E63;
+  margin-top: 2px;
+  font-size: 11.5px;
+}
+
+.putaway-col-actions {
+  text-align: right !important;
+  white-space: nowrap;
+}
+
+.putaway-row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.putaway-quantity {
+  font-size: 14px;
+  font-weight: 700;
+  color: #141210;
+}
+
+.putaway-roll-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.putaway-roll-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: #FAF7F2;
+  border: 1px solid #E3D9CD;
+  color: #574F46;
+  font-family: ui-monospace, 'SF Mono', Consolas, monospace;
+}
+
+.putaway-roll-chip strong {
+  display: inline !important;
+  font-weight: 700;
+  color: #141210;
+}
+
+.putaway-product {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.putaway-product img,
+.putaway-product-placeholder {
+  width: 44px;
+  height: 48px;
+  flex: none;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid #E3D9CD;
+  background: #FAF7F2;
+}
+
+.putaway-product-placeholder {
+  display: grid;
+  place-items: center;
+  color: #786E63;
+}
+
+.putaway-product > div {
+  min-width: 0;
+}
+
+.putaway-product strong {
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.putaway-mini-track {
+  height: 6px;
+  min-width: 64px;
+  max-width: 140px;
+  border-radius: 999px;
+  background: #EFE6DA;
+  overflow: hidden;
+  margin: 6px 0;
+}
+
+.putaway-mini-track span {
+  display: block;
+  height: 100%;
+  background: #8A6A46;
+  border-radius: inherit;
+}
+
+.putaway-status {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid #C8B9A6;
+}
+
+.putaway-status.new {
+  background: #FAF7F2;
+  color: #574F46;
+}
+
+.putaway-status.doing {
+  background: #FEF0C7;
+  color: #9A5B06;
+  border-color: #F5B95F;
+}
+
+.putaway-status.issue {
+  background: #FCE4E4;
+  color: #A62626;
+  border-color: #EDA1A1;
+}
+
+.putaway-empty {
+  text-align: center;
+  padding: 28px 16px;
+  color: #786E63;
+  font-size: 13px;
+}
+
+/* ========== TOAST THÔNG BÁO ========== */
+.putaway-toast {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  max-width: min(460px, calc(100vw - 32px));
+  background: #1E6B47;
+  color: #FFFFFF;
+  padding: 12px 16px;
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(20, 18, 16, 0.22);
+  z-index: 10050;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.putaway-toast-error {
+  background: #A62626;
+}
+
+.putaway-toast button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  margin-left: auto;
+}
+
+/* ========== HỘP THOẠI QUÉT & IN TEM ========== */
+.putaway-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  background: rgba(20, 18, 16, 0.58);
+  backdrop-filter: blur(2px);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  overscroll-behavior: contain;
+}
+
+.putaway-modal {
+  width: min(1040px, 100%);
+  max-height: min(92vh, 920px);
+  background: #FFFFFF;
+  border: 1px solid #E3D9CD;
+  border-radius: 14px;
+  box-shadow: 0 24px 64px rgba(20, 18, 16, 0.24);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.putaway-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  background: #FAF7F2;
+  padding: 18px 24px;
+  border-bottom: 1px solid #E3D9CD;
+}
+
+.putaway-modal-head h2 {
+  font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+  font-size: 19px;
+  font-weight: 700;
+  color: #141210;
+  margin-bottom: 4px;
+}
+
+.putaway-close {
+  border: 1px solid #E3D9CD;
+  background: #FFFFFF;
+  color: #574F46;
+  border-radius: 8px;
+  width: 34px;
+  height: 34px;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  flex: none;
+  transition: all 0.15s ease;
+}
+
+.putaway-close:hover {
+  background: #EFE6DA;
+  color: #141210;
+  border-color: #C8B9A6;
+}
+
+.putaway-modal-body {
+  padding: 20px 24px;
+  overflow-y: auto;
+  min-height: 0;
+  background: #FFFFFF;
+}
+
+.putaway-modal-foot {
+  border-top: 1px solid #E3D9CD;
+  background: #FAF7F2;
+  padding: 14px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #574F46;
+}
+
+.putaway-modal-foot > div {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.putaway-scan-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(170px, 0.85fr) minmax(190px, 0.9fr);
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.putaway-scan-overview > div {
+  background: #FAF7F2;
+  border: 1px solid #E3D9CD;
+  border-radius: 10px;
+  padding: 14px 16px;
+  min-width: 0;
+}
+
+.putaway-scan-product {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.putaway-scan-product img,
+.putaway-scan-product .putaway-product-placeholder {
+  width: 60px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 8px;
+  flex: none;
+}
+
+.putaway-scan-overview small {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8A6A46;
+  margin-bottom: 5px;
+}
+
+.putaway-scan-overview > div > strong {
+  display: block;
+  font-size: 16px;
+  color: #141210;
+  line-height: 1.35;
+}
+
+.putaway-scan-product h3 {
+  font-size: 14px;
+  line-height: 1.4;
+  color: #141210;
+}
+
+.putaway-scan-product p,
+.putaway-scan-progress p {
+  font-size: 12px;
+  color: #574F46;
+  margin-top: 4px;
+}
+
+.putaway-scan-target strong {
+  color: #6E5233 !important;
+}
+
+.putaway-scan-target > span {
+  font-size: 12px;
+  color: #786E63;
+}
+
+.putaway-scan-progress strong {
+  font-size: 24px !important;
+  line-height: 1.1;
+}
+
+.putaway-scan-progress strong span {
+  font-size: 12px;
+  color: #786E63;
+  font-weight: 600;
+}
+
+.putaway-scan-progress .putaway-mini-track {
+  max-width: none;
+}
+
+.putaway-steps {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  font-size: 12.5px;
+}
+
+.putaway-steps span {
+  padding: 7px 12px;
+  border: 1px solid #E3D9CD;
+  border-radius: 8px;
+  color: #786E63;
+  background: #FAF7F2;
+  font-weight: 600;
+}
+
+.putaway-steps span.active {
+  background: #FEF0C7;
+  color: #9A5B06;
+  border-color: #F5B95F;
+}
+
+.putaway-steps span.done {
+  background: #E3F5EC;
+  color: #1E6B47;
+  border-color: #86CFA8;
+}
+
+.putaway-steps button {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: #8A6A46;
+  text-decoration: underline;
+  font: 600 12.5px var(--font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+  cursor: pointer;
+}
+
+.putaway-scan-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(245px, 0.85fr);
+  gap: 16px;
+}
+
+.putaway-scan-left,
+.putaway-scan-right {
+  min-width: 0;
+}
+
+.putaway-camera {
+  height: 220px;
+  background: #24201C;
+  color: #FAF7F2;
+  border-radius: 10px;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.putaway-camera video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.putaway-camera video.hidden {
+  display: none;
+}
+
+.putaway-camera-top {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  z-index: 2;
+}
+
+.putaway-camera-top span {
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+}
+
+.putaway-camera-top .putaway-button {
+  min-height: 32px;
+  padding: 5px 10px;
+  background: rgba(255, 255, 255, 0.94);
+}
+
+.putaway-reticle {
+  width: min(48%, 200px);
+  height: 88px;
+  border: 2px solid #D4B48C;
+  border-radius: 10px;
+  box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.14);
+}
+
+.putaway-camera p {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  right: 12px;
+  text-align: center;
+  font-size: 11.5px;
+  color: #EFE6DA;
+  z-index: 2;
+}
+
+.putaway-scan-form {
+  background: #FAF7F2;
+  border: 1px solid #E3D9CD;
+  border-radius: 10px;
+  padding: 14px;
+  margin-top: 12px;
+}
+
+.putaway-scan-form label {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #26221E;
+  margin-bottom: 8px;
+}
+
+.putaway-scan-form > div {
+  display: flex;
+  gap: 8px;
+}
+
+.putaway-scan-form input {
+  flex: 1;
+  width: 100%;
+  font-size: 13px;
+}
+
+.putaway-scan-feedback,
+.putaway-retry {
+  margin-top: 12px;
+  border-radius: 8px;
+  padding: 11px 14px;
+  background: #E3F5EC;
+  border: 1px solid #86CFA8;
+  color: #1E6B47;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.putaway-retry {
+  background: #FEF0C7;
+  border-color: #F5B95F;
+  color: #9A5B06;
+}
+
+.putaway-retry .putaway-button {
+  margin-top: 8px;
+}
+
+.putaway-scan-right {
+  background: #FAF7F2;
+  border: 1px solid #E3D9CD;
+  border-radius: 10px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.putaway-log-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+
+.putaway-log-head h3 {
+  font-size: 13px;
+  font-weight: 700;
+  color: #141210;
+}
+
+.putaway-log-head span {
+  font-size: 11.5px;
+  color: #786E63;
+}
+
+.putaway-scan-feed {
+  overflow-y: auto;
+  min-height: 115px;
+  max-height: 220px;
+  display: grid;
+  align-content: start;
+  gap: 7px;
+}
+
+.putaway-scan-feed > p {
+  font-size: 12px;
+  color: #786E63;
+  padding: 14px 0;
+}
+
+.putaway-scan-feed article {
+  background: #FFFFFF;
+  border: 1px solid #E3D9CD;
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: grid;
+  gap: 2px;
+}
+
+.putaway-scan-feed code {
+  overflow-wrap: anywhere;
+  font-size: 11.5px;
+}
+
+.putaway-scan-feed small {
+  color: #786E63;
+}
+
+.putaway-scan-feed article span {
+  color: #1E6B47;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.putaway-soft-note {
+  background: #FAF7F2;
+  border: 1px solid #E3D9CD;
+  border-radius: 8px;
+  padding: 11px 13px;
+  font-size: 12px;
+  color: #574F46;
+}
+
+.putaway-soft-note p {
+  margin-top: 4px;
+  line-height: 1.5;
+}
+
+.putaway-print-modal {
+  width: min(760px, 100%);
+}
+
+.putaway-print-modal .putaway-soft-note {
+  display: block;
+  margin-bottom: 14px;
+}
+
+.putaway-check,
+.putaway-label-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.putaway-check input,
+.putaway-label-row input {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  accent-color: #8A6A46;
+}
+
+.putaway-label-list {
+  display: grid;
+  gap: 8px;
+  max-height: min(360px, 42vh);
+  overflow-y: auto;
+  margin: 12px 0 14px;
+  padding-right: 4px;
+}
+
+.putaway-label-row {
+  background: #FAF7F2;
+  border: 1px solid #E3D9CD;
+  border-radius: 8px;
+  padding: 10px 12px;
+  min-width: 0;
+}
+
+.putaway-label-row span {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.putaway-label-row small {
+  font-size: 11.5px;
+  color: #574F46;
+  font-weight: 500;
+}
+
+.putaway-label-row code {
+  font-size: 12px;
+  color: #6E5233;
+  overflow-wrap: anywhere;
+}
+
+.putaway-label-row img {
+  margin-left: auto;
+  width: 72px;
+  height: 30px;
+  object-fit: contain;
+}
+
+.putaway-copies {
+  display: grid;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #26221E;
+  margin-bottom: 12px;
+}
+
+.putaway-copies input {
+  width: 120px;
+}
+
+.putaway-copies select {
+  width: 100%;
+  max-width: 360px;
+}
+
+.putaway-destination {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #26221E;
+}
+
+.putaway-destination select,
+.putaway-destination input {
+  max-width: 420px;
+}
+
+.putaway-report {
+  background: #FAF7F2;
+  border: 1px solid #E3D9CD;
+  border-radius: 10px;
+  padding: 16px;
+  margin-top: 14px;
+  display: grid;
+  gap: 12px;
+}
+
+.putaway-report h3 {
+  font-size: 15px;
+  color: #141210;
+}
+
+.putaway-report label {
+  display: grid;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.putaway-report textarea {
+  min-height: 80px;
+  resize: vertical;
+}
+
+.putaway-report > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ========== XẾP HÀNG LOẠT ========== */
+.putaway-bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border: 1px solid #F5B95F;
+  border-radius: 10px;
+  background: #FEF0C7;
+  color: #9A5B06;
+  font-size: 13.5px;
+}
+
+.putaway-bulk-bar > div {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.putaway-bulk-groups {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.putaway-bulk-group {
+  display: grid;
+  grid-template-columns: auto minmax(140px, 1fr) minmax(0, 2fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px solid #E3D9CD;
+  border-radius: 10px;
+  background: #FFFFFF;
+  cursor: pointer;
+}
+
+.putaway-bulk-group > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.putaway-bulk-group small {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: #8A6A46;
+}
+
+.putaway-bulk-group code {
+  font-size: 12px;
+  color: #574F46;
+}
+
+.putaway-bulk-group em {
+  font-style: normal;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.putaway-bulk-group b {
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.putaway-bulk-group.active {
+  border-color: #8A6A46;
+  box-shadow: 0 0 0 2px rgba(138, 106, 70, 0.16);
+  background: #FAF7F2;
+}
+
+.putaway-bulk-group.done {
+  background: #E3F5EC;
+  border-color: #86CFA8;
+  cursor: default;
+}
+
+.putaway-bulk-group.done b {
+  color: #1E6B47;
+}
+
+.putaway-bulk-group.blocked {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.putaway-bulk-group.blocked b {
+  color: #A62626;
+}
+
+.putaway-bulk-invalid {
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid #EDA1A1;
+  background: #FCE4E4;
+  color: #A62626;
+  font-size: 13px;
+}
+
+.putaway-bulk-invalid ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  max-height: 140px;
+  overflow: auto;
+}
+
+.putaway-bulk-bin-note {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #F5B95F;
+  background: #FEF0C7;
+  color: #9A5B06;
+  font-size: 13px;
+}
+
+/* ========== RESPONSIVE ========== */
+@media (max-width: 1024px) {
+  .putaway-task-table {
+    table-layout: auto;
+    min-width: 820px;
+  }
+}
+
+@media (max-width: 850px) {
+  .putaway-scan-overview {
+    grid-template-columns: 1fr 1fr;
+  }
+  .putaway-scan-product {
+    grid-column: 1 / -1;
+  }
+  .putaway-scan-columns {
+    grid-template-columns: 1fr;
+  }
+  .putaway-scan-right {
+    min-height: 170px;
+  }
+  .putaway-scan-feed {
+    max-height: 130px;
+  }
+}
+
+@media (max-width: 700px) {
+  .putaway-bulk-group {
+    grid-template-columns: auto 1fr;
+  }
+  .putaway-bulk-group > span:nth-of-type(2),
+  .putaway-bulk-group b {
+    grid-column: 2;
+  }
+}
+
+@media (max-width: 768px) {
+  /* Prevent iOS Safari auto-zoom on form focus */
+  .putaway-page input,
+  .putaway-page select,
+  .putaway-page textarea,
+  .putaway-modal input,
+  .putaway-modal select,
+  .putaway-modal textarea {
+    font-size: 16px !important;
+  }
+  .putaway-button,
+  .putaway-close {
+    min-height: 44px;
+  }
+  .putaway-close {
+    min-width: 44px;
+  }
+}
+
+@media (max-width: 600px) {
+  .putaway-page {
+    gap: 14px;
+    padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+  .putaway-type-tabs {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .putaway-type-tabs button {
+    flex: 1 0 auto;
+    justify-content: center;
+    min-height: 44px;
+    white-space: nowrap;
+  }
+  .putaway-page-head .putaway-head-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .putaway-page-head .putaway-button {
+    flex: 1 1 auto;
+  }
+  .putaway-card {
+    padding: 14px;
+  }
+  .putaway-filterbar,
+  .putaway-task-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .putaway-search {
+    min-width: 0;
+  }
+  .putaway-task-controls select {
+    width: 100%;
+  }
+  .putaway-overlay {
+    padding: 0;
+    align-items: stretch;
+  }
+  .putaway-modal {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+  .putaway-modal-head,
+  .putaway-modal-body {
+    padding: 12px 14px;
+  }
+  .putaway-modal-foot {
+    padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .putaway-scan-overview {
+    grid-template-columns: 1fr;
+  }
+  .putaway-scan-product {
+    grid-column: auto;
+  }
+  .putaway-steps {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .putaway-scan-form > div {
+    flex-direction: column;
+  }
+  .putaway-scan-form > div > button {
+    width: 100%;
+  }
+  .putaway-modal-foot > div,
+  .putaway-modal-foot .putaway-button {
+    width: 100%;
+  }
+  .putaway-camera {
+    height: auto;
+    aspect-ratio: 4 / 3;
+    max-height: 50dvh;
+  }
+  .putaway-toast {
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    max-width: none;
+  }
+}

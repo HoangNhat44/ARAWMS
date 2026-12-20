@@ -1,0 +1,1147 @@
+/**
+ * ============================================================================
+ * @title        : AraWMS Haute Logistics Design System Stylesheet
+ * @author       : AraStore Haute Logistics UI/UX Team
+ * @description  : Bảng định kiểu chuẩn AraWMS Haute Logistics Design System
+ *                 cho toàn bộ phân hệ Bán Hàng (Seller Chat & Order Management).
+ *                 - Luminous warm off-white surface: #FCF9F8 / #F6F3F2
+ *                 - Containers: Pure White #FFFFFF with subtle #E5E7EB borders
+ *                 - Hallmark Rich Bronze Brown / Gold: #8A6A46 (Hover: #6E5233)
+ *                 - Typography: Playfair Display for headlines & display,
+ *                   Plus Jakarta Sans for body, labels, inputs, tabular-nums for numbers.
+ *                 - Corner radii: 24px (rounded-xl) for modals, 14-16px for panes, 8px for controls.
+ * @module       : Conversational Commerce / Seller Haute Logistics Styles
+ * ============================================================================
+ */
+
+:root {
+  /* Brand Tokens: Standardized with ARA WMS Unified Design System (nhathh) */
+  --wms-primary: #141210;
+  --wms-primary-hover: #24201C;
+  --wms-primary-active: #0A0807;
+  --wms-primary-subtle: #EFE6DA;
+  --wms-primary-fixed-dim: #D4B48C;
+
+  --wms-secondary: #574F46;
+  --wms-secondary-container: #6E5233;
+  --wms-on-secondary-container: #FAF7F2;
+
+  --wms-accent: #8A6A46;
+  --wms-accent-light: #D4B48C;
+  --wms-accent-hover: #6E5233;
+
+  /* Background & Surface: Authentic Warm Stone Palette */
+  --wms-bg-app: #E8DFD3;
+  --wms-bg-subtle: #F3EDE4;
+  --wms-bg-surface: #FFFFFF;
+  --wms-bg-container: #F3EDE4;
+  --wms-bg-container-high: #E8DFD3;
+  --wms-bg-muted: #DDD2C4;
+
+  /* Borders & Outlines */
+  --wms-border: #C8B9A6;
+  --wms-border-subtle: #EFE6DA;
+  --wms-border-strong: #AE9C86;
+  --wms-outline: #8A6A46;
+  --wms-outline-variant: #D4B48C;
+
+  /* Typography Colors */
+  --wms-text-primary: #141210;
+  --wms-text-body: #26221E;
+  --wms-text-secondary: #574F46;
+  --wms-text-light: #786E63;
+
+  /* Semantic Colors: Standard High-Contrast Projector Ready */
+  --wms-success: #1E6B47;
+  --wms-success-bg: #E3F5EC;
+  --wms-success-border: #86CFA8;
+
+  --wms-warning: #9A5B06;
+  --wms-warning-bg: #FEF0C7;
+  --wms-warning-border: #F5B95F;
+
+  --wms-error: #A62626;
+  --wms-error-bg: #FCE4E4;
+  --wms-error-border: #EDA1A1;
+
+  --wms-info: #6E5233;
+  --wms-info-bg: #EFE6DA;
+  --wms-info-border: #C8B9A6;
+
+  /* Typography Fonts: Inter standardized across all WMS roles */
+  --wms-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --wms-font-display: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* ── Disable Outer Window Scrollbar ONLY for 3-Pane Seller Chat ──────────── */
+html:has(.seller-chat-layout),
+body:has(.seller-chat-layout),
+.seller-chat-layout {
+  overflow: hidden !important;
+  height: 100vh !important;
+  max-height: 100vh !important;
+}
+
+.seller-chat-layout {
+  display: flex !important;
+  height: 100vh !important;
+  max-height: 100vh !important;
+  overflow: hidden !important;
+}
+
+.seller-chat-layout .wms-main-wrapper {
+  height: 100vh !important;
+  max-height: 100vh !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+.seller-chat-layout .wms-content-container {
+  flex: 1 1 0% !important;
+  height: calc(100dvh - 64px) !important;
+  max-height: calc(100dvh - 64px) !important;
+  overflow: hidden !important;
+  min-height: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  padding: 0 !important;
+}
+
+/* ── Typography & Global Wrapper for Seller ────────────────────────────── */
+.ara-seller-root {
+  font-family: var(--wms-font);
+  color: var(--wms-text-body);
+  background-color: var(--wms-bg-app);
+}
+
+.seller-chat-workspace {
+  font-family: var(--wms-font);
+  color: var(--wms-text-body);
+  background-color: var(--wms-bg-app);
+  height: 100% !important;
+  max-height: 100% !important;
+  flex: 1 1 0% !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+.seller-orders-workspace {
+  font-family: var(--wms-font);
+  color: var(--wms-text-body);
+  background-color: var(--wms-bg-app);
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-height: calc(100vh - 64px);
+  width: 100%;
+}
+
+/* Enterprise Headings adhering to WMS nhathh standard */
+.ara-headline,
+.ara-seller-header .fw-bold,
+.ara-modal-title,
+.modal-header .modal-title {
+  font-family: var(--wms-font) !important;
+  font-weight: 600 !important;
+  letter-spacing: normal !important;
+}
+
+/* Tabular Numbers for SKUs and currency amounts */
+.tabular-nums,
+.font-numeric,
+.ara-code-badge,
+.font-monospace {
+  font-variant-numeric: tabular-nums !important;
+}
+
+/* ── 1. Top Header Bar (Haute Luminous Surface) ─────────────────────────── */
+.ara-seller-header {
+  background-color: var(--wms-bg-subtle, #F3EDE4) !important;
+  color: var(--wms-text-primary, #141210) !important;
+  border-bottom: 1px solid var(--wms-border, #C8B9A6) !important;
+  box-shadow: 0 1px 3px rgba(20, 18, 16, 0.04);
+}
+
+.ara-seller-header .fw-bold {
+  color: var(--wms-text-primary) !important;
+}
+
+.ara-seller-brand-badge {
+  background: var(--wms-warning-bg);
+  color: var(--wms-primary);
+  border: 1px solid var(--wms-warning-border);
+  font-family: var(--wms-font);
+  letter-spacing: 0.04em;
+  font-weight: 700;
+  font-size: 0.72rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 9999px;
+  text-transform: uppercase;
+}
+
+/* ── 2. Standardized Button Variants (AraWMS Haute Logistics) ───────────── */
+/* Primary Action Button (#8A6A46 ARA Rich Bronze Gold / Brown) */
+.btn-wms-primary,
+.btn-ara-header-primary {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background-color: var(--wms-primary) !important;
+  color: #FFFFFF !important;
+  border: 1px solid var(--wms-primary) !important;
+  font-weight: 600 !important;
+  font-size: 0.84rem !important;
+  border-radius: 8px !important;
+  transition: all 0.18s ease-in-out !important;
+  box-shadow: 0 1px 2px rgba(138, 106, 70, 0.16) !important;
+}
+
+.btn-wms-primary:hover,
+.btn-ara-header-primary:hover {
+  background-color: var(--wms-primary-hover) !important;
+  border-color: var(--wms-primary-hover) !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 2px 6px rgba(138, 106, 70, 0.25) !important;
+}
+
+.btn-wms-primary:active,
+.btn-ara-header-primary:active {
+  background-color: var(--wms-primary-active) !important;
+  border-color: var(--wms-primary-active) !important;
+}
+
+/* Brand Accent Action Button (#8A6A46 Container Bronze) */
+.btn-wms-accent,
+.btn-ara-header-gold {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background-color: var(--wms-accent) !important;
+  color: #FFFFFF !important;
+  border: 1px solid var(--wms-accent) !important;
+  font-weight: 600 !important;
+  font-size: 0.84rem !important;
+  border-radius: 8px !important;
+  transition: all 0.18s ease-in-out !important;
+  box-shadow: 0 1px 2px rgba(138, 106, 70, 0.16) !important;
+}
+
+.btn-wms-accent:hover,
+.btn-ara-header-gold:hover {
+  background-color: var(--wms-accent-hover) !important;
+  border-color: var(--wms-accent-hover) !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 2px 6px rgba(138, 106, 70, 0.25) !important;
+}
+
+/* Secondary / Default Button (Pure White #FFFFFF with #E5E7EB border) */
+.btn-wms-default,
+.btn-ara-header-ghost {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background-color: #FFFFFF !important;
+  color: var(--wms-text-primary) !important;
+  border: 1px solid var(--wms-border) !important;
+  font-weight: 500 !important;
+  font-size: 0.84rem !important;
+  border-radius: 8px !important;
+  transition: all 0.18s ease-in-out !important;
+  box-shadow: 0 1px 2px rgba(28, 27, 27, 0.03) !important;
+}
+
+.btn-wms-default:hover,
+.btn-ara-header-ghost:hover {
+  background-color: var(--wms-bg-subtle) !important;
+  border-color: var(--wms-primary) !important;
+  color: var(--wms-primary) !important;
+}
+
+/* Segmented Control / ButtonGroup Radii and Alignment */
+.btn-group > .btn.btn-wms-primary,
+.btn-group > .btn.btn-wms-default,
+.btn-group > .btn-check + .btn.btn-wms-primary,
+.btn-group > .btn-check + .btn.btn-wms-default {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  min-height: 36px !important;
+  height: auto !important;
+  padding: 6px 14px !important;
+  line-height: 1.25 !important;
+}
+
+.btn-group > .btn-check:first-child + .btn,
+.btn-group > .btn:first-child {
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+  border-top-left-radius: 8px !important;
+  border-bottom-left-radius: 8px !important;
+}
+
+.btn-group > .btn-check:last-of-type + .btn,
+.btn-group > .btn:last-child {
+  border-top-left-radius: 0 !important;
+  border-bottom-left-radius: 0 !important;
+  border-top-right-radius: 8px !important;
+  border-bottom-right-radius: 8px !important;
+}
+
+/* Danger Button (#BA1A1A Crimson) */
+.btn-wms-danger {
+  background-color: var(--wms-error) !important;
+  color: #FFFFFF !important;
+  border: 1px solid var(--wms-error) !important;
+  font-weight: 600 !important;
+  font-size: 0.84rem !important;
+  border-radius: 8px !important;
+  transition: all 0.18s ease-in-out !important;
+}
+
+.btn-wms-danger:hover {
+  background-color: #93000A !important;
+  border-color: #93000A !important;
+}
+
+/* Dashed Button */
+.btn-wms-dashed {
+  background: transparent !important;
+  border: 1px dashed var(--wms-border-strong) !important;
+  color: var(--wms-text-secondary) !important;
+  font-weight: 500 !important;
+  font-size: 0.84rem !important;
+  border-radius: 8px !important;
+}
+
+.btn-wms-dashed:hover {
+  border-color: var(--wms-primary) !important;
+  color: var(--wms-primary) !important;
+  background-color: var(--wms-warning-bg) !important;
+}
+
+/* ── 3. Search Capsule & Inputs ─────────────────────────────────────────── */
+.ara-search-capsule {
+  display: flex !important;
+  align-items: stretch !important;
+  width: 100%;
+}
+
+.ara-search-capsule .input-group-text {
+  background-color: #FFFFFF !important;
+  border: 1px solid var(--wms-border) !important;
+  border-right: none !important;
+  border-radius: 6px 0 0 6px !important;
+  color: var(--wms-secondary) !important;
+  padding-left: 10px;
+  padding-right: 6px;
+}
+
+.ara-search-capsule .form-control {
+  background-color: #FFFFFF !important;
+  border: 1px solid var(--wms-border) !important;
+  border-left: none !important;
+  border-radius: 0 6px 6px 0 !important;
+  font-size: 0.84rem !important;
+  color: var(--wms-text-primary) !important;
+  padding-right: 12px;
+}
+
+.ara-search-capsule .form-control:focus,
+.ara-search-capsule .form-control:focus-visible,
+.ara-search-capsule input:focus,
+.ara-search-capsule input:focus-visible {
+  background-color: #FFFFFF !important;
+  border-color: var(--wms-accent) !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+.ara-search-capsule:hover .input-group-text,
+.ara-search-capsule:hover .form-control,
+.ara-search-capsule:focus-within .input-group-text,
+.ara-search-capsule:focus-within .form-control {
+  border-color: var(--wms-accent) !important;
+}
+
+/* General form control styling adhering to Enterprise WMS standards */
+.form-control,
+.form-select {
+  border: 1px solid var(--wms-border) !important;
+  border-radius: 6px !important;
+  font-family: var(--wms-font);
+  color: var(--wms-text-primary);
+  transition: all 0.15s ease-in-out;
+}
+
+/* Đảm bảo dropdown Ant Design (WmsSelect) nổi trên React-Bootstrap Modal, nền trắng dễ nhìn & căn giữa dọc */
+.ant-select-dropdown {
+  z-index: 2000 !important;
+  background-color: #FFFFFF !important;
+  border: 1px solid var(--wms-border, #C8B9A6) !important;
+  border-radius: 8px !important;
+}
+
+.ant-select-dropdown .ant-select-item-option {
+  background-color: #FFFFFF !important;
+  color: var(--wms-text-primary, #141210) !important;
+  display: flex !important;
+  align-items: center !important;
+}
+
+.ant-select-dropdown .ant-select-item-option-active:not(.ant-select-item-option-disabled) {
+  background-color: #FAF6F0 !important;
+  color: var(--wms-text-primary, #141210) !important;
+}
+
+.ant-select-dropdown .ant-select-item-option-selected:not(.ant-select-item-option-disabled) {
+  background-color: #FFFFFF !important;
+  color: var(--wms-accent-hover, #6E5233) !important;
+  font-weight: 600 !important;
+}
+
+.ant-select-dropdown .ant-select-item-option-selected.ant-select-item-option-active:not(.ant-select-item-option-disabled) {
+  background-color: #FAF6F0 !important;
+  color: var(--wms-accent-hover, #6E5233) !important;
+}
+
+.ara-wms-select-sm > .ant-select,
+.ara-wms-select-compact > .ant-select {
+  display: inline-flex !important;
+  align-items: center !important;
+  padding-block: 0 !important;
+  border-radius: 6px !important;
+  border-color: var(--wms-border, #C8B9A6) !important;
+  background-color: #FFFFFF !important;
+  box-shadow: none !important;
+}
+
+.ara-wms-select-sm > .ant-select {
+  --ant-select-height: 36px;
+  min-height: 36px !important;
+  height: 36px !important;
+  font-size: 0.875rem !important;
+}
+
+.ara-wms-select-compact {
+  width: auto !important;
+  min-width: 138px;
+}
+
+.ara-wms-select-compact > .ant-select {
+  --ant-select-height: 30px;
+  min-height: 30px !important;
+  height: 30px !important;
+  font-size: 0.8rem !important;
+}
+
+.ara-wms-select-sm .ant-select-content,
+.ara-wms-select-compact .ant-select-content {
+  display: flex !important;
+  align-items: center !important;
+  align-self: center !important;
+  height: 100% !important;
+  line-height: 1.4 !important;
+  overflow: hidden !important;
+}
+
+.ara-wms-select-sm .ant-select-content-value,
+.ara-wms-select-compact .ant-select-content-value {
+  display: block !important;
+  width: 100% !important;
+  line-height: 1.4 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+.ara-wms-select-sm > .ant-select.ant-select-open .ant-select-content-has-value,
+.ara-wms-select-compact > .ant-select.ant-select-open .ant-select-content-has-value {
+  opacity: 0.75 !important;
+}
+
+.ara-wms-select-sm > .ant-select:hover,
+.ara-wms-select-sm > .ant-select.ant-select-focused,
+.ara-wms-select-sm > .ant-select.ant-select-open,
+.ara-wms-select-compact > .ant-select:hover,
+.ara-wms-select-compact > .ant-select.ant-select-focused,
+.ara-wms-select-compact > .ant-select.ant-select-open,
+.wms-select-field .ant-select:hover,
+.wms-select-field .ant-select.ant-select-focused,
+.wms-select-field .ant-select.ant-select-open {
+  border-color: var(--wms-accent, #8A6A46) !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+.ara-wms-select-sm .ant-select-input:focus-visible,
+.ara-wms-select-compact .ant-select-input:focus-visible,
+.ara-wms-select-sm > .ant-select:focus-visible,
+.ara-wms-select-compact > .ant-select:focus-visible,
+.ara-wms-select-sm *:focus-visible,
+.ara-wms-select-compact *:focus-visible {
+  outline: none !important;
+}
+
+.form-control:focus,
+.form-select:focus {
+  border-color: var(--wms-accent) !important;
+  box-shadow: 0 0 0 2px rgba(138, 106, 70, 0.2) !important;
+}
+
+/* ── 4. Segmented Control Filter Bars ───────────────────────────────────── */
+.ara-channels-subtabs-bar {
+  min-height: 44px;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  scrollbar-width: thin;
+  flex-shrink: 0 !important;
+  background-color: var(--wms-bg-subtle) !important;
+  border-bottom: 1px solid var(--wms-border) !important;
+}
+
+.ara-channels-subtabs-bar::-webkit-scrollbar {
+  height: 4px;
+}
+.ara-channels-subtabs-bar::-webkit-scrollbar-thumb {
+  background-color: var(--wms-border-strong);
+  border-radius: 4px;
+}
+
+.ara-segmented-group {
+  display: inline-flex;
+  align-items: center;
+  background-color: var(--wms-bg-app);
+  border: 1px solid var(--wms-border);
+  padding: 3px;
+  border-radius: 6px;
+  gap: 2px;
+}
+
+.ara-segmented-btn {
+  background: transparent;
+  border: none;
+  padding: 4px 12px;
+  border-radius: 4px;
+  font-size: 0.81rem;
+  font-weight: 500;
+  color: var(--wms-secondary);
+  transition: all 0.15s ease-in-out;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ara-segmented-btn:hover {
+  color: var(--wms-text-primary);
+}
+
+.ara-segmented-btn.active {
+  background: #FFFFFF;
+  color: var(--wms-text-primary);
+  font-weight: 600;
+  border: 1px solid var(--wms-border);
+  box-shadow: 0 1px 2px rgba(20, 18, 16, 0.06);
+}
+
+/* ── 5. Status Filter Pills Bar ─────────────────────────────────────────── */
+.ara-status-pills-container {
+  background-color: var(--wms-bg-subtle);
+  border-bottom: 1px solid var(--wms-border);
+  min-height: 44px;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  scrollbar-width: thin;
+  flex-shrink: 0 !important;
+}
+
+.ara-status-pills-container::-webkit-scrollbar {
+  height: 4px;
+}
+.ara-status-pills-container::-webkit-scrollbar-thumb {
+  background-color: var(--wms-border-strong);
+  border-radius: 4px;
+}
+
+/* Capsule status pill button */
+.ara-status-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--wms-text-body);
+  background-color: #FFFFFF;
+  border: 1px solid var(--wms-border);
+  transition: all 0.15s ease;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ara-status-pill-btn:hover {
+  border-color: var(--wms-accent);
+  color: var(--wms-text-primary);
+  background-color: var(--wms-primary-subtle);
+}
+
+.ara-status-pill-btn.active {
+  background-color: var(--wms-accent, #8A6A46) !important;
+  border-color: var(--wms-accent, #8A6A46) !important;
+  color: #FFFFFF !important;
+  font-weight: 600;
+}
+
+.ara-status-pill-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 0.69rem;
+  font-weight: 700;
+  background-color: var(--wms-primary-subtle, #EFE6DA);
+  color: var(--wms-secondary, #574F46);
+  transition: all 0.15s ease;
+}
+
+.ara-status-pill-btn.active .ara-status-pill-count {
+  background-color: var(--wms-accent-hover, #6E5233) !important;
+  color: #FFFFFF !important;
+}
+
+/* ── Pagination Styling (UIDesign.md Compliant) ─────────────────────────── */
+.ara-pagination {
+  gap: 3px;
+}
+
+.ara-pagination .page-item .page-link {
+  color: var(--wms-text-primary);
+  background-color: #FFFFFF;
+  border: 1px solid var(--wms-border);
+  font-size: 0.8rem;
+  padding: 3px 9px;
+  border-radius: 4px !important;
+  transition: all 0.15s ease;
+  min-width: 28px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.ara-pagination .page-item.active .page-link {
+  background-color: var(--wms-primary) !important;
+  border-color: var(--wms-primary) !important;
+  color: #FFFFFF !important;
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(20, 18, 16, 0.1);
+}
+
+.ara-pagination .page-item .page-link:hover {
+  background-color: var(--wms-primary-subtle);
+  border-color: var(--wms-accent);
+  color: var(--wms-accent-hover);
+}
+
+.ara-pagination .page-item.disabled .page-link {
+  color: var(--wms-text-light);
+  background-color: var(--wms-bg-subtle);
+  border-color: var(--wms-border);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ── 6. Haute High-Contrast Table ───────────────────────────────────────── */
+.ara-seller-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-family: var(--wms-font);
+  background-color: #FFFFFF;
+}
+
+.ara-seller-table thead th {
+  background-color: var(--wms-bg-subtle) !important;
+  color: var(--wms-text-secondary) !important;
+  font-size: 0.74rem !important;
+  font-weight: 700 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 11px 14px !important;
+  border-bottom: 2px solid var(--wms-border) !important;
+  border-top: none !important;
+  border-left: none !important;
+  border-right: none !important;
+}
+
+.ara-seller-table tbody td {
+  padding: 10px 14px !important;
+  font-size: 0.83rem;
+  color: var(--wms-text-body);
+  border-bottom: 1px solid var(--wms-border) !important;
+  border-top: none !important;
+  border-left: none !important;
+  border-right: none !important;
+  vertical-align: middle;
+  transition: background-color 0.12s ease;
+}
+
+.ara-seller-table tbody tr:hover td {
+  background-color: #FFFDF9 !important;
+}
+
+.ara-seller-table tbody tr.table-active td {
+  background-color: var(--wms-warning-bg) !important;
+}
+
+/* Code Pill (High legibility, tabular numbers, architectural lines) */
+.ara-code-badge {
+  font-family: var(--wms-font);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background-color: var(--wms-bg-subtle);
+  color: var(--wms-text-primary);
+  border: 1px solid var(--wms-border);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  line-height: 1.25;
+}
+
+/* Sticky Action Column */
+.ara-seller-table th.col-sticky-end,
+.ara-seller-table td.col-sticky-end {
+  position: sticky !important;
+  right: 0 !important;
+  background-color: #FFFFFF !important;
+  box-shadow: -4px 0 10px rgba(28, 27, 27, 0.04);
+  z-index: 2;
+}
+
+.ara-seller-table thead th.col-sticky-end {
+  z-index: 12 !important;
+  background-color: var(--wms-bg-subtle) !important;
+}
+
+.ara-seller-table tbody tr:hover td.col-sticky-end {
+  background-color: #FFFDF9 !important;
+}
+
+/* ── 7. Haute Logistics Status Badges ───────────────────────────────────── */
+.ara-badge-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.ara-badge-status::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+/* Pending: Amber Tint */
+.ara-badge-pending {
+  background-color: #FFFBEB;
+  color: #D97706;
+  border: 1px solid #FDE68A;
+}
+.ara-badge-pending::before { background-color: #D97706; }
+
+/* Reserved & Processing: Rich Warm Bronze Tint */
+.ara-badge-confirmed,
+.ara-badge-reserved,
+.ara-badge-picking,
+.ara-badge-packed,
+.ara-badge-handed,
+.ara-badge-processing {
+  background-color: var(--wms-primary-subtle, #EFE6DA);
+  color: var(--wms-accent-hover, #6E5233);
+  border: 1px solid var(--wms-accent-light, #D4B48C);
+}
+.ara-badge-confirmed::before,
+.ara-badge-reserved::before,
+.ara-badge-picking::before,
+.ara-badge-packed::before,
+.ara-badge-handed::before,
+.ara-badge-processing::before { background-color: var(--wms-accent, #8A6A46); }
+
+/* Carrier Picked Up, Delivered & Completed: Emerald Tint */
+.ara-badge-carrier-picked,
+.ara-badge-delivered,
+.ara-badge-completed,
+.ara-badge-available {
+  background-color: #ECFDF5;
+  color: #006C4A;
+  border: 1px solid #A7F3D0;
+}
+.ara-badge-carrier-picked::before,
+.ara-badge-delivered::before,
+.ara-badge-completed::before,
+.ara-badge-available::before { background-color: #006C4A; }
+
+/* Return Requested / Exchange: Amber Warning */
+.ara-badge-return {
+  background-color: #FFFBEB;
+  color: #D97706;
+  border: 1px solid #FDE68A;
+}
+.ara-badge-return::before { background-color: #D97706; }
+
+/* Cancelled / Rejected: Crimson Tint */
+.ara-badge-cancelled,
+.ara-badge-rejected,
+.ara-badge-damaged {
+  background-color: #FFDAD6;
+  color: #BA1A1A;
+  border: 1px solid #FFB4AB;
+}
+.ara-badge-cancelled::before,
+.ara-badge-rejected::before,
+.ara-badge-damaged::before { background-color: #BA1A1A; }
+
+/* Returned / Out of Stock: Muted Neutral */
+.ara-badge-returned,
+.ara-badge-outofstock {
+  background-color: #F0EDED;
+  color: #514536;
+  border: 1px solid #D5C4B0;
+}
+.ara-badge-returned::before,
+.ara-badge-outofstock::before { background-color: #514536; }
+
+/* ── 8. Chat Workspace & Stream Styles ──────────────────────────────────── */
+
+/* Resizable Splitter */
+.ara-pane-splitter {
+  width: 5px;
+  cursor: col-resize;
+  flex-shrink: 0;
+  background-color: var(--wms-border);
+  position: relative;
+  transition: background-color 0.15s ease;
+  user-select: none;
+}
+
+.ara-pane-splitter:hover,
+.ara-pane-splitter:active {
+  background-color: var(--wms-primary) !important;
+}
+
+/* Chat Stream Background: Warm Stone Subtle */
+.ara-chat-stream-bg {
+  background-color: var(--wms-bg-subtle, #F3EDE4) !important;
+}
+
+/* Customer Chat Bubble: Pure White with Crisp Border */
+.chat-bubble-customer {
+  background-color: #FFFFFF !important;
+  color: var(--wms-text-primary) !important;
+  border: 1px solid var(--wms-border) !important;
+  border-radius: 12px 12px 12px 4px !important;
+  box-shadow: 0 1px 3px rgba(20, 18, 16, 0.05) !important;
+  padding: 10px 14px !important;
+  max-width: 75% !important;
+  font-size: 0.88rem !important;
+  line-height: 1.5 !important;
+}
+
+/* Seller Chat Bubble: Rich Bronze Brown with Crisp White Text */
+.chat-bubble-seller {
+  background-color: var(--wms-accent, #8A6A46) !important;
+  color: #FFFFFF !important;
+  border: none !important;
+  border-radius: 12px 12px 4px 12px !important;
+  box-shadow: 0 2px 8px rgba(138, 106, 70, 0.22) !important;
+  padding: 10px 14px !important;
+  max-width: 75% !important;
+  font-size: 0.88rem !important;
+  line-height: 1.5 !important;
+}
+
+/* VIP Gold Crown Badge */
+.ara-vip-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%);
+  color: var(--wms-accent-hover, #6E5233);
+  border: 1px solid #F59E0B;
+  font-weight: 700;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  box-shadow: 0 1px 2px rgba(245, 158, 11, 0.15);
+}
+
+/* 24h Meta Timer Badge */
+.ara-meta-timer-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background-color: #ECFDF5;
+  color: #065F46;
+  border: 1px solid #A7F3D0;
+  font-weight: 600;
+  font-size: 11.5px;
+  padding: 3px 10px;
+  border-radius: 9999px;
+}
+
+/* Quick Action Chips Bar */
+.ara-chat-quick-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  transition: all 0.15s ease;
+  cursor: pointer;
+  border: 1px solid var(--wms-border);
+  background-color: #FFFFFF;
+  color: var(--wms-text-secondary);
+}
+
+.ara-chat-quick-tag:hover {
+  border-color: var(--wms-accent);
+  color: var(--wms-text-primary);
+  background-color: var(--wms-primary-subtle);
+}
+
+.ara-chat-quick-tag.active {
+  background-color: var(--wms-accent);
+  border-color: var(--wms-accent);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+/* Rich Interactive Order Receipt Card */
+.ara-order-receipt-card {
+  background: #FFFFFF;
+  border: 1px solid var(--wms-border);
+  border-radius: 12px;
+  box-shadow: 0 2px 10px rgba(20, 18, 16, 0.05);
+  padding: 14px 16px;
+  max-width: 420px;
+  font-family: var(--wms-font);
+}
+
+.ara-order-receipt-card .receipt-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--wms-border-subtle);
+}
+
+.ara-order-receipt-card .receipt-metrics-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 14px;
+  padding-bottom: 12px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--wms-border-subtle);
+}
+
+.ara-order-receipt-card .metric-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--wms-text-light);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-bottom: 2px;
+}
+
+.ara-order-receipt-card .metric-value {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--wms-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ara-order-receipt-card .metric-value.cod-highlight {
+  color: var(--wms-accent);
+  font-size: 15px;
+}
+
+/* ── 9. Cards, Panels & Modals ─────────────────────────────────────────── */
+.card,
+.ara-card {
+  border: 1px solid var(--wms-border) !important;
+  border-radius: 8px !important;
+  background-color: var(--wms-bg-surface);
+  box-shadow: 0 1px 4px rgba(20, 18, 16, 0.04);
+}
+
+.card-header {
+  background-color: var(--wms-bg-subtle) !important;
+  border-bottom: 1px solid var(--wms-border) !important;
+  color: var(--wms-text-primary) !important;
+  font-weight: 600 !important;
+}
+
+.card-footer {
+  background-color: var(--wms-bg-subtle) !important;
+  border-top: 1px solid var(--wms-border) !important;
+}
+
+/* Modals */
+.modal-content {
+  background-color: #FFFFFF !important;
+  border: 1px solid var(--wms-border) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 20px 60px rgba(20, 18, 16, 0.25) !important;
+  overflow: hidden !important;
+}
+
+.modal-backdrop.show {
+  opacity: 0.55 !important;
+  backdrop-filter: blur(4px) !important;
+  background-color: #141210 !important;
+}
+
+.modal-header {
+  background-color: var(--wms-bg-subtle) !important;
+  border-bottom: 1px solid var(--wms-border) !important;
+  color: var(--wms-text-primary) !important;
+  padding: 14px 20px !important;
+}
+
+.modal-header .modal-title {
+  color: var(--wms-text-primary) !important;
+  font-family: var(--wms-font) !important;
+  font-weight: 700 !important;
+  font-size: 1.1rem !important;
+}
+
+.modal-body {
+  padding: 18px 20px !important;
+}
+
+.modal-footer {
+  background-color: var(--wms-bg-subtle) !important;
+  border-top: 1px solid var(--wms-border) !important;
+  padding: 12px 20px !important;
+}
+
+/* Offcanvas */
+.ara-seller-offcanvas {
+  background-color: var(--wms-bg-app) !important;
+}
+
+.ara-seller-offcanvas .offcanvas-header {
+  background-color: var(--wms-bg-subtle) !important;
+  color: var(--wms-text-primary) !important;
+  border-bottom: 1px solid var(--wms-border) !important;
+}
+
+/* Mobile cards */
+.ara-mobile-order-card {
+  border: 1px solid var(--wms-border) !important;
+  border-radius: 8px;
+  background-color: #FFFFFF;
+  transition: all 0.15s ease;
+  box-shadow: 0 1px 3px rgba(20, 18, 16, 0.04);
+}
+
+.ara-mobile-order-card:active {
+  background-color: var(--wms-bg-subtle);
+}
+
+/* ── 10. Workspace Tab Nav (Pane 3 in Chat) ─────────────────────────────── */
+.ara-workspace-nav {
+  background-color: var(--wms-bg-subtle);
+  border-bottom: 1px solid var(--wms-border);
+  padding: 5px 8px;
+  gap: 4px;
+}
+
+.ara-workspace-nav .nav-link {
+  color: var(--wms-text-secondary);
+  border: 1px solid transparent !important;
+  border-radius: 6px !important;
+  padding: 6px 14px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  transition: all 0.15s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.ara-workspace-nav .nav-link:hover {
+  color: var(--wms-accent);
+  background-color: #FFFFFF;
+}
+
+.ara-workspace-nav .nav-link.active {
+  color: #FFFFFF !important;
+  background-color: var(--wms-accent) !important;
+  border-color: var(--wms-accent) !important;
+  box-shadow: 0 1px 3px rgba(138, 106, 70, 0.18);
+}
+
+/* ── 11. Slim Scrollbars ────────────────────────────────────────────────── */
+.overflow-auto::-webkit-scrollbar,
+.overflow-x-auto::-webkit-scrollbar,
+.overflow-y-auto::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.overflow-auto::-webkit-scrollbar-thumb,
+.overflow-x-auto::-webkit-scrollbar-thumb,
+.overflow-y-auto::-webkit-scrollbar-thumb {
+  background-color: var(--wms-border);
+  border-radius: 4px;
+}
+
+.overflow-auto::-webkit-scrollbar-thumb:hover,
+.overflow-x-auto::-webkit-scrollbar-thumb:hover,
+.overflow-y-auto::-webkit-scrollbar-thumb:hover {
+  background-color: var(--wms-primary);
+}
+
+/* ── 12. Skeleton Shimmer System ───────────────────────────────────────── */
+@keyframes ara-shimmer {
+  0% {
+    background-position: -600px 0;
+  }
+  100% {
+    background-position: 600px 0;
+  }
+}
+
+.ara-skeleton {
+  display: block;
+  background: linear-gradient(
+    90deg,
+    #F0EDED 25%,
+    #F8F6F6 50%,
+    #F0EDED 75%
+  ) !important;
+  background-size: 600px 100% !important;
+  animation: ara-shimmer 1.6s ease-in-out infinite !important;
+  border-radius: 6px;
+}

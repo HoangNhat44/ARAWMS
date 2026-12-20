@@ -1,0 +1,79 @@
+.order-qr-page{width:calc(100% - 48px);max-width:1625px;margin:0 auto;padding:30px 0 56px;display:grid;gap:18px;color:#1c1b1b;font:15px/1.55 'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}.order-qr-page *{box-sizing:border-box}.order-qr-page h1,.order-qr-page h2{font-family:inherit;letter-spacing:-.025em}.order-qr-page h1{font-size:32px;line-height:1.25;margin:0 0 8px}.order-qr-page h2{font-size:22px;line-height:1.35;margin:0 0 14px}.order-qr-page p{margin:0}.order-qr-page a{color:inherit}.order-qr-crumb{font-size:14px;color:#766759}.order-qr-crumb a{text-decoration:none}.order-qr-crumb span{padding:0 10px;color:#b7a795}.order-qr-heading{display:flex;justify-content:space-between;align-items:center;gap:22px}.order-qr-heading>div:first-child>p:last-child,.order-qr-description{color:#766759}.order-qr-eyebrow{color:#9b650f;font-size:12px;font-weight:700;letter-spacing:.07em;margin-bottom:7px!important}.order-qr-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.order-qr-warehouse{padding:10px 14px;background:#f6f3f2;border-radius:9px;font-size:14px}.order-qr-card{background:#fff;border:1px solid #eee8e2;border-radius:14px;padding:22px;box-shadow:0 2px 4px #00000005}.order-qr-card h2 small{color:#766759;font-size:14px;font-weight:500}.order-qr-filters{display:grid;grid-template-columns:minmax(220px,2fr) repeat(2,minmax(130px,1fr)) minmax(150px,1fr) auto;gap:12px;align-items:end;background:#f6f3f2;padding:14px;border-radius:10px;margin:14px 0 18px}.order-qr-page input:not([type=checkbox]),.order-qr-page select{width:100%;min-width:0;min-height:44px;padding:10px 12px;border:1px solid #e9e1d8;border-radius:8px;background:white;font:inherit}.order-qr-page table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}.order-qr-page th{padding:13px 12px;background:#f6f3f2;color:#514536;font-size:13px;font-weight:600}.order-qr-page td{padding:15px 12px;border-bottom:1px solid #e9e1d8;vertical-align:middle}.order-qr-page tbody tr:hover{background:#fffaf3}.order-qr-page .btn-ara-primary,.order-qr-page .btn-ara-secondary{min-height:42px;border-radius:8px;padding:9px 14px;cursor:pointer}.order-qr-page .btn-ara-primary{background:#b27718;color:white;border:1px solid #b27718}.order-qr-page .btn-ara-secondary{background:white;border:1px solid #e9e1d8;color:#1c1b1b}.order-qr-page [role=alert],.order-qr-page [role=status]{padding:12px 15px;border-radius:9px;background:white;border:1px solid #eee8e2;overflow-wrap:anywhere}.order-qr-page [role=alert]{color:#a52e2e;background:#fff4f3}.order-qr-page [role=status]{color:#176044;background:#eff8f3}.order-qr-page .packing-qr-print{border:1px solid #eee8e2!important;border-radius:14px;padding:22px!important}.order-qr-page .qr-gallery-card{border-color:#e9e1d8!important;border-radius:12px;background:#fff}@media(max-width:1050px){.order-qr-filters{grid-template-columns:repeat(3,minmax(0,1fr))}.order-qr-filters>input{grid-column:span 2}}@media(max-width:768px){.order-qr-page input:not([type=checkbox]),.order-qr-page select{font-size:16px!important}.order-qr-page .btn-ara-primary,.order-qr-page .btn-ara-secondary{min-height:44px}}@media(max-width:650px){.order-qr-page{width:calc(100% - 24px);padding:18px 0 calc(36px + env(safe-area-inset-bottom,0px))}.order-qr-heading{align-items:flex-start;flex-direction:column}.order-qr-heading h1{font-size:25px}.order-qr-actions{width:100%}.order-qr-filters{grid-template-columns:1fr;padding:12px}.order-qr-filters>input{grid-column:1/-1}.order-qr-page .order-qr-card{padding:14px}.order-qr-page th,.order-qr-page td{padding:10px 8px}.order-qr-page table{min-width:560px}.order-qr-page .order-qr-card>div{overflow-x:auto;-webkit-overflow-scrolling:touch}}
+
+/* Badge màu riêng biệt cho từng trạng thái đơn hàng (bảng danh sách + modal chi tiết) */
+.order-status-badge,
+.order-detail-status {
+  --badge-bg: #f2eee8;
+  --badge-fg: #514536;
+  --badge-border: #d5c4b0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
+  border: 1px solid var(--badge-border);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.order-status-badge::before,
+.order-detail-status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--badge-fg);
+  flex: 0 0 6px;
+}
+.order-detail-status { font-size: 14px; }
+.order-status-hint { display: inline-block; margin-top: 4px; font-size: 12px; font-weight: 600; }
+.order-status-hint-ready { color: #047857; }
+.order-status-hint-warn { color: #b45309; }
+
+.order-status-badge.status-pending,
+.order-detail-status.status-pending { --badge-bg: #fffbeb; --badge-fg: #b45309; --badge-border: #fde68a; }
+
+.order-status-badge.status-confirmed_reserved,
+.order-detail-status.status-confirmed_reserved { --badge-bg: #eff6ff; --badge-fg: #1d4ed8; --badge-border: #bfdbfe; }
+
+.order-status-badge.status-picking,
+.order-detail-status.status-picking { --badge-bg: #ecfeff; --badge-fg: #0e7490; --badge-border: #a5f3fc; }
+
+.order-status-badge.status-packed,
+.order-detail-status.status-packed { --badge-bg: #eef2ff; --badge-fg: #4338ca; --badge-border: #c7d2fe; }
+
+.order-status-badge.status-handed_over_carrier,
+.order-detail-status.status-handed_over_carrier { --badge-bg: #f5f3ff; --badge-fg: #6d28d9; --badge-border: #ddd6fe; }
+
+.order-status-badge.status-carrier_picked_up,
+.order-detail-status.status-carrier_picked_up { --badge-bg: #f0f9ff; --badge-fg: #0369a1; --badge-border: #bae6fd; }
+
+.order-status-badge.status-delivered,
+.order-detail-status.status-delivered { --badge-bg: #ecfdf5; --badge-fg: #047857; --badge-border: #a7f3d0; }
+
+.order-status-badge.status-completed,
+.order-detail-status.status-completed { --badge-bg: #f0fdf4; --badge-fg: #15803d; --badge-border: #bbf7d0; }
+
+.order-status-badge.status-cancelled,
+.order-detail-status.status-cancelled { --badge-bg: #fef2f2; --badge-fg: #b91c1c; --badge-border: #fecaca; }
+
+.order-status-badge.status-return_requested,
+.order-detail-status.status-return_requested { --badge-bg: #fff7ed; --badge-fg: #c2410c; --badge-border: #fed7aa; }
+
+.order-status-badge.status-exchange_requested,
+.order-detail-status.status-exchange_requested { --badge-bg: #fdf4ff; --badge-fg: #a21caf; --badge-border: #f5d0fe; }
+
+.order-status-badge.status-returned,
+.order-detail-status.status-returned { --badge-bg: #f4f4f5; --badge-fg: #3f3f46; --badge-border: #d4d4d8; }
+
+.order-status-badge.status-return_completed,
+.order-detail-status.status-return_completed { --badge-bg: #f0fdfa; --badge-fg: #0f766e; --badge-border: #99f6e4; }
+
+.order-status-badge.status-partially_returned,
+.order-detail-status.status-partially_returned { --badge-bg: #fefce8; --badge-fg: #a16207; --badge-border: #fef08a; }
+
+.order-status-badge.status-return_failed,
+.order-detail-status.status-return_failed { --badge-bg: #fff1f2; --badge-fg: #be123c; --badge-border: #fecdd3; }

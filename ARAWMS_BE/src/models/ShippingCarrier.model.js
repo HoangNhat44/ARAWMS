@@ -1,3 +1,9 @@
+/*
+ * File: ShippingCarrier.model.js
+ * Author: Duy Anh
+ * Date: 2026-10-26
+ * Description: Defines shipping carrier records and integration settings. Supports carrier selection and fulfillment tracking.
+ */
 import mongoose from 'mongoose';
 import baseSchemaPlugin from './plugins/baseSchema.plugin.js';
 
@@ -11,7 +17,7 @@ const shippingCarrierSchema = new Schema(
     apiBaseUrl: { type: String },
     apiKey: { type: String },
     codFeePercent: { type: Number, default: 0 },
-    baseShippingFee: { type: Number, default: 30000 },
+    baseShippingFee: { type: Number, default: 19000 },
     statementColumnMapping: {
       waybillColumn: String,
       codAmountColumn: String,
