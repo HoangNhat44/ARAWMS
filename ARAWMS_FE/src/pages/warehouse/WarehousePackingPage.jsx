@@ -181,6 +181,10 @@ export default function WarehousePackingPage() {
     cameraRequestRef.current += 1;
     controlsRef.current?.stop();
     controlsRef.current = null;
+    if (videoRef.current?.srcObject) {
+      videoRef.current.srcObject.getTracks?.().forEach((track) => track.stop());
+      videoRef.current.srcObject = null;
+    }
     setCameraMode(null);
   };
 
@@ -572,7 +576,7 @@ export default function WarehousePackingPage() {
       <div className="packing-grid">
       <section className="packing-camera-card">
         <div className="packing-camera-top"><div><h2>Camera đóng hàng</h2><p>{recording ? 'Đang quay. Quét QR tiếp theo để chuyển đơn.' : session ? 'Đơn đang mở. Quét QR tiếp theo để chuyển đơn.' : 'Đưa QR đơn hàng vào khung hình hoặc nhập mã bên dưới.'}</p></div><button className="btn-ara-secondary" type="button" disabled={recording || !!recorderRef.current || busy || (!!stocktakeLock && !cameraMode)} onClick={() => cameraMode ? stopCamera() : startCamera()}>{cameraMode ? 'Tắt camera' : 'Mở camera'}</button></div>
-        <div className="packing-camera-frame">{cameraMode ? <video ref={videoRef} autoPlay playsInline muted /> : <div className="packing-camera-empty"><span className="packing-camera-icon">⌗</span><h3>{session ? 'Đơn đang mở' : 'Quét QR để bắt đầu'}</h3><p>Camera chỉ mở sau khi bạn cấp quyền. Có thể dùng máy quét cầm tay ở bên dưới.</p></div>}{recording && <span role="status" className="packing-recording-badge">● ĐANG QUAY</span>}</div>
+        <div className="packing-camera-frame"><video ref={videoRef} autoPlay playsInline muted style={{ display: cameraMode ? 'block' : 'none' }} />{!cameraMode && <div className="packing-camera-empty"><span className="packing-camera-icon">⌗</span><h3>{session ? 'Đơn đang mở' : 'Quét QR để bắt đầu'}</h3><p>Camera chỉ mở sau khi bạn cấp quyền. Có thể dùng máy quét cầm tay ở bên dưới.</p></div>}{recording && <span role="status" className="packing-recording-badge">● ĐANG QUAY</span>}</div>
         <p className="packing-camera-caption">{cameraMode ? 'Đưa QR đơn hoặc barcode vào khung camera.' : 'Camera chưa mở · có thể nhập mã bằng máy quét bàn phím.'}</p>
         <form className="packing-scan-form" onSubmit={(event) => { event.preventDefault(); openPackingOrderFromQr(qrInput); }}>
           <label htmlFor="packing-order-qr">QR đơn hàng</label><div className="packing-scan-row"><input id="packing-order-qr" aria-label="QR đơn hàng" value={qrInput} onChange={(event) => setQrInput(event.target.value)} required disabled={!!stocktakeLock} placeholder={stocktakeLock ? 'Đóng hàng đang khóa do kiểm kê kho' : 'Quét hoặc nhập nội dung QR đơn…'} /><button className="btn-ara-primary" type="submit" disabled={busy || !!stocktakeLock}>Mở đơn</button></div>
