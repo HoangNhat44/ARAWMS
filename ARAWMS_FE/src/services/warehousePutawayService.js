@@ -17,18 +17,18 @@ export const warehousePutawayService = {
   // UC-064 - Xếp nguyên phụ liệu: danh sách vị trí, tem, quét mã ô và quét cuộn/lô
   materialLocations: () => api.get(`${root}/material-locations`),
   materialReceiptLabels: (receiptId) => api.get(`${root}/material-receipts/${receiptId}/labels`),
-  materialLocation: (data) => api.post(`${root}/material-tasks/location`, data),
-  materialScan: (data) => api.post(`${root}/material-tasks/scan`, data),
+  materialLocation: (data) => api.post(`${root}/material-tasks/location`, data, { silentError: true }),
+  materialScan: (data) => api.post(`${root}/material-tasks/scan`, data, { silentError: true }),
   // UC-057 - Lấy dữ liệu in tem barcode của phiếu nhập
   receiptLabels: (receiptId) => api.get(`${root}/receipts/${receiptId}/labels`),
   // Xếp hàng loạt: xem nhóm theo ô, rồi quét mã ô một lần để xếp cả nhóm (requestId giữ nguyên khi thử lại).
-  bulkPlan: (receiptId, barcodes, locationCode = '') => api.post(`${root}/receipts/${receiptId}/bulk-plan`, { barcodes, locationCode }),
-  bulkPlace: (receiptId, data) => api.post(`${root}/receipts/${receiptId}/bulk-place`, data),
+  bulkPlan: (receiptId, barcodes, locationCode = '') => api.post(`${root}/receipts/${receiptId}/bulk-plan`, { barcodes, locationCode }, { silentError: true }),
+  bulkPlace: (receiptId, data) => api.post(`${root}/receipts/${receiptId}/bulk-place`, data, { silentError: true }),
   // UC-064 - Xếp từng sản phẩm: xem công việc, quét mã ô, quét sản phẩm, báo thiếu, báo sự cố
   task: (allocationId, lineId) => api.get(taskPath(allocationId, lineId)),
   location: (allocationId, lineId, barcode) => api.post(
-    `${taskPath(allocationId, lineId)}/location`, { barcode }),
-  scan: (allocationId, lineId, data) => api.post(`${taskPath(allocationId, lineId)}/scan`, data),
+    `${taskPath(allocationId, lineId)}/location`, { barcode }, { silentError: true }),
+  scan: (allocationId, lineId, data) => api.post(`${taskPath(allocationId, lineId)}/scan`, data, { silentError: true }),
   shortage: (allocationId, lineId, reason) => api.post(
     `${taskPath(allocationId, lineId)}/shortage`, { reason }),
   incident: (allocationId, lineId, data) => api.post(

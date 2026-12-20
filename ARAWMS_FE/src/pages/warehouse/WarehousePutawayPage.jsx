@@ -5,7 +5,7 @@
  * Mô tả: UC-056, UC-063, UC-064, UC-057 - Hướng dẫn Nhân viên kho từ phân bổ đã xác nhận qua các bước quét mã vị trí và barcode sản phẩm để xếp hàng lên kệ. Hiển thị tiến độ do máy chủ xác nhận và giữ requestId cố định khi gửi lại sau lỗi mạng.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { toastError, toastSuccess } from '../../utils/globalToast';
+import { toastError, toastInfo, toastSuccess } from '../../utils/globalToast';
 import { Link } from 'react-router-dom';
 import { Package, RefreshCw, Search, Shirt } from 'lucide-react';
 import { warehousePutawayService as api } from '../../services/warehousePutawayService';
@@ -40,6 +40,7 @@ function FinishedGoodsPutawayPanel() {
   const [verifiedLocation, setVerifiedLocation] = useState('');
   const [manualCode, setManualCode] = useState('');
   const setNotice = (msg) => { if (msg) toastSuccess(msg); };
+  const setProgress = (msg) => { if (msg) toastInfo(msg, 'Đang xử lý'); };
   const setError = (msg) => { if (msg) toastError(msg); };
   const [busy, setBusy] = useState(false);
   const [printingReceiptId, setPrintingReceiptId] = useState('');
@@ -97,7 +98,7 @@ function FinishedGoodsPutawayPanel() {
   const submitProduct = async (barcode, retry = null) => {
     if (!task || lockedRef.current || !verifiedLocation) return;
     lockedRef.current = true; setBusy(true); setError('');
-    setNotice('Đã đọc mã. Đang xác nhận sản phẩm…');
+    setProgress('Đã đọc mã. Đang xác nhận sản phẩm…');
     const request = retry || { productBarcode: barcode, locationBarcode: verifiedLocation,
       requestId: crypto.randomUUID() };
     try {
@@ -131,7 +132,7 @@ function FinishedGoodsPutawayPanel() {
   /** UC-064 - Kiểm tra QR vị trí theo mã hiện tại của máy chủ, nên tem đã bị đổi mã sẽ không hợp lệ. */
   const submitLocation = async (barcode) => {
     if (!task || lockedRef.current) return;
-    lockedRef.current = true; setBusy(true); setError(''); setNotice('Đã đọc mã vị trí. Đang kiểm tra…');
+    lockedRef.current = true; setBusy(true); setError(''); setProgress('Đã đọc mã vị trí. Đang kiểm tra…');
     try {
       const response = await api.location(task.allocationId, task.lineId, barcode);
       setVerifiedLocation(response.data.location.barcode);
@@ -174,7 +175,7 @@ function FinishedGoodsPutawayPanel() {
     let requestIds = { ...bulk.requestIds };
     try {
       for (const chunk of chunks) {
-        setNotice(`Đang xếp vào ô ${group.locationCode}… ${placed.length}/${group.barcodes.length} chiếc`);
+        setProgress(`Đang xếp vào ô ${group.locationCode}… ${placed.length}/${group.barcodes.length} chiếc`);
         // Giữ nguyên requestId của từng phần khi thử lại để hệ thống không xếp hai lần.
         const chunkKey = `${group.locationId}|${chunk[0]}|${chunk.length}`;
         requestIds = { ...requestIds, [chunkKey]: requestIds[chunkKey] || crypto.randomUUID() };

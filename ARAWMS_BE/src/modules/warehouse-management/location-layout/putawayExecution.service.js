@@ -423,35 +423,225 @@ export async function bulkPlaceUnits(user, receiptId, input = {}) {
   try {
     await session.withTransaction(async () => {
       await assertWarehouseUnlockedForStocktake('FINISHED_GOODS', 'xếp hàng loạt thành phẩm lên kệ', session);
-      const allocations = await PutawayAllocation.find({ sourceReceiptId: receiptId, status: 'CONFIRMED' })
+      const allReceiptAllocations = await PutawayAllocation.find({ sourceReceiptId: receiptId })
         .sort({ confirmedAt: 1, _id: 1 }).session(session);
+      const allocations = allReceiptAllocations.filter((item) => item.status === 'CONFIRMED');
       if (!allocations.length) fail('RECEIPT_NOT_ASSIGNED', 'Phiếu chưa có hàng được giao xếp', 404);
+      const allAllocIds = allReceiptAllocations.map((item) => item._id);
       const lines = openReceiptLines(allocations);
       const targets = await WarehouseLocation.find({ _id: { $in: [...new Set(lines.map(({ line }) => id(line.targetLocationId)))] },
         layoutBin: true, warehouseType: 'FINISHED_GOODS', isDeleted: { $ne: true } }).session(session);
       const target = targets.find((location) => upper(location.barcode) === scanned || upper(location.locationCode) === scanned);
       if (!target) fail('WRONG_LOCATION', 'Mã ô này không thuộc các ô được phân bổ cho tem đã chọn.');
       if (target.status !== 'ACTIVE' || target.isFrozenForStocktake) fail('BIN_UNAVAILABLE', `Ô ${target.locationCode} hiện không hoạt động`);
-      const units = await ProductUnit.find({ barcode: { $in: list } }).select('barcode skuId').session(session).lean();
-      const skuByBarcode = new Map(units.map((unit) => [unit.barcode, id(unit.skuId)]));
+
+      // Tải theo lô toàn bộ ProductUnit, lượt quét cũ, vị trí nguồn và lô gốc trong vài query thay vì lặp N*13 query tuần tự.
+      const units = await ProductUnit.find({ barcode: { $in: list } }).session(session).lean();
+      const unitByBarcode = new Map(units.map((unit) => [unit.barcode, unit]));
+      const unitIds = units.map((unit) => unit._id);
+      const sourceIds = [...new Set(units.map((unit) => id(unit.warehouseId)).filter(Boolean))];
+      const batchIds = [...new Set(units.map((unit) => id(unit.batchId)).filter(Boolean))];
+
+      const [existingEvents, stagingSources, sourceBatches] = await Promise.all([
+        unitIds.length ? PutawayScanEvent.find({
+          productUnitId: { $in: unitIds },
+          allocationId: { $in: allAllocIds },
+        }).select('productUnitId').session(session).lean() : [],
+        sourceIds.length ? WarehouseLocation.find({
+          _id: { $in: sourceIds },
+          warehouseType: 'FINISHED_GOODS',
+          layoutBin: { $ne: true },
+          isDeleted: { $ne: true },
+        }).select('_id currentOccupancy').session(session).lean() : [],
+        batchIds.length ? FinishedGoodsBatch.find({ _id: { $in: batchIds } }).session(session).lean() : [],
+      ]);
+
+      const alreadyPlacedUnitIds = new Set(existingEvents.map((ev) => id(ev.productUnitId)));
+      const sourceById = new Map(stagingSources.map((loc) => [id(loc._id), loc]));
+      const batchById = new Map(sourceBatches.map((b) => [id(b._id), b]));
+
+      const targetLines = lines.filter(({ line }) => id(line.targetLocationId) === id(target._id));
+      const assignments = [];
+      const sourceDec = new Map(); // sourceId -> count
+      const batchDec = new Map(); // sourceBatchId -> count
+      const batchDestInfo = new Map(); // batchCode -> { sourceBatch, count }
+      const allocLineInc = new Map(); // allocationId -> Map(lineIndex -> inc)
+      const allocById = new Map(allocations.map((a) => [id(a._id), a]));
       const touched = new Map();
+
       for (const barcode of list) {
-        const skuId = skuByBarcode.get(barcode);
-        if (!skuId) fail('UNIT_NOT_FOUND', `${barcode}: không tìm thấy barcode sản phẩm`, 404);
-        const slot = lines.find(({ line }) => id(line.targetLocationId) === id(target._id)
-          && id(line.skuId) === skuId && remainingQuantity(line) > 0);
+        const unit = unitByBarcode.get(barcode);
+        if (!unit) fail('UNIT_NOT_FOUND', `${barcode}: không tìm thấy barcode sản phẩm`, 404);
+        const skuId = id(unit.skuId);
+        const slot = targetLines.find(({ line }) => id(line.skuId) === skuId && remainingQuantity(line) > 0);
         if (!slot) fail('NO_SLOT_IN_BIN', `${barcode}: ô ${target.locationCode} không còn chỗ được phân bổ cho sản phẩm này. Hãy kiểm tra lại các tem đã chọn.`);
-        try {
-          await placeUnitInTransaction({ session, allocation: slot.allocation, lineIndex: slot.lineIndex, target,
-            barcode, requestId: unitRequestId(barcode), user, bulkRequestId: requestId });
-        } catch (error) {
-          if (error.status) error.message = `${barcode}: ${error.message}`;
-          throw error;
+        if (id(unit.receivingDocumentId) !== id(slot.allocation.sourceReceiptId))
+          fail('WRONG_RECEIPT', `${barcode}: Sản phẩm không thuộc phiếu nhập của dòng này`);
+        if (unit.inventoryStatus !== 'AVAILABLE' || unit.packedOrderId)
+          fail('UNIT_UNAVAILABLE', `${barcode}: Sản phẩm này hiện không thể xếp`);
+        if (id(unit.warehouseId) === id(target._id) || alreadyPlacedUnitIds.has(id(unit._id)))
+          fail('UNIT_ALREADY_PLACED', `${barcode}: Chiếc này đã được xác nhận. Không cộng thêm.`);
+        const sourceId = id(unit.warehouseId);
+        const source = sourceById.get(sourceId);
+        if (!source) fail('UNIT_NOT_IN_STAGING', `${barcode}: Sản phẩm không còn ở khu chờ xếp`);
+
+        let destBatchCode = null;
+        if (unit.batchId) {
+          const sourceBatch = batchById.get(id(unit.batchId));
+          if (!sourceBatch || id(sourceBatch.skuId) !== skuId || id(sourceBatch.locationId) !== sourceId)
+            fail('BATCH_SOURCE_MISMATCH', `${barcode}: Lô hàng không khớp nguồn của barcode`);
+          const nextDec = (batchDec.get(id(sourceBatch._id)) || 0) + 1;
+          const freeInBatch = Number(sourceBatch.currentOnHandQty || 0) - Number(sourceBatch.reservedPickQty || 0);
+          if (freeInBatch < nextDec) fail('BATCH_CHANGED', `${barcode}: Số hàng trong lô vừa thay đổi`);
+          batchDec.set(id(sourceBatch._id), nextDec);
+          destBatchCode = `FGP-${sourceBatch._id}-${target._id}`;
+          const destEntry = batchDestInfo.get(destBatchCode) || { sourceBatch, count: 0 };
+          destEntry.count += 1;
+          batchDestInfo.set(destBatchCode, destEntry);
         }
-        touched.set(`${id(slot.allocation._id)}:${id(slot.line.lineId)}`,
-          { allocationId: id(slot.allocation._id), lineId: id(slot.line.lineId), skuId });
+
+        sourceDec.set(sourceId, (sourceDec.get(sourceId) || 0) + 1);
+        alreadyPlacedUnitIds.add(id(unit._id));
+        slot.line.placedQuantity = Number(slot.line.placedQuantity || 0) + 1;
+
+        const aId = id(slot.allocation._id);
+        let incMap = allocLineInc.get(aId);
+        if (!incMap) { incMap = new Map(); allocLineInc.set(aId, incMap); }
+        incMap.set(slot.lineIndex, (incMap.get(slot.lineIndex) || 0) + 1);
+
+        assignments.push({ unit, sourceId, sourceObjectId: source._id, slot, barcode, destBatchCode });
+        touched.set(`${aId}:${id(slot.line.lineId)}`, { allocationId: aId, lineId: id(slot.line.lineId), skuId });
       }
-      outcome = { placed: list.length, locationCode: target.locationCode, targetLocationId: id(target._id),
+
+      // 1. Giảm tồn các lô nguồn (batch)
+      if (batchDec.size) {
+        const decOps = [...batchDec.entries()].map(([batchId, count]) => ({
+          updateOne: {
+            filter: {
+              _id: batchId,
+              $expr: { $gte: [{ $subtract: ['$currentOnHandQty', { $ifNull: ['$reservedPickQty', 0] }] }, count] },
+            },
+            update: { $inc: { currentOnHandQty: -count } },
+          },
+        }));
+        const decRes = await FinishedGoodsBatch.bulkWrite(decOps, { session, ordered: true });
+        if (decRes.modifiedCount !== batchDec.size) fail('BATCH_CHANGED', 'Số hàng trong lô vừa thay đổi');
+      }
+
+      // 2. Tạo / cộng dồn các lô đích tại ô target (batch)
+      const destBatchIdByCode = new Map();
+      if (batchDestInfo.size) {
+        const upOps = [...batchDestInfo.entries()].map(([batchCode, { sourceBatch, count }]) => ({
+          updateOne: {
+            filter: { batchCode },
+            update: {
+              $setOnInsert: {
+                skuId: sourceBatch.skuId,
+                skuBarcode: sourceBatch.skuBarcode,
+                locationId: target._id,
+                fifoInboundTimestamp: sourceBatch.fifoInboundTimestamp,
+              },
+              $inc: { initialQty: count, labeledQty: count, currentOnHandQty: count },
+            },
+            upsert: true,
+          },
+        }));
+        await FinishedGoodsBatch.bulkWrite(upOps, { session, ordered: true });
+        const destBatches = await FinishedGoodsBatch.find({ batchCode: { $in: [...batchDestInfo.keys()] } })
+          .select('_id batchCode').session(session).lean();
+        for (const b of destBatches) destBatchIdByCode.set(b.batchCode, b._id);
+      }
+
+      // 3. Cập nhật vị trí và batch đích cho toàn bộ ProductUnit (batch)
+      const unitOps = assignments.map(({ unit, sourceObjectId, destBatchCode }) => ({
+        updateOne: {
+          filter: { _id: unit._id, warehouseId: sourceObjectId, inventoryStatus: 'AVAILABLE', packedOrderId: null },
+          update: {
+            $set: {
+              warehouseId: target._id,
+              ...(destBatchCode && destBatchIdByCode.has(destBatchCode)
+                ? { batchId: destBatchIdByCode.get(destBatchCode) }
+                : {}),
+            },
+          },
+        },
+      }));
+      const unitRes = await ProductUnit.bulkWrite(unitOps, { session, ordered: true });
+      if (unitRes.modifiedCount !== assignments.length)
+        fail('UNIT_CHANGED', 'Sản phẩm vừa được xử lý ở thiết bị khác');
+
+      // 4. Giảm sức chứa khu chờ (batch)
+      const fromOps = [...sourceDec.entries()].map(([sourceId, count]) => ({
+        updateOne: {
+          filter: { _id: sourceId, currentOccupancy: { $gte: count } },
+          update: { $inc: { currentOccupancy: -count } },
+        },
+      }));
+      const fromRes = await WarehouseLocation.bulkWrite(fromOps, { session, ordered: true });
+      if (fromRes.modifiedCount !== sourceDec.size)
+        fail('SOURCE_MISMATCH', 'Số hàng ở khu chờ cần đối soát');
+
+      // 5. Cộng dồn 1 lần duy nhất cho ô đích target
+      const totalPlaced = assignments.length;
+      const to = await WarehouseLocation.updateOne(
+        {
+          _id: target._id,
+          status: 'ACTIVE',
+          plannedReservedQty: { $gte: totalPlaced },
+          $expr: { $lte: [{ $add: ['$currentOccupancy', '$plannedReservedQty'] }, '$maxCapacity'] },
+        },
+        { $inc: { currentOccupancy: totalPlaced, plannedReservedQty: -totalPlaced } },
+        { session }
+      );
+      if (!to.modifiedCount) fail('BIN_CHANGED', 'Ô hoặc chỗ giữ đã thay đổi');
+
+      // 6. Cập nhật tiến độ cho từng PutawayAllocation chạm tới (batch)
+      const allocOps = [...allocLineInc.entries()].map(([aId, incMap]) => {
+        const allocation = allocById.get(aId);
+        const incObj = { version: 1 };
+        const filterObj = { _id: allocation._id, status: 'CONFIRMED', version: allocation.version };
+        for (const [lineIdx, delta] of incMap.entries()) {
+          incObj[`lines.${lineIdx}.placedQuantity`] = delta;
+          filterObj[`lines.${lineIdx}.lineId`] = allocation.lines[lineIdx].lineId;
+        }
+        return { updateOne: { filter: filterObj, update: { $inc: incObj } } };
+      });
+      const allocRes = await PutawayAllocation.bulkWrite(allocOps, { session, ordered: true });
+      if (allocRes.modifiedCount !== allocLineInc.size)
+        fail('TASK_CHANGED', 'Tiến độ vừa thay đổi ở thiết bị khác');
+
+      // 7. Ghi lịch sử quét & system log theo lô (batch insertMany)
+      await PutawayScanEvent.insertMany(assignments.map(({ unit, sourceObjectId, slot, barcode }) => ({
+        requestId: unitRequestId(barcode),
+        allocationId: slot.allocation._id,
+        lineId: slot.line.lineId,
+        productUnitId: unit._id,
+        barcode,
+        sourceLocationId: sourceObjectId,
+        targetLocationId: target._id,
+        actorId: user._id,
+      })), { session, ordered: true });
+
+      await SystemLog.insertMany(assignments.map(({ unit, sourceObjectId, slot, barcode }) => ({
+        actorId: user._id,
+        actorRole: user.roleCode,
+        majorFeature: 'WAREHOUSE_PUTAWAY',
+        subFeature: 'FINISHED_GOODS',
+        action: 'PLACE_UNIT_BULK',
+        targetCollection: 'product_units',
+        targetId: unit._id,
+        targetCode: barcode,
+        beforeSnapshot: { warehouseId: sourceObjectId },
+        afterSnapshot: {
+          warehouseId: target._id,
+          allocationId: slot.allocation._id,
+          lineId: slot.line.lineId,
+          mode: 'BULK',
+          bulkRequestId: requestId,
+        },
+      })), { session, ordered: true });
+
+      outcome = { placed: totalPlaced, locationCode: target.locationCode, targetLocationId: id(target._id),
         alreadyAccepted: false, lines: [...touched.values()] };
     });
   } catch (error) {
