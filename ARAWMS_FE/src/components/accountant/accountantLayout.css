@@ -888,46 +888,61 @@ body:has(.ara-accountant-shell) .ara-footer {
   text-decoration: underline;
 }
 
-/* Responsive Breakpoints cho Header Kế toán đồng bộ với Owner */
+/* Responsive Breakpoints cho Header Kế toán đồng bộ với Owner & WMS */
 @media (max-width: 991px) {
-  .owner-header-page-title {
+  .owner-header-page-title,
+  .wms-header-page-title {
     max-width: 140px;
   }
-  .owner-header-search {
+  .owner-header-search,
+  .wms-header-search {
     width: 180px;
   }
 }
 
 @media (max-width: 767px) {
   .owner-header,
+  .wms-header,
   .ara-acc-header {
-    padding: 0 16px !important;
+    padding: 0 12px !important;
     gap: 8px !important;
     height: 64px !important;
     min-height: 64px !important;
     max-height: 64px !important;
   }
-  .owner-header-actions {
+  .owner-header-context,
+  .wms-header-context {
+    gap: 6px !important;
+  }
+  .owner-header-actions,
+  .wms-header-actions {
     gap: 6px !important;
     margin-left: auto;
   }
-  .owner-header-brand {
-    font-size: 15px;
+  .owner-header-brand,
+  .wms-header-brand {
+    font-size: 15px !important;
   }
   .owner-header-sep,
-  .owner-header-page-title {
+  .owner-header-page-title,
+  .wms-header-sep,
+  .wms-header-page-title {
     display: none !important;
   }
-  .owner-header-search-desktop {
+  .owner-header-search-desktop,
+  .wms-header-search-desktop {
     display: none !important;
   }
-  .owner-header-search-mobile {
+  .owner-header-search-mobile,
+  .wms-header-search-mobile {
     display: block !important;
   }
-  .owner-profile-info {
+  .owner-profile-info,
+  .wms-profile-info {
     display: none !important;
   }
-  .owner-profile-button {
+  .owner-profile-button,
+  .wms-profile-button {
     padding: 2px 4px !important;
     border: none !important;
     background: transparent !important;
@@ -935,9 +950,10 @@ body:has(.ara-accountant-shell) .ara-footer {
 }
 
 @media (max-width: 480px) {
-  .owner-header-brand {
-    font-size: 14px;
-    max-width: 100px;
+  .owner-header-brand,
+  .wms-header-brand {
+    font-size: 14px !important;
+    max-width: 110px;
     overflow: hidden;
     text-overflow: ellipsis;
   }

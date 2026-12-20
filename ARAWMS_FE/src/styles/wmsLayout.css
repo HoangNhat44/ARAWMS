@@ -821,11 +821,15 @@
   .wms-header,
   .owner-header,
   .ara-acc-header {
-    padding: 0 16px !important;
+    padding: 0 12px !important;
     gap: 8px !important;
     height: 64px !important;
     min-height: 64px !important;
     max-height: 64px !important;
+  }
+  .wms-header-context,
+  .owner-header-context {
+    gap: 6px !important;
   }
   .wms-header-actions,
   .owner-header-actions {
@@ -842,11 +846,15 @@
   .owner-header-page-title {
     display: none !important;
   }
+  .wms-header .wms-header-search-desktop,
   .wms-header-search-desktop,
+  .owner-header .owner-header-search-desktop,
   .owner-header-search-desktop {
     display: none !important;
   }
+  .wms-header .wms-header-search-mobile,
   .wms-header-search-mobile,
+  .owner-header .owner-header-search-mobile,
   .owner-header-search-mobile {
     display: block !important;
   }
