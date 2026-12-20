@@ -8,6 +8,29 @@ import { isLoggingOut } from './authStorage';
 
 export const GLOBAL_TOAST_EVENT = 'arawms:global-toast';
 
+export const SCAN_TOAST_KEY = 'scan-feedback';
+
+// Các màn hình có quét QR / barcode: thông báo mới sẽ thay thế ngay thông báo cũ thay vì xếp chồng.
+export const SCAN_ROUTE_PREFIXES = [
+  '/warehouse/putaway',
+  '/warehouse/staff/outbound',
+  '/warehouse/raw-materials/outbound',
+  '/warehouse/shipping',
+  '/warehouse/barcode-tracking',
+  '/warehouse/staff/barcode-tracking',
+  '/warehouse/defects',
+  '/packing',
+  '/orders/qr',
+  '/garment/return-inspection',
+  '/garment/stocktake-execution',
+  '/garment/remnant-recovery',
+];
+
+export const isScanPathname = (pathname = '') => {
+  const path = String(pathname || '');
+  return SCAN_ROUTE_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+};
+
 /**
  * Làm sạch thông điệp thông báo trước khi hiển thị cho người dùng:
  * - Loại bỏ tiền tố kỹ thuật như [BR: GBR-xx], Error:, TypeError:...
@@ -54,7 +77,7 @@ export const inferToastVariant = (message, fallback = 'info') => {
   return fallback;
 };
 
-export const emitGlobalToast = ({ message, title, variant = 'info', delay } = {}) => {
+export const emitGlobalToast = ({ message, title, variant = 'info', delay, replaceKey } = {}) => {
   if (typeof window === 'undefined') return;
   if (isLoggingOut() && (variant === 'danger' || variant === 'warning')) return;
   const cleanMessage = sanitizeToastMessage(message);
@@ -67,6 +90,7 @@ export const emitGlobalToast = ({ message, title, variant = 'info', delay } = {}
         title,
         variant,
         delay,
+        replaceKey,
       },
     })
   );

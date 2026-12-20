@@ -476,7 +476,7 @@ export default function GarmentStocktakeExecutionPage() {
         </div>
       )}
       {error && (
-        <div role="alert" className="putaway-toast putaway-toast-error" style={{ background: '#a31d1d', color: '#FFFFFF', zIndex: 10050 }}>
+        <div role="alert" data-no-toast="true" className="putaway-toast putaway-toast-error" style={{ background: '#a31d1d', color: '#FFFFFF', zIndex: 10050 }}>
           <span>{error}</span>
           <button type="button" onClick={() => setError('')}>×</button>
         </div>

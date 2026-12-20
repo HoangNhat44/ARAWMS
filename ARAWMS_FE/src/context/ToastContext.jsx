@@ -14,6 +14,8 @@ import React, { createContext, useContext, useState, useCallback, useEffect, use
 import { createPortal } from 'react-dom';
 import {
   GLOBAL_TOAST_EVENT,
+  SCAN_TOAST_KEY,
+  isScanPathname,
   sanitizeToastMessage,
   inferToastVariant,
 } from '../utils/globalToast';
@@ -60,8 +62,14 @@ const extractBannerText = (el) => {
 
 export const ToastProvider = ({ children }) => {
   const [toasts, setToasts] = useState([]);
+  const toastsRef = useRef([]);
   const timersRef = useRef(new Map());
   const recentKeysRef = useRef(new Map());
+
+  const commitToasts = useCallback((next) => {
+    toastsRef.current = next;
+    setToasts(next);
+  }, []);
 
   const removeToast = useCallback((id) => {
     const timer = timersRef.current.get(id);
@@ -69,10 +77,10 @@ export const ToastProvider = ({ children }) => {
       clearTimeout(timer);
       timersRef.current.delete(id);
     }
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  }, []);
+    commitToasts(toastsRef.current.filter((t) => t.id !== id));
+  }, [commitToasts]);
 
-  const showToast = useCallback(({ message, title, variant = 'info', delay } = {}) => {
+  const showToast = useCallback(({ message, title, variant = 'info', delay, replaceKey } = {}) => {
     const normalizedVariant = VARIANT_META[variant] ? variant : 'info';
     const meta = VARIANT_META[normalizedVariant];
     const cleanMessage = sanitizeToastMessage(message);
@@ -82,10 +90,24 @@ export const ToastProvider = ({ children }) => {
       ? String(title).replace(/\[\s*(BR\s*:\s*)?[A-Z0-9_-]+\s*\]/gi, '').trim()
       : undefined;
 
+    // Trên tất cả màn hình quét QR / barcode, luôn thay thế thông báo cũ bằng thông báo mới nhất.
+    const onScanPage = typeof window !== 'undefined' && isScanPathname(window.location.pathname);
+    const effectiveReplaceKey = replaceKey || (onScanPage ? SCAN_TOAST_KEY : undefined);
+
     const now = Date.now();
     const dedupeKey = `${normalizedVariant}::${cleanMessage.toLowerCase()}`;
     const lastShownAt = recentKeysRef.current.get(dedupeKey) || 0;
-    if (now - lastShownAt < DEDUPE_WINDOW_MS) {
+
+    if (effectiveReplaceKey) {
+      const sameVisible = toastsRef.current.some(
+        (t) => (onScanPage || t.replaceKey === effectiveReplaceKey) &&
+          t.variant === normalizedVariant &&
+          t.message === cleanMessage
+      );
+      if (sameVisible) return null;
+      // Chống dội trùng tức thì từ MutationObserver / interceptor trong 600ms
+      if (now - lastShownAt < 600) return null;
+    } else if (now - lastShownAt < DEDUPE_WINDOW_MS) {
       return null;
     }
     recentKeysRef.current.set(dedupeKey, now);
@@ -101,9 +123,34 @@ export const ToastProvider = ({ children }) => {
 
     const duration = typeof delay === 'number' && delay > 0 ? delay : meta.defaultDelay;
     const id = `${now}-${Math.random().toString(36).slice(2, 8)}`;
+    const newToast = {
+      id,
+      message: cleanMessage,
+      title: cleanTitle,
+      variant: normalizedVariant,
+      delay: duration,
+      replaceKey: effectiveReplaceKey,
+    };
 
-    setToasts((prev) => {
-      const next = [...prev, { id, message: cleanMessage, title: cleanTitle, variant: normalizedVariant, delay: duration }];
+    let next;
+    if (effectiveReplaceKey) {
+      // Hủy timer và gỡ toàn bộ thông báo cũ thuộc cùng nhóm (hoặc toàn bộ trên trang quét)
+      const kept = [];
+      for (const existing of toastsRef.current) {
+        const shouldReplace = onScanPage || existing.replaceKey === effectiveReplaceKey;
+        if (shouldReplace) {
+          const oldTimer = timersRef.current.get(existing.id);
+          if (oldTimer) {
+            clearTimeout(oldTimer);
+            timersRef.current.delete(existing.id);
+          }
+        } else {
+          kept.push(existing);
+        }
+      }
+      next = [...kept, newToast];
+    } else {
+      next = [...toastsRef.current, newToast];
       if (next.length > MAX_VISIBLE_TOASTS) {
         const dropped = next.shift();
         if (dropped) {
@@ -114,17 +161,17 @@ export const ToastProvider = ({ children }) => {
           }
         }
       }
-      return next;
-    });
+    }
+    commitToasts(next);
 
     const timer = setTimeout(() => {
       timersRef.current.delete(id);
-      setToasts((prev) => prev.filter((t) => t.id !== id));
+      commitToasts(toastsRef.current.filter((t) => t.id !== id));
     }, duration);
     timersRef.current.set(id, timer);
 
     return id;
-  }, []);
+  }, [commitToasts]);
 
   const showSuccess = useCallback((message, title, delay) => {
     return showToast({ message, title, variant: 'success', delay });

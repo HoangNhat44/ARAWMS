@@ -1139,6 +1139,7 @@ export default function GarmentReturnInspectionPage() {
       {alertBanner && (
         <div
           role="alert"
+          data-no-toast="true"
           className="gri-toast"
           style={{
             position: 'fixed',
