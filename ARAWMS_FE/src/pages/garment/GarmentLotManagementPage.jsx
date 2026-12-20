@@ -361,6 +361,7 @@ export default function GarmentLotManagementPage() {
       {alert && (
         <div
           role="alert"
+          data-no-toast="true"
           style={{
             position: 'fixed',
             top: 78,

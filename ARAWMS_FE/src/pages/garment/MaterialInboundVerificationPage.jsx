@@ -746,6 +746,7 @@ export default function MaterialInboundVerificationPage() {
       {alertBanner && (
         <div
           role="alert"
+          data-no-toast="true"
           style={{
             position: 'fixed',
             top: '1.25rem',

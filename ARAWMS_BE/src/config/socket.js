@@ -47,7 +47,20 @@ export const initSocket = (httpServer) => {
     });
 
     // 1d. Tham gia phòng chung theo Role & User ID (Dùng chung cho toàn bộ 7 Roles hệ thống)
+    // Rời toàn bộ phòng role/user/workspace cũ trước khi vào phòng mới để đổi tài khoản cùng tab không bị lẫn thông báo.
     socket.on('join_workspace', ({ role, userId } = {}) => {
+      for (const room of socket.rooms) {
+        if (
+          room !== socket.id &&
+          (room.startsWith('role:') ||
+            room.startsWith('user:') ||
+            room === 'accountant_workspace' ||
+            room === 'seller_workspace' ||
+            room === 'warehouse_workspace')
+        ) {
+          void socket.leave(room);
+        }
+      }
       if (role) {
         void socket.join(`role:${role}`);
         if (role === 'WAREHOUSE_ACCOUNTANT') void socket.join('accountant_workspace');
@@ -127,27 +140,34 @@ export const emitConversationRead = (conversationId) => {
 };
 
 /**
- * Phát sự kiện thông báo Đổi / Trả hàng (RMA) mới tới Warehouse và Seller
+ * Phát sự kiện thông báo Đổi / Trả hàng (RMA) mới tới đúng các role liên quan (Seller, Quản lý kho, Kỹ thuật, Owner)
  */
 export const emitRmaAlert = (rmaData) => {
   if (!io) return;
-  io.emit('new_rma_alert', rmaData);
+  io.to('seller_workspace')
+    .to('role:WAREHOUSE_MANAGER')
+    .to('role:GARMENT_TECHNICIAN')
+    .to('role:OWNER')
+    .emit('new_rma_alert', rmaData);
 };
 
 /**
- * Phát sự kiện thông báo có đơn hàng mới từ sàn TMĐT (Shopee/TikTok) hoặc Excel
+ * Phát sự kiện thông báo có đơn hàng mới từ sàn TMĐT (Shopee/TikTok) hoặc Excel tới Seller & Owner
  */
 export const emitMarketplaceOrdersImported = (data) => {
   if (!io) return;
-  io.emit('marketplace_orders_imported', data);
+  io.to('seller_workspace').to('role:OWNER').emit('marketplace_orders_imported', data);
 };
 
 /**
- * Phát sự kiện cập nhật trạng thái đơn hàng / vận đơn GHN Realtime tới Seller & Warehouse
+ * Phát sự kiện cập nhật trạng thái đơn hàng / vận đơn GHN Realtime tới Seller, Kho & Owner
  */
 export const emitOrderStatusUpdated = (orderData) => {
   if (!io) return;
-  io.emit('order_status_updated', orderData);
+  io.to('seller_workspace')
+    .to('warehouse_workspace')
+    .to('role:OWNER')
+    .emit('order_status_updated', orderData);
 };
 
 /**

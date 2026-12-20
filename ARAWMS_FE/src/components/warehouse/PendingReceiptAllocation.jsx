@@ -128,7 +128,7 @@ export default function PendingReceiptAllocation({ receipt, products, onDone, on
         </div>;
       })}
       {error && <p role="alert">{error}</p>}
-      {invalidAllocation && <p role="alert" className="receiving-quantity-error">Tổng phân bổ vượt số hàng đạt còn lại hoặc sức chứa ô kệ.</p>}
+      {invalidAllocation && <p role="status" data-no-toast="true" className="receiving-quantity-error">Tổng phân bổ vượt số hàng đạt còn lại hoặc sức chứa ô kệ.</p>}
       <div style={{ display: 'flex', gap: '.75rem' }}><button className="btn-ara-primary" type="submit" disabled={saving || !progress.length || !rows.length || invalidAllocation}>{saving ? 'Đang giữ chỗ...' : 'Xác nhận phân bổ'}</button><button className="btn-ara-secondary" type="button" onClick={onClose}>Đóng</button></div>
     </form>}
     {loading && error && <p role="alert">{error}</p>}

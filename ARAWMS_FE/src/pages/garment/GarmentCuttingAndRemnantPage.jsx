@@ -353,7 +353,7 @@ export default function GarmentCuttingAndRemnantPage() {
       )}
 
       {error && (
-        <div role="alert" style={{
+        <div role="alert" data-no-toast="true" style={{
           position: 'fixed',
           bottom: '24px',
           right: '24px',

@@ -197,6 +197,8 @@ const AccountantHeader = ({
       const seen = new Set();
       const handleIncomingNotif = (newNotif) => {
         if (!newNotif) return;
+        const currentUserId = String(user?.id || user?._id || '');
+        if (newNotif.recipientUserId && String(newNotif.recipientUserId) !== currentUserId) return;
         if (newNotif.recipientRole && !['WAREHOUSE_ACCOUNTANT', 'ALL'].includes(newNotif.recipientRole)) return;
         const key = String(newNotif._id);
         if (seen.has(key)) return;
@@ -527,7 +529,7 @@ const AccountantHeader = ({
 
       {/* Realtime Floating Toast khi có sai lệch mới phát sinh */}
       {toastNotif && (
-        <div className="ara-acc-toast-popup" role="alert">
+        <div className="ara-acc-toast-popup" role="alert" data-no-toast="true">
           <div className="ara-acc-toast-header">
             <div className="ara-acc-toast-title-box">
               <AlertTriangle size={18} color="#dc2626" />

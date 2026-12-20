@@ -7,6 +7,7 @@
 
 import { createContext, useState, useEffect, useCallback, useRef } from 'react';
 import { authService } from '../services/authService';
+import { disconnectSocket } from '../services/socketService';
 import { AUTH_EXPIRED_EVENT, clearAuth, getToken, saveAuth, saveProfile, setLoggingOut } from '../utils/authStorage';
 import { STORAGE_KEYS } from '../utils/constants';
 
@@ -30,6 +31,7 @@ export const AuthProvider = ({ children }) => {
    */
   const clearSession = useCallback(() => {
     revision.current += 1;
+    disconnectSocket();
     clearAuth(); setUser(null); setAuthError('');
   }, []);
 
@@ -66,6 +68,7 @@ export const AuthProvider = ({ children }) => {
   // UC-01, UC-05: Nhận kết quả xác thực từ BE và lưu theo lựa chọn ghi nhớ.
   const login = (profile, token, rememberMe = false) => {
     revision.current += 1;
+    disconnectSocket();
     saveAuth(profile, token, rememberMe);
     setUser(profile); setAuthError(''); setLoading(false);
   };
