@@ -208,6 +208,7 @@ export default function DirectMaterialInboundModal({
     }
   };
 
+  // Nút gửi tạo yêu cầu nhập nguyên phụ liệu mua trực tiếp và thông báo Kế toán lập phiếu chi
   const handleSubmit = async () => {
     setErrorMsg('');
     const cleanSupName = supplierName.trim();
@@ -868,6 +869,7 @@ export default function DirectMaterialInboundModal({
             >
               Hủy
             </button>
+            {/* Nút gửi yêu cầu nhập kho NPL trực tiếp & thông báo Kế toán */}
             <button
               type="button"
               className="btn-ara-primary"

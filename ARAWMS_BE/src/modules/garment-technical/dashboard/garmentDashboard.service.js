@@ -47,11 +47,7 @@ const toDayKey = (date) => {
   return `${y}-${m}-${day}`;
 };
 
-/**
- * Aggregates live metrics across all Garment Technician workflows for the requested period.
- * @param {object} query - { range: '7d' | '30d' | '90d' | 'all' }
- * @param {object} user
- */
+// Hàm lấy dữ liệu thống kê tổng quan cho Dashboard Kỹ thuật may (KCS, hàng lỗi, lô hàng, tiến độ)
 export const getGarmentDashboardSummary = async (query = {}, user) => {
   const range = Object.prototype.hasOwnProperty.call(RANGE_DAYS, query.range) ? query.range : '30d';
   const periodFilter = dateFilterFor(range);

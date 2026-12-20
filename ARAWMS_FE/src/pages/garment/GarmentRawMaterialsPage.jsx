@@ -182,6 +182,7 @@ export default function GarmentRawMaterialsPage() {
   }, []);
 
   // 2. Tải danh sách nguyên phụ liệu
+  // Hàm tải danh sách nguyên phụ liệu trong kho kèm bộ lọc & tìm kiếm
   const fetchMaterials = async () => {
     setLoading(true);
     try {
@@ -215,6 +216,7 @@ export default function GarmentRawMaterialsPage() {
   };
 
   // 3. Tải danh sách danh mục phân loại
+  // Hàm tải danh sách danh mục phân loại nguyên phụ liệu
   const fetchCategories = async () => {
     setCategoryLoading(true);
     try {
@@ -250,6 +252,7 @@ export default function GarmentRawMaterialsPage() {
   };
 
   // Mở modal tạo mới NPL
+  // Nút mở modal thêm mới nguyên phụ liệu
   const handleOpenCreate = () => {
     setEditingMaterial(null);
     setForm(initialFormState);
@@ -258,6 +261,7 @@ export default function GarmentRawMaterialsPage() {
   };
 
   // Mở modal chỉnh sửa NPL (chỉ sửa quy cách & thông số kỹ thuật)
+  // Nút mở modal chỉnh sửa thông tin nguyên phụ liệu
   const handleOpenEdit = (material) => {
     setEditingMaterial(material);
     setForm({
@@ -288,6 +292,7 @@ export default function GarmentRawMaterialsPage() {
   };
 
   // Tải nhiều ảnh nguyên phụ liệu lên Cloudinary (ARASTORE/anh-nguyen-phu-lieu)
+  // Nút tải lên ảnh nguyên phụ liệu (tối đa 10 ảnh)
   const handleMaterialImageChange = async (event) => {
     const selectedFiles = Array.from(event.target.files || []);
     event.target.value = '';
@@ -368,6 +373,7 @@ export default function GarmentRawMaterialsPage() {
   };
 
   // Lưu nguyên phụ liệu (Thêm mới hoặc Cập nhật)
+  // Nút lưu tạo mới hoặc cập nhật thông tin nguyên phụ liệu
   const handleSubmitForm = async (e) => {
     e.preventDefault();
     setFormError('');
@@ -459,6 +465,7 @@ export default function GarmentRawMaterialsPage() {
   };
 
   // Đổi nhanh trạng thái Kích hoạt / Ngừng sử dụng
+  // Nút bật/tắt trạng thái hoạt động của nguyên phụ liệu
   const handleToggleStatus = async (material) => {
     setActionLoading(true);
     try {
@@ -475,6 +482,7 @@ export default function GarmentRawMaterialsPage() {
   // =========================================================================
   // CATEGORY ACTIONS
   // =========================================================================
+  // Nút mở modal tạo mới danh mục phân loại nguyên phụ liệu
   const handleOpenCreateCategory = () => {
     setEditingCategory(null);
     setCategoryForm({
@@ -487,6 +495,7 @@ export default function GarmentRawMaterialsPage() {
     setShowCategoryModal(true);
   };
 
+  // Nút mở modal sửa danh mục phân loại nguyên phụ liệu
   const handleOpenEditCategory = (cat) => {
     setEditingCategory(cat);
     setCategoryForm({
@@ -499,6 +508,7 @@ export default function GarmentRawMaterialsPage() {
     setShowCategoryModal(true);
   };
 
+  // Nút lưu tạo mới hoặc cập nhật danh mục phân loại nguyên phụ liệu
   const handleSubmitCategoryForm = async (e) => {
     e.preventDefault();
     setCategoryFormError('');
@@ -536,6 +546,7 @@ export default function GarmentRawMaterialsPage() {
     }
   };
 
+  // Nút xác nhận xóa danh mục phân loại nguyên phụ liệu
   const handleConfirmDeleteCategory = async () => {
     if (!deletingCategory) return;
 
@@ -604,6 +615,7 @@ export default function GarmentRawMaterialsPage() {
         </div>
 
         <div className="grm-header-actions">
+          {/* Nút làm mới danh sách nguyên phụ liệu / danh mục */}
           <button
             type="button"
             className="btn-ara-secondary"
@@ -618,6 +630,7 @@ export default function GarmentRawMaterialsPage() {
               type="button"
               className="btn-ara-primary"
               onClick={handleOpenCreate}
+              /* Nút mở modal thêm mới nguyên phụ liệu */
               style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}
             >
               <Plus size={16} /> Thêm nguyên phụ liệu mới
@@ -627,6 +640,7 @@ export default function GarmentRawMaterialsPage() {
               type="button"
               className="btn-ara-primary"
               onClick={handleOpenCreateCategory}
+              /* Nút mở modal thêm mới danh mục phân loại NPL */
               style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}
             >
               <FolderPlus size={16} /> Thêm danh mục mới
@@ -1086,6 +1100,7 @@ export default function GarmentRawMaterialsPage() {
                             >
                               <Eye size={15} color="var(--ara-text-muted)" />
                             </button>
+                            {/* Nút chỉnh sửa thông số nguyên phụ liệu */}
                             <button
                               type="button"
                               className="btn-icon"
@@ -1095,6 +1110,7 @@ export default function GarmentRawMaterialsPage() {
                             >
                               <Edit3 size={15} color="var(--ara-gold)" />
                             </button>
+                            {/* Nút bật/tắt trạng thái hoạt động của nguyên phụ liệu */}
                             <button
                               type="button"
                               className="btn-icon"
@@ -1279,6 +1295,7 @@ export default function GarmentRawMaterialsPage() {
 
                           <td style={{ padding: '0.9rem 1.1rem', textAlign: 'right' }}>
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.4rem' }}>
+                              {/* Nút chỉnh sửa danh mục phân loại NPL */}
                               <button
                                 type="button"
                                 className="btn-icon"
@@ -2423,6 +2440,7 @@ export default function GarmentRawMaterialsPage() {
                   type="button"
                   onClick={handleConfirmDeleteCategory}
                   disabled={actionLoading}
+                  /* Nút xác nhận xóa danh mục phân loại NPL */
                   style={{
                     padding: '0.5rem 1rem',
                     borderRadius: 'var(--radius-sm)',

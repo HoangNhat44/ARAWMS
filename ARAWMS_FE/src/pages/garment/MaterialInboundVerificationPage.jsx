@@ -145,6 +145,7 @@ export default function MaterialInboundVerificationPage() {
   // Fetch data
   // Tự tải lại khi role khác thay đổi dữ liệu liên quan (không cần reload trang)
   useRealtimeRefresh(['arawms-inbound-plan-realtime', 'arawms-material-request-realtime', 'arawms-material-inbound-realtime'], () => fetchData());
+  // Hàm tải danh sách kế hoạch nhập nguyên phụ liệu và phiếu yêu cầu nhập kho
   const fetchData = async () => {
     setLoading(true);
     try {
@@ -312,6 +313,7 @@ export default function MaterialInboundVerificationPage() {
   }, [plans]);
 
   // Handle open Detail Modal for a plan and its versions
+  // Nút xem chi tiết kế hoạch nhập nguyên phụ liệu (hỗ trợ chuyển phiên bản kế hoạch)
   const handleOpenDetailModal = (plan, familyVersions = null) => {
     setSelectedPlanForDetail(plan);
     if (familyVersions && familyVersions.length > 0) {
@@ -334,6 +336,7 @@ export default function MaterialInboundVerificationPage() {
   };
 
   // Open Verify Modal for a plan or a specific batch of that plan
+  // Nút mở form đối soát & kiểm định nguyên phụ liệu theo kế hoạch nhập
   const openVerifyModal = (plan, batch = null) => {
     if (isPlanReadOnly(plan)) {
       showAlert('warning', `${getReadOnlyReason(plan)}. Phiên bản này chỉ lưu trữ dữ liệu đối soát, không thể thực hiện nghiệm thu kiểm định.`);
@@ -552,6 +555,7 @@ export default function MaterialInboundVerificationPage() {
   };
 
   // Submit Verification
+  // Nút xác nhận gửi kết quả đối soát kế hoạch nhập & tạo yêu cầu nhập kho NPL
   const submitVerification = async () => {
     if (!selectedPlan) return;
     setModalAlert(null);
@@ -803,6 +807,7 @@ export default function MaterialInboundVerificationPage() {
         </div>
 
         <div style={{ display: 'flex', gap: '0.75rem' }}>
+          {/* Nút làm mới danh sách kế hoạch nhập & yêu cầu nhập NPL */}
           <button
             type="button"
             className="btn-ara-secondary"
@@ -812,6 +817,7 @@ export default function MaterialInboundVerificationPage() {
           >
             <RefreshCw size={15} className={loading ? 'spinning' : ''} /> Làm mới
           </button>
+          {/* Nút mở modal tạo yêu cầu nhập nguyên phụ liệu mua trực tiếp */}
           <button
             type="button"
             className="btn-ara-primary"
@@ -1257,6 +1263,7 @@ export default function MaterialInboundVerificationPage() {
                                   {!isPlanReadOnly(plan) ? (
                                     <button
                                       type="button"
+                                      /* Nút mở form đối soát & kiểm định kế hoạch nhập NPL */
                                       className={isPending ? "btn-ara-primary" : "btn-ara-secondary"}
                                       onClick={() => openVerifyModal(plan, plan.batches?.[0] || null)}
                                       style={{ fontSize: '0.8rem', padding: '0.4rem 0.75rem' }}
@@ -3101,6 +3108,7 @@ export default function MaterialInboundVerificationPage() {
               >
                 Hủy bỏ
               </button>
+              {/* Nút xác nhận gửi kết quả đối soát kế hoạch nhập & tạo yêu cầu nhập kho */}
               <button
                 type="button"
                 className={isMatched ? "btn-ara-primary" : "btn-ara-secondary"}

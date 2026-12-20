@@ -116,6 +116,7 @@ const assertCategoryNameAvailable = async (name, excludeId = null) => {
   }
 };
 
+// Hàm tạo mới danh mục phân loại nguyên phụ liệu
 export const createCategory = async (data = {}) => {
   if (!data.categoryName || !data.categoryName.trim()) {
     const error = new Error('Vui lòng nhập tên danh mục');
@@ -434,6 +435,7 @@ const toMaterialCodePart = (value) => String(value ?? '')
   .toUpperCase()
   .replace(/[^A-Z0-9]/g, '');
 
+// Hàm tạo tiền tố viết tắt từ tên nguyên phụ liệu để sinh mã tự động
 export const toMaterialInitialsPrefix = (materialName) => {
   const words = String(materialName ?? '')
     .split(/[^\p{L}\p{N}\p{M}]+/u)
@@ -462,6 +464,7 @@ const getLatestMaterialSequence = async (codePrefix) => {
   return Number(latest?.maximum ?? 0);
 };
 
+// Hàm xem trước mã nguyên phụ liệu tự động sinh theo loại và tên
 export const previewRawMaterialCode = async ({ materialType, materialName }) => {
   const cleanName = String(materialName || '').trim();
   if (!cleanName) return { materialCode: '' };

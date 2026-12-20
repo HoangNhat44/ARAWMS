@@ -150,6 +150,7 @@ export default function GarmentLotManagementPage() {
   // Load lots list
   // Tự tải lại khi role khác thay đổi dữ liệu liên quan (không cần reload trang)
   useRealtimeRefresh(['arawms-technical-inbound-realtime', 'arawms-material-request-realtime'], () => fetchLots());
+  // Hàm tải danh sách lô hàng (thành phẩm / nguyên phụ liệu) và thống kê KPI
   const fetchLots = useCallback(async () => {
     setLoading(true);
     try {
@@ -194,12 +195,14 @@ export default function GarmentLotManagementPage() {
     }
   };
 
+  // Nút mở modal tạo mới lô hàng nháp
   const openCreateModal = () => {
     setEditingLot(null);
     setFormData(activeTab === 'FINISHED_GOODS' ? { ...EMPTY_FG_FORM } : { ...EMPTY_RM_FORM });
     setFormModalOpen(true);
   };
 
+  // Nút mở modal chỉnh sửa thông tin lô hàng nháp
   const openEditModal = (lot) => {
     setEditingLot(lot);
     if (lot.lotType === 'FINISHED_GOODS') {
@@ -265,6 +268,7 @@ export default function GarmentLotManagementPage() {
     });
   };
 
+  // Nút lưu tạo mới / cập nhật lô hàng nháp
   const handleSaveLot = async (e) => {
     e.preventDefault();
     setSaving(true);
@@ -286,6 +290,7 @@ export default function GarmentLotManagementPage() {
     }
   };
 
+  // Nút xóa lô hàng ở trạng thái nháp
   const handleDeleteLot = async (lot) => {
     if (!window.confirm(`Xóa lô nháp ${lot.lotCode}?`)) return;
     try {
@@ -297,6 +302,7 @@ export default function GarmentLotManagementPage() {
     }
   };
 
+  // Nút mở hộp thoại gửi các lô đã chọn sang Quản lý kho để nhập kho & sinh mã QR
   const openSendModal = () => {
     if (selectedIds.length === 0) {
       showAlert('warning', 'Vui lòng tích chọn ít nhất một lô Nháp để gửi Quản lý kho');
@@ -323,6 +329,7 @@ export default function GarmentLotManagementPage() {
     setSendModalOpen(true);
   };
 
+  // Nút xác nhận gửi lô hàng sang kho để tạo phiếu nhập kho
   const handleConfirmSendToWarehouse = async () => {
     setSending(true);
     try {
@@ -398,6 +405,7 @@ export default function GarmentLotManagementPage() {
           </h1>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
+          {/* Nút làm mới danh sách lô hàng */}
           <button
             type="button"
             onClick={fetchLots}
@@ -416,6 +424,7 @@ export default function GarmentLotManagementPage() {
           >
             <RefreshCw size={15} /> Làm mới
           </button>
+          {/* Nút mở modal tạo mới lô hàng nháp */}
           <button
             type="button"
             onClick={openCreateModal}
@@ -560,6 +569,7 @@ export default function GarmentLotManagementPage() {
             </div>
           </div>
 
+          {/* Nút mở hộp thoại gửi các lô đã chọn sang kho nhập & sinh mã QR */}
           <button
             type="button"
             disabled={selectedIds.length === 0}
@@ -745,6 +755,7 @@ export default function GarmentLotManagementPage() {
                         </button>
                         {isDraft && (
                           <>
+                            {/* Nút sửa thông tin lô hàng nháp */}
                             <button
                               type="button"
                               onClick={() => openEditModal(lot)}
@@ -753,6 +764,7 @@ export default function GarmentLotManagementPage() {
                             >
                               <Edit3 size={14} />
                             </button>
+                            {/* Nút xóa lô hàng ở trạng thái nháp */}
                             <button
                               type="button"
                               onClick={() => handleDeleteLot(lot)}
@@ -1180,6 +1192,7 @@ export default function GarmentLotManagementPage() {
               <button type="button" onClick={() => setSendModalOpen(false)} style={{ padding: '0.55rem 1rem', borderRadius: 8, border: '1px solid #D1D5DB', background: '#FFF' }}>
                 Hủy
               </button>
+              {/* Nút xác nhận gửi lô hàng sang Quản lý kho để nhập kho */}
               <button
                 type="button"
                 disabled={sending}

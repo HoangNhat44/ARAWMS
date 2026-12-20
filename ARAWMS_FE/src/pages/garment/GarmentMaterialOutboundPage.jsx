@@ -103,6 +103,7 @@ export default function GarmentMaterialOutboundPage() {
   // silent = true: làm mới nền (realtime / 8 giây) không bật trạng thái loading, không xóa thông báo lỗi,
   // và chỉ cập nhật state khi dữ liệu thực sự thay đổi để không render lại trang khi người dùng đang cuộn.
   const lastPayloadRef = useRef({ materials: '', tickets: '' });
+  // Hàm tải danh sách yêu cầu xuất nguyên phụ liệu và tồn kho NPL khả dụng
   const loadData = async (silent = false) => {
     try {
       if (!silent) {
@@ -167,11 +168,13 @@ export default function GarmentMaterialOutboundPage() {
   }, []);
 
   // UC-047 - Thêm một dòng phụ liệu vào phiếu yêu cầu
+  // Nút thêm dòng nguyên phụ liệu vào phiếu yêu cầu xuất kho
   const handleAddLine = () => {
     setLines([...lines, emptyLine()]);
   };
 
   // UC-047 - Xóa một dòng phụ liệu
+  // Nút xóa dòng nguyên phụ liệu khỏi phiếu yêu cầu xuất kho
   const handleRemoveLine = (index) => {
     setLines(lines.filter((_, i) => i !== index));
   };
@@ -217,6 +220,7 @@ export default function GarmentMaterialOutboundPage() {
 
   // UC-047 - Gửi phiếu yêu cầu xuất NPL tới Quản lý kho: mỗi loại vải có cây được chọn thành một dòng,
   // kèm các dòng phụ liệu có số lượng > 0
+  // Nút gửi tạo mới yêu cầu xuất nguyên phụ liệu từ kho cho xưởng cắt may
   const handleCreateSubmit = async (e) => {
     e.preventDefault();
     if (!purpose.trim()) {
@@ -367,6 +371,7 @@ export default function GarmentMaterialOutboundPage() {
         </div>
 
         <div style={{ display: 'flex', gap: '0.75rem' }}>
+          {/* Nút làm mới danh sách yêu cầu xuất nguyên phụ liệu */}
           <button
             type="button"
             onClick={() => loadData()}
@@ -377,6 +382,7 @@ export default function GarmentMaterialOutboundPage() {
             <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
             <span>Làm mới</span>
           </button>
+          {/* Nút mở modal tạo yêu cầu xuất nguyên phụ liệu mới */}
           <button
             type="button"
             onClick={() => setShowCreateModal(true)}
@@ -935,6 +941,7 @@ export default function GarmentMaterialOutboundPage() {
                     <Package size={15} style={{ verticalAlign: '-2px', marginRight: 6 }} />
                     Phụ liệu cần xuất
                   </label>
+                  {/* Nút thêm dòng phụ liệu vào phiếu yêu cầu xuất kho */}
                   <button
                     type="button"
                     onClick={handleAddLine}
@@ -1009,6 +1016,7 @@ export default function GarmentMaterialOutboundPage() {
                                 />
                               </td>
                               <td style={{ padding: '0.6rem 0.75rem', textAlign: 'center' }}>
+                                {/* Nút xóa dòng phụ liệu khỏi phiếu yêu cầu xuất kho */}
                                 <button
                                   type="button"
                                   onClick={() => handleRemoveLine(idx)}

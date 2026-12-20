@@ -14,9 +14,7 @@ import GarmentLot from '../../../models/GarmentLot.model.js';
 import { buildLotQrValue, generateNextLotCode } from '../lot-management/lotManagement.service.js';
 import { announceTechnicalInbound } from '../../../common/services/workflowNotify.js';
 
-/**
- * Returns options for finished goods inspection (SKUs, Products, Finished Goods Shelves)
- */
+// Hàm lấy danh sách tùy chọn cho form kiểm định thành phẩm (SKU, sản phẩm, kệ kho thành phẩm)
 export const getFinishedInspectionOptions = async () => {
   const [skus, locations] = await Promise.all([
     Sku.find({ isActive: true })
@@ -31,9 +29,7 @@ export const getFinishedInspectionOptions = async () => {
   return { skus, locations };
 };
 
-/**
- * List FinishedGoodsTickets for Inbound from Sewing
- */
+// Hàm lấy danh sách phiếu kiểm định & nhập thành phẩm sau may
 export const listFinishedGoodsTickets = async (query = {}, user) => {
   const filter = { ticketType: 'INBOUND_FROM_SEWING' };
 
@@ -80,9 +76,7 @@ export const listFinishedGoodsTickets = async (query = {}, user) => {
   };
 };
 
-/**
- * Get single FinishedGoodsTicket details
- */
+// Hàm xem chi tiết một phiếu kiểm định thành phẩm theo ID
 export const getFinishedGoodsTicketDetails = async (ticketId) => {
   if (!mongoose.Types.ObjectId.isValid(ticketId)) {
     const err = new Error('Mã phiếu không hợp lệ');
@@ -111,10 +105,7 @@ export const getFinishedGoodsTicketDetails = async (ticketId) => {
   return ticket;
 };
 
-/**
- * Create FinishedGoodsTicket from Sewing Inspection
- * Sends inbound request to Warehouse Manager with verified quantities and defect actions
- */
+// Hàm tạo phiếu kiểm định thành phẩm (KCS) và gửi yêu cầu nhập kho cho Quản lý kho (tách hàng đạt và hàng lỗi)
 export const createFinishedGoodsInboundTicket = async (payload = {}, user) => {
   if (!user?.roles?.includes('GARMENT_TECHNICIAN')) {
     const err = new Error('Chỉ nhân viên kỹ thuật được gửi lệnh nhập kho thành phẩm');

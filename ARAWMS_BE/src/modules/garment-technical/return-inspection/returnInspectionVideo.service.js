@@ -271,9 +271,7 @@ export const uploadReturnInspectionVideo = async ({ sessionId, recordingId, mime
   }
 };
 
-/**
- * Proxies an authenticated Cloudinary return-unboxing video with HTTP Range support for seeking.
- */
+// Hàm stream phát lại video mở hộp hàng hoàn từ Cloudinary (hỗ trợ tua nhanh HTTP Range)
 export const streamReturnInspectionVideo = async (sessionId, range, res) => {
   if (!mongoose.isValidObjectId(sessionId)) {
     throw new ReturnVideoError('INVALID_SESSION', 400, 'Mã phiên kiểm hàng hoàn không hợp lệ');

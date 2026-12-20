@@ -567,6 +567,7 @@ export default function GarmentReturnInspectionPage() {
   };
 
   /** Opens/switches to a return order session: stops & queues previous order's video automatically, then starts new recording. */
+  // Hàm quét/nhập mã QR đơn hàng hoàn để mở hoặc chuyển phiên kiểm định kèm quay video mở hộp
   const openOrSwitchOrderFromQr = async (rawCode) => {
     const code = String(rawCode || '').trim();
     if (!code || busyRef.current) return;
@@ -649,6 +650,7 @@ export default function GarmentReturnInspectionPage() {
   };
 
   /** Scans one physical product unit barcode into the currently recording return order. */
+  // Hàm quét barcode từng sản phẩm vật lý trong phiên kiểm định hàng hoàn
   const handleScanUnitBarcode = async (rawBarcode) => {
     const sess = activeSessionRef.current;
     const barcode = String(rawBarcode || '').trim();
@@ -706,6 +708,7 @@ export default function GarmentReturnInspectionPage() {
   };
 
   /** Removes a mistakenly scanned unit barcode during recording. */
+  // Nút gỡ một barcode sản phẩm vừa quét khỏi phiên kiểm hàng hoàn
   const handleRemoveScannedUnit = async (barcode) => {
     const sess = activeSessionRef.current;
     if (!sess || busyRef.current) return;
@@ -725,6 +728,7 @@ export default function GarmentReturnInspectionPage() {
   };
 
   /** Stops the final order recording, queues Cloudinary upload, and moves order to Phase 2 review list. */
+  // Nút dừng quay video và kết thúc phiên quét đơn hàng hoàn hiện tại
   const handleFinishLastOrder = async () => {
     const sess = activeSessionRef.current;
     if (!sess || busyRef.current) return;
@@ -765,6 +769,7 @@ export default function GarmentReturnInspectionPage() {
   };
 
   /** Cancels the active draft recording without saving video. */
+  // Nút hủy phiên quay video kiểm tra hàng hoàn hiện tại
   const handleCancelCurrentRecording = async () => {
     const sess = activeSessionRef.current;
     if (!sess || busyRef.current) return;
@@ -906,6 +911,7 @@ export default function GarmentReturnInspectionPage() {
   };
 
   /** Opens an authenticated Cloudinary video stream inside an inline player modal. */
+  // Nút mở trình phát xem lại video mở hộp hàng hoàn đã lưu
   const openVideoPlayer = async (insp) => {
     setVideoModal({ title: `Video khui kiện — ${insp.orderCode} (${insp.inspectionCode})`, url: '', loading: true, error: '' });
     try {
@@ -1027,6 +1033,7 @@ export default function GarmentReturnInspectionPage() {
   }, [selectedReviewIds, pendingReviews, reviewEdits]);
 
   /** Finalizes classification for selected orders, updates order statuses & DEFECTIVE units, and creates PNHH + PNHL tickets. */
+  // Nút chốt phân loại hàng hoàn (đạt / lỗi) và gửi tạo đồng thời phiếu nhập kho hàng hoàn (PNHH) + hàng lỗi (PNHL)
   const handleFinalizeBatch = async (targetIds = selectedReviewIds) => {
     const ids = Array.isArray(targetIds) ? targetIds : [targetIds];
     if (ids.length === 0) {
@@ -1878,6 +1885,7 @@ export default function GarmentReturnInspectionPage() {
 
                 {/* Controls kết thúc đơn cuối / hủy phiên */}
                 <div className="gri-session-footer" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingTop: 10, borderTop: '1px solid #E5E7EB' }}>
+                  {/* Nút dừng quay video và kết thúc phiên quét đơn hàng hoàn */}
                   <button
                     type="button"
                     disabled={busy}
@@ -1899,6 +1907,7 @@ export default function GarmentReturnInspectionPage() {
                   >
                     <StopCircle size={16} /> Dừng quay &amp; Lưu đơn này
                   </button>
+                  {/* Nút hủy phiên quay video kiểm tra hàng hoàn hiện tại */}
                   <button
                     type="button"
                     disabled={busy}
@@ -1979,6 +1988,7 @@ export default function GarmentReturnInspectionPage() {
                   ? 'Bỏ chọn tất cả'
                   : `Chọn tất cả đơn đã có video (${readyReviewIds.length})`}
               </button>
+              {/* Nút chốt phân loại hàng hoàn hàng loạt và gửi tạo phiếu nhập kho */}
               <button
                 type="button"
                 disabled={selectedReviewIds.length === 0 || finalizingBatch}
@@ -2129,6 +2139,7 @@ export default function GarmentReturnInspectionPage() {
                     </div>
 
                     <div className="gri-card-actions" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      {/* Nút mở trình phát xem lại video mở hộp hàng hoàn */}
                       {videoReady ? (
                         <button
                           type="button"
@@ -2166,6 +2177,7 @@ export default function GarmentReturnInspectionPage() {
                         </span>
                       )}
 
+                      {/* Nút chốt phân loại từng đơn hoàn và tạo phiếu nhập kho (PNHH + PNHL) */}
                       <button
                         type="button"
                         disabled={!canFinalizeThis || finalizingBatch}

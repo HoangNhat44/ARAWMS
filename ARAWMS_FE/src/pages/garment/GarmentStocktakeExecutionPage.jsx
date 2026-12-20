@@ -98,6 +98,7 @@ export default function GarmentStocktakeExecutionPage() {
   // Load assigned stocktake sessions
   // Tự tải lại khi role khác thay đổi dữ liệu liên quan (không cần reload trang)
   useRealtimeRefresh(['arawms-stocktake-realtime'], () => loadSessions());
+  // Hàm tải danh sách phiên kiểm kê được phân công cho Kỹ thuật may
   const loadSessions = async () => {
     try {
       setLoading(true);
@@ -178,7 +179,7 @@ export default function GarmentStocktakeExecutionPage() {
     }
   };
 
-  // Open counting view for a session
+  // Nút mở phiên kiểm kê để bắt đầu quét kệ và đếm hàng thực tế
   const openSessionCounting = async (session) => {
     stopCamera();
     setBusy(true);
@@ -202,6 +203,7 @@ export default function GarmentStocktakeExecutionPage() {
   };
 
   // Step 1: Submit & verify shelf barcode
+  // Hàm quét xác thực mã kệ cần kiểm kê
   const handleVerifyShelf = async (barcode) => {
     if (!selectedSession || lockedRef.current) return;
     const trimmed = String(barcode || '').trim();
@@ -238,6 +240,7 @@ export default function GarmentStocktakeExecutionPage() {
   };
 
   // Step 2: Submit & verify product barcode on current shelf
+  // Hàm quét barcode từng mặt hàng trong kệ và cộng dồn số lượng thực tế
   const handleSubmitProductBarcode = async (barcode, qty = 1) => {
     if (!selectedSession || !verifiedLocation || lockedRef.current) return;
     const trimmed = String(barcode || '').trim();
@@ -316,6 +319,7 @@ export default function GarmentStocktakeExecutionPage() {
   };
 
   // Clear current shelf to scan another shelf
+  // Nút chuyển sang quét kệ khác trong cùng phiên kiểm kê
   const handleSwitchShelf = () => {
     if (window.confirm('Chuyển sang quét kệ khác? Dữ liệu đã quét trên kệ hiện tại đã được hệ thống lưu trữ.')) {
       setVerifiedLocation(null);
@@ -326,7 +330,7 @@ export default function GarmentStocktakeExecutionPage() {
     }
   };
 
-  // Open modal to manually adjust quantity for a record
+  // Nút mở modal sửa tay số lượng thực tế / hàng hỏng cho một dòng kiểm kê
   const handleOpenEditQty = (rec) => {
     setEditingRecord(rec);
     setEditQtyValue(String(rec.actualScannedQty ?? 0));
@@ -335,6 +339,7 @@ export default function GarmentStocktakeExecutionPage() {
   };
 
   // Save adjusted quantity
+  // Nút lưu cập nhật số lượng thực tế sau khi chỉnh sửa thủ công
   const handleSaveEditQty = async () => {
     if (!editingRecord) return;
     const val = Number(editQtyValue);
@@ -370,6 +375,7 @@ export default function GarmentStocktakeExecutionPage() {
   };
 
   // Submit complete stocktake to warehouse manager
+  // Nút hoàn tất phiên kiểm kê và gửi kết quả chênh lệch lên Quản lý kho duyệt
   const handleCompleteStocktake = async () => {
     if (!selectedSession) return;
     const note = submitNote.trim();
@@ -613,6 +619,7 @@ export default function GarmentStocktakeExecutionPage() {
                 Lệnh kiểm kê từ Quản lý kho
               </h1>
             </div>
+            {/* Nút làm mới danh sách phiên kiểm kê được giao */}
             <button
               onClick={loadSessions}
               className="btn-ara-secondary"
@@ -767,6 +774,7 @@ export default function GarmentStocktakeExecutionPage() {
                           </span>
                         </td>
                         <td data-label="Thao tác" style={{ padding: '1rem', textAlign: 'center' }}>
+                          {/* Nút mở phiên kiểm kê để bắt đầu quét kệ và đếm hàng */}
                           <button
                             type="button"
                             onClick={() => openSessionCounting(s)}
@@ -850,6 +858,7 @@ export default function GarmentStocktakeExecutionPage() {
             </div>
 
             <div className="gst-top-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              {/* Nút mở hộp thoại xác nhận hoàn tất phiên kiểm kê */}
               <button
                 type="button"
                 onClick={() => setShowSubmitModal(true)}
@@ -915,6 +924,7 @@ export default function GarmentStocktakeExecutionPage() {
                   </div>
                 )}
               </div>
+              {/* Nút đổi sang quét kệ khác trong phiên kiểm kê */}
               {verifiedLocation && (
                 <button
                   type="button"
@@ -1212,6 +1222,7 @@ export default function GarmentStocktakeExecutionPage() {
                                 </span>
                               </td>
                               <td data-label="Chỉnh sửa" style={{ padding: '0.75rem', textAlign: 'center' }}>
+                                {/* Nút mở modal sửa tay số lượng thực tế / hàng hỏng */}
                                 <button
                                   type="button"
                                   onClick={() => handleOpenEditQty(r)}
@@ -1301,6 +1312,7 @@ export default function GarmentStocktakeExecutionPage() {
                   >
                     Hủy
                   </button>
+                  {/* Nút lưu cập nhật số lượng thực tế sau khi chỉnh sửa */}
                   <button
                     type="button"
                     onClick={handleSaveEditQty}
@@ -1383,6 +1395,7 @@ export default function GarmentStocktakeExecutionPage() {
                   >
                     Tiếp tục kiểm tra
                   </button>
+                  {/* Nút xác nhận hoàn tất phiên kiểm kê và gửi duyệt */}
                   <button
                     type="button"
                     onClick={handleCompleteStocktake}

@@ -110,8 +110,7 @@ export default function FinishedGoodsInspectionPage() {
       .catch((err) => toastError(extractErrorMessage(err, 'Không thể tải danh mục thành phẩm.')));
   }, []);
 
-  // Fetch tickets
-  // Tự tải lại khi role khác thay đổi dữ liệu liên quan (không cần reload trang)
+  // Hàm tải danh sách phiếu kiểm định & nhập thành phẩm sau may (tự cập nhật khi có sự kiện realtime)
   useRealtimeRefresh(['arawms-technical-inbound-realtime'], () => fetchTickets());
   const fetchTickets = async () => {
     setLoading(true);
@@ -194,12 +193,12 @@ export default function FinishedGoodsInspectionPage() {
     setItems(updated);
   };
 
-  // Add Item Row
+  // Nút thêm dòng sản phẩm mới trong form kiểm định thành phẩm
   const handleAddItemRow = () => {
     setItems([...items, { ...initialItemRow }]);
   };
 
-  // Remove Item Row
+  // Nút xóa dòng sản phẩm khỏi form kiểm định thành phẩm
   const handleRemoveItemRow = (index) => {
     if (items.length <= 1) return;
     setItems(items.filter((_, idx) => idx !== index));
@@ -234,7 +233,7 @@ export default function FinishedGoodsInspectionPage() {
     setDefectAction('NONE');
   };
 
-  // Submit Create Ticket
+  // Nút gửi phiếu kiểm định thành phẩm (KCS) & tạo yêu cầu nhập kho lên Quản lý kho
   const handleSubmitTicket = async () => {
     // 1. Validation
     const validItems = items.filter((it) => it.skuId);
@@ -381,6 +380,7 @@ export default function FinishedGoodsInspectionPage() {
         </div>
 
         <div style={{ display: 'flex', gap: '0.75rem' }}>
+          {/* Nút làm mới danh sách phiếu kiểm định thành phẩm */}
           <button
             type="button"
             className="btn-ara-secondary"
@@ -688,6 +688,7 @@ export default function FinishedGoodsInspectionPage() {
                     Chọn từng loại sản phẩm thành phẩm may và nhập số lượng kiểm tra thực tế
                   </p>
                 </div>
+                {/* Nút thêm dòng sản phẩm mới trong form kiểm định thành phẩm */}
                 <button
                   type="button"
                   className="btn-ara-secondary"
@@ -846,6 +847,7 @@ export default function FinishedGoodsInspectionPage() {
                           </div>
                         </td>
                         <td style={{ padding: '0.65rem 0.8rem', textAlign: 'center' }}>
+                          {/* Nút xóa dòng sản phẩm khỏi form kiểm định thành phẩm */}
                           {items.length > 1 && (
                             <button
                               type="button"
@@ -991,6 +993,7 @@ export default function FinishedGoodsInspectionPage() {
               >
                 Hủy bỏ
               </button>
+              {/* Nút gửi phiếu kiểm định thành phẩm (KCS) và tạo yêu cầu nhập kho */}
               <button
                 type="button"
                 className="btn-ara-primary"

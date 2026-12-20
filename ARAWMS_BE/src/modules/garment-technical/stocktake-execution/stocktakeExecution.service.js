@@ -30,9 +30,7 @@ const fail = (ok, message, code = 'INVALID_INPUT', status = 400) => {
   }
 };
 
-/**
- * List all stocktake sessions assigned to garment technician or available for counting
- */
+// Hàm lấy danh sách các phiên kiểm kê được phân công cho Kỹ thuật may
 export async function listAssignedSessions(user, query = {}) {
   await autoCloseExpiredStocktakeSessions();
   const filter = {
@@ -58,9 +56,7 @@ export async function listAssignedSessions(user, query = {}) {
   return sessions;
 }
 
-/**
- * Get full session details along with counted records
- */
+// Hàm xem chi tiết phiên kiểm kê kèm danh sách các bản ghi đã quét đếm
 export async function getSessionDetails(sessionId) {
   fail(mongoose.isValidObjectId(sessionId), 'ID phiên kiểm kê không hợp lệ');
 
@@ -93,11 +89,7 @@ export async function getSessionDetails(sessionId) {
   return { session, records };
 }
 
-/**
- * Step 1: Scan and verify shelf/rack barcode
- * Verifies whether location exists and belongs to the stocktake session scope.
- * Pre-populates/snapshots existing database inventory if not yet snapshotted.
- */
+// Hàm quét xác thực mã kệ cần kiểm kê và chụp tồn kho hệ thống tại kệ đó
 export async function verifyShelfLocation(sessionId, shelfBarcode) {
   fail(mongoose.isValidObjectId(sessionId), 'ID phiên kiểm kê không hợp lệ');
   const barcode = String(shelfBarcode || '').trim();
@@ -309,10 +301,7 @@ export async function verifyShelfLocation(sessionId, shelfBarcode) {
   };
 }
 
-/**
- * Step 2: Scan product barcode on the active shelf
- * Increments scanned quantity, recalculates variance, or creates surprise item record if foreign to shelf.
- */
+// Hàm quét barcode từng mặt hàng trên kệ kiểm kê, tự động cộng dồn số lượng và tính chênh lệch
 export async function recordScannedItem(sessionId, { locationId, barcode, qty = 1 }, user) {
   fail(mongoose.isValidObjectId(sessionId), 'ID phiên kiểm kê không hợp lệ');
   fail(mongoose.isValidObjectId(locationId), 'ID vị trí kệ không hợp lệ');
@@ -479,9 +468,7 @@ export async function recordScannedItem(sessionId, { locationId, barcode, qty = 
   };
 }
 
-/**
- * Manually update counted quantity for a record (e.g. if mis-scanned or editing count)
- */
+// Hàm cập nhật thủ công số lượng thực tế / hàng hỏng cho một dòng kiểm kê
 export async function updateRecordQty(recordId, { actualScannedQty, damagedQty, conditionNote } = {}, user) {
   fail(mongoose.isValidObjectId(recordId), 'ID bản ghi không hợp lệ');
   const qty = Number(actualScannedQty);
@@ -525,9 +512,7 @@ export async function updateRecordQty(recordId, { actualScannedQty, damagedQty, 
   return updated;
 }
 
-/**
- * Submit stocktake count to Warehouse Manager for variance review
- */
+// Hàm hoàn tất phiên kiểm kê và gửi kết quả chênh lệch lên Quản lý kho duyệt
 export async function submitSessionCompletion(sessionId, user, body = {}) {
   fail(mongoose.isValidObjectId(sessionId), 'ID phiên kiểm kê không hợp lệ');
 

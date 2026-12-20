@@ -68,6 +68,7 @@ export default function GarmentCuttingAndRemnantPage() {
   const round3 = (v) => Math.round((Number(v) + Number.EPSILON) * 1000) / 1000;
 
   // Load rolls, threshold from DB, and history
+  // Hàm tải danh sách cuộn vải đã xuất cắt, ngưỡng vải thừa và lịch sử thu hồi
   const loadData = async () => {
     try {
       setLoading(true);
@@ -97,6 +98,7 @@ export default function GarmentCuttingAndRemnantPage() {
   }, []);
 
   // Open Cutting Modal for an issued roll
+  // Nút mở modal ghi nhận kết quả cắt vải & đo vải thừa cho từng cuộn
   const handleOpenCutModal = (roll) => {
     setReturnPrefill({
       barcode: roll.rollBarcode, outboundTicketId: roll.outboundTicketId,
@@ -106,6 +108,7 @@ export default function GarmentCuttingAndRemnantPage() {
   };
 
   // Submit Cutting and Remnant measurement
+  // Nút xác nhận lưu kết quả cắt vải từng cuộn & gửi yêu cầu hoàn vải thừa (nếu đạt ngưỡng)
   const handleSubmitCutting = async (e) => {
     e.preventDefault();
     if (!selectedRoll) return;
@@ -202,6 +205,7 @@ export default function GarmentCuttingAndRemnantPage() {
     setMergeError('');
   };
 
+  // Nút bật/tắt chế độ chọn nhiều cuộn vải để cắt gộp
   const toggleMergeMode = () => {
     if (mergeMode) {
       exitMergeMode();
@@ -238,6 +242,7 @@ export default function GarmentCuttingAndRemnantPage() {
     setMergeSelectedKeys(group.rolls.map(rollRowKey));
   };
 
+  // Nút mở modal ghi nhận cắt gộp nhiều cuộn vải cùng loại
   const openMergeModal = () => {
     if (selectedMergeRolls.length < 2) {
       setError('Vui lòng chọn ít nhất 2 cây vải để gom.');
@@ -259,6 +264,7 @@ export default function GarmentCuttingAndRemnantPage() {
     setShowMergeModal(true);
   };
 
+  // Nút xác nhận lưu kết quả cắt gộp nhiều cuộn & gửi yêu cầu thu hồi vải thừa cho cuộn đại diện
   const handleSubmitMergedReturn = async (e) => {
     e.preventDefault();
     setMergeError('');
@@ -384,6 +390,7 @@ export default function GarmentCuttingAndRemnantPage() {
 
         </div>
 
+        {/* Nút làm mới danh sách cuộn vải chờ cắt & lịch sử thu hồi */}
         <button
           type="button"
           onClick={loadData}
@@ -498,6 +505,7 @@ export default function GarmentCuttingAndRemnantPage() {
             <span>Lịch sử cắt & Thu hồi vải thừa ({history.length})</span>
           </button>
 
+          {/* Nút bật/tắt chế độ chọn nhiều cuộn vải để cắt gộp */}
           <button
             type="button"
             onClick={toggleMergeMode}
@@ -561,6 +569,7 @@ export default function GarmentCuttingAndRemnantPage() {
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  {/* Nút mở modal ghi nhận cắt gộp nhiều cuộn vải đã chọn */}
                   <button
                     type="button"
                     onClick={openMergeModal}
@@ -730,6 +739,7 @@ export default function GarmentCuttingAndRemnantPage() {
                           type="button"
                           onClick={() => handleOpenCutModal(roll)}
                           className="btn-ara-primary"
+                          /* Nút mở modal cắt vải & chốt vải thừa cho cuộn vải */
                           style={{ padding: '0.45rem 0.85rem', fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
                         >
                           <Scissors size={14} /> Tra nguồn / trả vải

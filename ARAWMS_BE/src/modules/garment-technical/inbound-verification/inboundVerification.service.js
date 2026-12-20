@@ -105,9 +105,7 @@ const HIDDEN_CONTRACT_STATUSES = [
   'SUPERSEDED',
 ];
 
-/**
- * Returns options for dropdowns (suppliers, materials, contracts, locations)
- */
+// Hàm lấy danh sách tùy chọn dropdown cho đối soát & nhập nguyên phụ liệu (NCC, NPL, hợp đồng, vị trí kho)
 export const getInboundVerificationOptions = async () => {
   const [suppliers, materials, contracts, locations] = await Promise.all([
     Supplier.find({ isActive: true }).select('supplierCode supplierName phone contactName address').lean(),
@@ -119,11 +117,7 @@ export const getInboundVerificationOptions = async () => {
   return { suppliers, materials, contracts, locations };
 };
 
-/**
- * List MaterialInboundPlans with filtering and statistics.
- * Each MaterialInboundPlan is returned as exactly 1 row, containing its full batches array.
- * Only displays plans belonging to active/verifiable contracts (hides DRAFT_FRAMEWORK, PENDING_OWNER_APPROVAL, TERMINATED, CANCELLED, SUPERSEDED).
- */
+// Hàm lấy danh sách kế hoạch nhập nguyên phụ liệu từ các hợp đồng đang hiệu lực kèm thống kê
 export const listInboundPlans = async (query = {}, user) => {
   const hiddenContractIds = await SupplierContract.find({
     status: { $in: HIDDEN_CONTRACT_STATUSES },
@@ -201,10 +195,7 @@ export const listInboundPlans = async (query = {}, user) => {
   };
 };
 
-/**
- * Get plan details including any created MaterialTickets.
- * Handles both regular planId and compound batch planId (e.g. {planId}_batch_{batchNum}).
- */
+// Hàm xem chi tiết kế hoạch nhập nguyên phụ liệu (hỗ trợ cả mã kế hoạch theo từng đợt giao)
 export const getInboundPlanDetails = async (planId) => {
   let actualPlanId = planId;
   let batchNum = null;
@@ -260,12 +251,7 @@ export const getInboundPlanDetails = async (planId) => {
   };
 };
 
-/**
- * Technician performs physical KCS inspection and submits verification.
- * Supports verifying a specific delivery batch or an entire plan.
- * Transitions status to VERIFIED_MATCHED or DEVIATION_REPORTED,
- * and creates a MaterialTicket (INBOUND_FROM_PLAN) for Warehouse Manager.
- */
+// Hàm kiểm đếm, đối soát kế hoạch nhập nguyên phụ liệu và tạo phiếu yêu cầu nhập kho (INBOUND_FROM_PLAN) cho Quản lý kho
 export const verifyInboundPlan = async (planId, payload = {}, user) => {
   let actualPlanId = planId;
   let batchNum = payload.batchNumber ? Number(payload.batchNumber) : null;
@@ -641,9 +627,7 @@ export const verifyInboundPlan = async (planId, payload = {}, user) => {
   };
 };
 
-/**
- * List all Inbound Requests (MaterialTickets) created by or routed to Warehouse Manager
- */
+// Hàm lấy danh sách các phiếu yêu cầu nhập nguyên phụ liệu đã gửi sang Quản lý kho
 export const listInboundRequests = async (query = {}, user) => {
   const andConditions = [
     { ticketType: { $in: ['INBOUND_FROM_PLAN', 'INBOUND_REQUEST'] } },
@@ -734,10 +718,7 @@ export const listInboundRequests = async (query = {}, user) => {
   return tickets;
 };
 
-/**
- * Technician creates a non-contract Direct Material Inbound Request to Warehouse Manager
- * and notifies Accountant to create a payment voucher.
- */
+// Hàm tạo yêu cầu nhập nguyên phụ liệu mua trực tiếp (không theo hợp đồng) và thông báo Kế toán lập phiếu chi
 export const createDirectInboundRequest = async (payload = {}, user) => {
   const {
     supplierId,

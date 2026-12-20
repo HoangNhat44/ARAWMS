@@ -64,9 +64,7 @@ const normalizeCustomLotCode = (raw) => {
   return clean;
 };
 
-/**
- * Returns active SKUs, raw materials, and suppliers for the Garment Lot create/edit forms.
- */
+// Hàm lấy danh sách tùy chọn cho form tạo/sửa lô hàng (SKU, nguyên phụ liệu, nhà cung cấp)
 export const getLotFormOptions = async () => {
   const [skus, materials, suppliers] = await Promise.all([
     Sku.find({ isActive: true, isDeleted: { $ne: true } })
@@ -128,9 +126,7 @@ const syncReceivedLotStatuses = async (lots) => {
   return lots;
 };
 
-/**
- * Lists GarmentLots with filtering, search, pagination, and KPI stats.
- */
+// Hàm lấy danh sách lô hàng kèm bộ lọc, tìm kiếm, phân trang và thống kê KPI
 export const listGarmentLots = async (query = {}) => {
   const filter = { isDeleted: { $ne: true } };
 
@@ -210,9 +206,7 @@ export const listGarmentLots = async (query = {}) => {
   };
 };
 
-/**
- * Reads a single GarmentLot by ID.
- */
+// Hàm xem chi tiết một lô hàng theo ID
 export const getGarmentLotById = async (lotId) => {
   if (!mongoose.Types.ObjectId.isValid(lotId)) {
     throw makeError('Mã định danh lô không hợp lệ', 400, 'INVALID_LOT_ID');
@@ -350,9 +344,7 @@ const resolveLotFields = async (lotType, payload) => {
   throw makeError('Loại lô phải là FINISHED_GOODS hoặc RAW_MATERIAL', 400, 'INVALID_LOT_TYPE');
 };
 
-/**
- * Creates a DRAFT GarmentLot (Finished Goods or Raw Material) with standardized lotCode and qrValue.
- */
+// Hàm tạo mới lô hàng nháp (thành phẩm hoặc nguyên phụ liệu) kèm mã lô và giá trị QR
 export const createGarmentLot = async (payload = {}, user) => {
   const lotType = payload.lotType;
   if (!['FINISHED_GOODS', 'RAW_MATERIAL'].includes(lotType)) {
@@ -375,9 +367,7 @@ export const createGarmentLot = async (payload = {}, user) => {
   return created.toObject();
 };
 
-/**
- * Updates a DRAFT GarmentLot; prevents editing once already sent to Warehouse Manager.
- */
+// Hàm cập nhật lô hàng nháp (chặn chỉnh sửa nếu lô đã gửi yêu cầu sang Quản lý kho)
 export const updateGarmentLot = async (lotId, payload = {}) => {
   if (!mongoose.Types.ObjectId.isValid(lotId)) {
     throw makeError('Mã định danh lô không hợp lệ', 400, 'INVALID_LOT_ID');
@@ -400,9 +390,7 @@ export const updateGarmentLot = async (lotId, payload = {}) => {
   return existing.toObject();
 };
 
-/**
- * Deletes/cancels a DRAFT GarmentLot.
- */
+// Hàm xóa/hủy lô hàng ở trạng thái nháp
 export const deleteGarmentLot = async (lotId) => {
   if (!mongoose.Types.ObjectId.isValid(lotId)) {
     throw makeError('Mã định danh lô không hợp lệ', 400, 'INVALID_LOT_ID');
@@ -419,10 +407,7 @@ export const deleteGarmentLot = async (lotId) => {
   return { deletedId: String(existing._id), lotCode: existing.lotCode };
 };
 
-/**
- * Bundles one or more DRAFT GarmentLots of the same type into an official inbound request ticket
- * sent to Warehouse Manager (FinishedGoodsTicket PNTP-... or MaterialTicket YCNNL-...).
- */
+// Hàm gom các lô hàng nháp cùng loại thành phiếu yêu cầu nhập kho gửi sang Quản lý kho (PNTP / YCNNL)
 export const sendLotsToWarehouse = async (payload = {}, user) => {
   const { lotType, lotIds = [], qcNote = '', defectAction = 'NONE', requestNote = '' } = payload;
 

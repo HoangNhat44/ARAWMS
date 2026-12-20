@@ -247,6 +247,7 @@ export default function GarmentDashboardPage() {
 
   // Tự tải lại khi role khác thay đổi dữ liệu liên quan (không cần reload trang)
   useRealtimeRefresh(['arawms-technical-inbound-realtime', 'arawms-material-request-realtime', 'arawms-material-outbound-realtime', 'arawms-material-inbound-realtime', 'arawms-stocktake-realtime', 'arawms-remnant-return-realtime', 'arawms-inbound-plan-realtime'], () => loadDashboard());
+  // Hàm tải lại dữ liệu thống kê tổng quan Dashboard Kỹ thuật may
   const loadDashboard = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -305,6 +306,7 @@ export default function GarmentDashboardPage() {
               </button>
             ))}
           </div>
+          {/* Nút làm mới dữ liệu thống kê tổng quan Dashboard kỹ thuật */}
           <button
             type="button"
             onClick={loadDashboard}

@@ -27,9 +27,7 @@ const fail = (ok, message, code = 'INVALID_INPUT', status = 400) => {
   }
 };
 
-/**
- * Fetch dynamic remnant threshold directly from DB (SystemSetting collection)
- */
+// Hàm lấy ngưỡng thu hồi vải thừa động trực tiếp từ cấu hình hệ thống (SystemSetting)
 export async function getSystemThreshold() {
   const setting =
     (await SystemSetting.findOne({ settingKey: 'GLOBAL_CONFIG' }).lean()) ||
@@ -292,9 +290,7 @@ export async function createOutboundRequest(payload, user) {
   return ticket;
 }
 
-/**
- * List all outbound requests created by/for Garment
- */
+// Hàm lấy danh sách các phiếu yêu cầu xuất nguyên phụ liệu của Kỹ thuật may
 export async function listGarmentOutboundRequests(user, query = {}) {
   const filter = {
     isDeleted: { $ne: true },
@@ -340,9 +336,7 @@ export async function listGarmentOutboundRequests(user, query = {}) {
   return tickets.map((t) => ({ ...t, remnantReturns: byTicket.get(String(t._id)) || [] }));
 }
 
-/**
- * Get detail of an outbound ticket
- */
+// Hàm xem chi tiết một phiếu yêu cầu xuất nguyên phụ liệu theo ID
 export async function getOutboundRequestDetail(ticketId) {
   fail(mongoose.isValidObjectId(ticketId), 'ID phiếu xuất không hợp lệ');
 
@@ -357,10 +351,7 @@ export async function getOutboundRequestDetail(ticketId) {
   return ticket;
 }
 
-/**
- * List all fabric rolls issued to Garment from completed outbound tickets
- * Available for Garment to cut and report remnants.
- */
+// Hàm lấy danh sách các cuộn vải đã xuất kho chờ Kỹ thuật cắt và chốt vải thừa
 export async function listIssuedRollsForCutting(user, query = {}) {
   // UC-049 - Phiếu xuất cắt may đã bàn giao: đang chờ chốt vải thừa hoặc đã hoàn tất
   const completedTickets = await MaterialTicket.find({
@@ -475,12 +466,7 @@ export async function listIssuedRollsForCutting(user, query = {}) {
   return issuedRolls;
 }
 
-/**
- * Garment cuts the fabric roll and records measured remnant.
- * Reads threshold directly from DB.
- * If remnant >= threshold: creates new Remnant FabricRoll and creates Inbound Ticket for Warehouse Manager approval.
- * If remnant < threshold: scraps below threshold.
- */
+// Hàm ghi nhận kết quả cắt vải và xử lý vải thừa theo ngưỡng (đạt ngưỡng thì tạo yêu cầu nhập lại kho, dưới ngưỡng thì hủy phế liệu)
 export async function recordCuttingAndRemnant(payload, user) {
   const {
     outboundTicketId,
@@ -643,9 +629,7 @@ export async function recordCuttingAndRemnant(payload, user) {
   };
 }
 
-/**
- * List history of remnant recovery records
- */
+// Hàm lấy lịch sử các bản ghi cắt vải và thu hồi vải thừa
 export async function listRemnantRecoveryHistory(user, query = {}) {
   const filter = { isDeleted: { $ne: true } };
 
