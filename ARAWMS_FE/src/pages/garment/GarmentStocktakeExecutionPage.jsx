@@ -441,29 +441,147 @@ export default function GarmentStocktakeExecutionPage() {
   return (
     <div className="ara-page gst-exec-page" style={{ padding: '1.5rem', maxWidth: '1400px', margin: '0 auto' }}>
       <style>{`
-        @media (max-width: 960px) {
-          .gst-main-grid { grid-template-columns: 1fr !important; }
+        .gst-exec-page, .gst-exec-page * { box-sizing: border-box; }
+        .gst-exec-page { width: 100%; overflow-x: clip; }
+        @media (max-width: 1024px) {
+          .gst-main-grid { grid-template-columns: minmax(0, 1fr) !important; }
         }
         @media (max-width: 768px) {
           .gst-exec-page input,
           .gst-exec-page select,
           .gst-exec-page textarea { font-size: 16px !important; }
-          .gst-exec-page button { min-height: 44px; }
+          .gst-exec-page button { min-height: 44px; touch-action: manipulation; }
+          .gst-exec-page .gst-chip-btn { min-height: 40px; }
+
+          /* Chuyển bảng đợt kiểm kê thành thẻ dọc để KHÔNG bị mất nút Vào kiểm kê */
+          .gst-table-wrap { overflow-x: visible !important; background: transparent !important; border: none !important; box-shadow: none !important; }
+          .gst-sessions-table,
+          .gst-items-table { min-width: 0 !important; width: 100% !important; }
+          .gst-sessions-table thead,
+          .gst-items-table thead { display: none; }
+          .gst-sessions-table tbody,
+          .gst-items-table tbody { display: flex; flex-direction: column; gap: 12px; }
+          .gst-sessions-table tbody tr,
+          .gst-items-table tbody tr {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            padding: 14px;
+            background: #FFFFFF;
+            border: 1px solid var(--ara-border) !important;
+            border-radius: 12px;
+            box-shadow: var(--ara-shadow-sm);
+          }
+          .gst-sessions-table tbody tr.gst-empty-row,
+          .gst-items-table tbody tr.gst-empty-row {
+            align-items: center;
+            text-align: center;
+            padding: 24px 14px;
+          }
+          .gst-sessions-table tbody td,
+          .gst-items-table tbody td {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            padding: 0 !important;
+            text-align: left !important;
+            border: none !important;
+          }
+          .gst-sessions-table tbody td[data-label]::before,
+          .gst-items-table tbody td[data-label]::before {
+            content: attr(data-label);
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: var(--ara-text-muted);
+          }
+          .gst-sessions-table tbody td[data-label="Thao tác"],
+          .gst-items-table tbody td[data-label="Chỉnh sửa"] {
+            margin-top: 4px;
+            padding-top: 10px !important;
+            border-top: 1px solid var(--ara-border) !important;
+          }
+          .gst-sessions-table tbody td[data-label="Thao tác"]::before,
+          .gst-items-table tbody td[data-label="Chỉnh sửa"]::before { display: none; }
+          .gst-sessions-table tbody td[data-label="Thao tác"] > button,
+          .gst-items-table tbody td[data-label="Chỉnh sửa"] > button {
+            width: 100%;
+            justify-content: center;
+          }
         }
         @media (max-width: 640px) {
-          .gst-exec-page { padding: 14px 12px calc(32px + env(safe-area-inset-bottom, 0px)) !important; }
-          .gst-exec-page h1 { font-size: 1.35rem !important; }
-          .gst-exec-page h2 { font-size: 1.15rem !important; }
-          .gst-stepper { grid-template-columns: 1fr !important; gap: 0.75rem !important; }
-          .gst-search-box { min-width: 0 !important; width: 100% !important; }
-          .gst-manual-row { flex-direction: column !important; }
-          .gst-manual-row > button { width: 100%; justify-content: center; }
-          .gst-camera-box { height: auto !important; aspect-ratio: 4 / 3; max-height: 50dvh; }
-          .gst-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-          .gst-table-wrap table { min-width: 680px; }
+          .gst-exec-page { padding: 14px 12px calc(36px + env(safe-area-inset-bottom, 0px)) !important; }
+          .gst-exec-page h1 { font-size: 1.32rem !important; line-height: 1.3; }
+          .gst-exec-page h2 { font-size: 1.1rem !important; line-height: 1.35; }
+          .gst-list-header { flex-direction: column !important; align-items: stretch !important; }
+          .gst-list-header > button { width: 100%; justify-content: center; }
+          .gst-filter-bar { flex-direction: column !important; align-items: stretch !important; padding: 12px !important; gap: 10px !important; }
+          .gst-status-tabs {
+            display: flex;
+            flex-wrap: nowrap !important;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: none;
+            padding-bottom: 2px;
+            width: 100%;
+          }
+          .gst-status-tabs::-webkit-scrollbar { display: none; }
+          .gst-status-tabs > button { flex: 0 0 auto; white-space: nowrap; }
+          .gst-search-box { min-width: 0 !important; width: 100% !important; min-height: 44px; }
+
+          .gst-counting-topbar { flex-direction: column !important; align-items: stretch !important; padding: 14px !important; }
+          .gst-counting-left { flex-direction: column !important; align-items: stretch !important; gap: 10px !important; }
+          .gst-counting-left > button { width: 100%; justify-content: center; }
           .gst-top-actions { width: 100%; }
           .gst-top-actions > button { width: 100%; justify-content: center; }
-          .gst-modal-card { width: 100% !important; max-width: 100% !important; max-height: calc(100dvh - 20px); overflow-y: auto; }
+
+          .gst-stepper { grid-template-columns: minmax(0, 1fr) !important; gap: 0.75rem !important; }
+          .gst-step-card { flex-wrap: wrap !important; padding: 14px !important; gap: 10px !important; }
+          .gst-step-card > button { width: 100%; justify-content: center; }
+
+          .gst-camera-box { height: auto !important; aspect-ratio: 4 / 3; max-height: 50dvh; }
+          .gst-camera-box .putaway-camera-top {
+            left: 8px;
+            right: 8px;
+            top: 8px;
+            flex-wrap: nowrap;
+            gap: 6px;
+          }
+          .gst-camera-box .putaway-camera-top > span {
+            font-size: 10px;
+            min-width: 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
+          .gst-camera-box .putaway-camera-top > .putaway-button {
+            flex-shrink: 0;
+            color: #141210;
+            min-height: 40px;
+            padding: 6px 12px;
+            white-space: nowrap;
+          }
+          .gst-manual-row { flex-direction: column !important; }
+          .gst-manual-row > button { width: 100%; justify-content: center; }
+          .gst-shelf-card { min-height: 0 !important; padding: 14px !important; }
+          .gst-shelf-head { flex-direction: column !important; align-items: stretch !important; }
+          .gst-shelf-badges { flex-wrap: wrap; }
+
+          .gst-exec-page .putaway-overlay {
+            padding: 10px !important;
+            align-items: flex-end !important;
+            justify-content: center !important;
+          }
+          .gst-modal-card {
+            width: 100% !important;
+            max-width: 100% !important;
+            max-height: 92dvh !important;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            padding: 1.15rem 1rem calc(1.15rem + env(safe-area-inset-bottom, 0px)) !important;
+            border-radius: 16px !important;
+          }
           .gst-modal-actions { flex-direction: column-reverse !important; }
           .gst-modal-actions > button { width: 100%; justify-content: center; }
         }
@@ -486,7 +604,7 @@ export default function GarmentStocktakeExecutionPage() {
       {activeTab === 'SESSIONS' && (
         <div>
           {/* Header */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
+          <div className="gst-list-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--ara-gold)', fontSize: '0.85rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
                 <ScanBarcode size={18} /> Phân hệ Kỹ thuật may · Kiểm kê kho
@@ -507,7 +625,7 @@ export default function GarmentStocktakeExecutionPage() {
           </div>
 
           {/* Filter Bar */}
-          <div style={{
+          <div className="gst-filter-bar" style={{
             background: 'var(--ara-bg-surface)',
             border: '1px solid var(--ara-border)',
             borderRadius: 'var(--radius-md)',
@@ -520,7 +638,7 @@ export default function GarmentStocktakeExecutionPage() {
             gap: '1rem',
           }}>
             {/* Status Tabs */}
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <div className="gst-status-tabs" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
               {[
                 ['ALL', 'Tất cả'],
                 ['WAITING', 'Chờ kiểm kê'],
@@ -532,6 +650,7 @@ export default function GarmentStocktakeExecutionPage() {
                 <button
                   key={val}
                   type="button"
+                  className="gst-chip-btn"
                   onClick={() => setStatusFilter(val)}
                   style={{
                     padding: '0.45rem 0.85rem',
@@ -565,8 +684,8 @@ export default function GarmentStocktakeExecutionPage() {
           </div>
 
           {/* Sessions Table */}
-          <div className="gst-table-wrap" style={{ background: '#FFFFFF', border: '1px solid var(--ara-border)', borderRadius: 'var(--radius-md)', overflow: 'hidden', boxShadow: 'var(--ara-shadow-sm)' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+          <div className="gst-table-wrap" style={{ background: '#FFFFFF', border: '1px solid var(--ara-border)', borderRadius: 'var(--radius-md)', overflowX: 'auto', boxShadow: 'var(--ara-shadow-sm)' }}>
+            <table className="gst-sessions-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
               <thead>
                 <tr style={{ background: 'var(--ara-bg-surface)', borderBottom: '1px solid var(--ara-border)', color: 'var(--ara-text-muted)', fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                   <th style={{ padding: '0.85rem 1rem' }}>Mã lệnh & Tên</th>
@@ -587,7 +706,7 @@ export default function GarmentStocktakeExecutionPage() {
 
                     return (
                       <tr key={s._id} style={{ borderBottom: '1px solid var(--ara-border)' }}>
-                        <td style={{ padding: '1rem' }}>
+                        <td data-label="Mã lệnh & Tên" style={{ padding: '1rem' }}>
                           <div style={{ fontWeight: 700, color: 'var(--ara-noir)', fontSize: '0.95rem' }}>
                             {s.sessionCode}
                           </div>
@@ -600,7 +719,7 @@ export default function GarmentStocktakeExecutionPage() {
                             </div>
                           )}
                         </td>
-                        <td style={{ padding: '1rem' }}>
+                        <td data-label="Loại kho & Phạm vi" style={{ padding: '1rem' }}>
                           <span style={{
                             display: 'inline-block',
                             padding: '0.2rem 0.5rem',
@@ -617,7 +736,7 @@ export default function GarmentStocktakeExecutionPage() {
                             {s.scopeLocationIds && s.scopeLocationIds.length > 0 && ` (${s.scopeLocationIds.length} vị trí)`}
                           </div>
                         </td>
-                        <td style={{ padding: '1rem' }}>
+                        <td data-label="Lịch & Hạn chót" style={{ padding: '1rem' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.85rem' }}>
                             <Clock size={14} color="var(--ara-text-muted)" />
                             <span>{s.scheduledAt ? new Date(s.scheduledAt).toLocaleDateString('vi-VN') : '—'}</span>
@@ -626,7 +745,7 @@ export default function GarmentStocktakeExecutionPage() {
                             Hạn: {s.dueAt ? new Date(s.dueAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) + ' ' + new Date(s.dueAt).toLocaleDateString('vi-VN') : '—'}
                           </div>
                         </td>
-                        <td style={{ padding: '1rem' }}>
+                        <td data-label="Quản lý phụ trách" style={{ padding: '1rem' }}>
                           <div style={{ fontWeight: 600, color: 'var(--ara-noir)' }}>
                             {s.createdByManagerId?.fullName || s.approverId?.fullName || 'Quản lý kho'}
                           </div>
@@ -634,7 +753,7 @@ export default function GarmentStocktakeExecutionPage() {
                             {s.createdByManagerId?.employeeCode || s.approverId?.employeeCode || ''}
                           </div>
                         </td>
-                        <td style={{ padding: '1rem' }}>
+                        <td data-label="Trạng thái" style={{ padding: '1rem' }}>
                           <span style={{
                             display: 'inline-block',
                             padding: '0.3rem 0.65rem',
@@ -647,7 +766,7 @@ export default function GarmentStocktakeExecutionPage() {
                             {isDoing ? 'Đang kiểm kê' : isReview ? 'Chờ quản lý duyệt' : s.status === 'APPROVED_PENDING_ADJUSTMENT' ? 'Đã duyệt' : s.status === 'CANCELLED' ? 'Đã hủy' : isClosed ? 'Đã hoàn tất' : 'Chờ kiểm kê'}
                           </span>
                         </td>
-                        <td style={{ padding: '1rem', textAlign: 'center' }}>
+                        <td data-label="Thao tác" style={{ padding: '1rem', textAlign: 'center' }}>
                           <button
                             type="button"
                             onClick={() => openSessionCounting(s)}
@@ -674,7 +793,7 @@ export default function GarmentStocktakeExecutionPage() {
                     );
                   })
                 ) : (
-                  <tr>
+                  <tr className="gst-empty-row">
                     <td colSpan="6" style={{ padding: '3rem', textAlign: 'center', color: 'var(--ara-text-muted)' }}>
                       <Layers size={36} style={{ margin: '0 auto 0.75rem', opacity: 0.4 }} />
                       <div>Không có đợt kiểm kê nào phù hợp với bộ lọc.</div>
@@ -691,7 +810,7 @@ export default function GarmentStocktakeExecutionPage() {
       {activeTab === 'COUNTING' && selectedSession && (
         <div>
           {/* Top Bar with Session Info */}
-          <div style={{
+          <div className="gst-counting-topbar" style={{
             background: '#FFFFFF',
             border: '1px solid var(--ara-border)',
             borderRadius: 'var(--radius-md)',
@@ -704,7 +823,7 @@ export default function GarmentStocktakeExecutionPage() {
             flexWrap: 'wrap',
             gap: '1rem',
           }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+            <div className="gst-counting-left" style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
               <button
                 type="button"
                 onClick={() => {
@@ -760,7 +879,7 @@ export default function GarmentStocktakeExecutionPage() {
             marginBottom: '1.5rem',
           }}>
             {/* Step 1 Pill */}
-            <div style={{
+            <div className="gst-step-card" style={{
               background: !verifiedLocation ? 'rgba(159, 131, 101, 0.12)' : '#e4f5ea',
               border: `2px solid ${!verifiedLocation ? 'var(--ara-gold)' : '#006c4a'}`,
               borderRadius: 'var(--radius-md)',
@@ -817,7 +936,7 @@ export default function GarmentStocktakeExecutionPage() {
             </div>
 
             {/* Step 2 Pill */}
-            <div style={{
+            <div className="gst-step-card" style={{
               background: verifiedLocation ? 'rgba(159, 131, 101, 0.12)' : 'var(--ara-bg-surface)',
               border: `2px solid ${verifiedLocation ? 'var(--ara-gold)' : 'var(--ara-border)'}`,
               borderRadius: 'var(--radius-md)',
@@ -1006,7 +1125,7 @@ export default function GarmentStocktakeExecutionPage() {
 
             {/* Right Column: Inventory Items on Active Shelf */}
             <div>
-              <div style={{
+              <div className="gst-shelf-card" style={{
                 background: '#FFFFFF',
                 border: '1px solid var(--ara-border)',
                 borderRadius: 'var(--radius-md)',
@@ -1014,7 +1133,7 @@ export default function GarmentStocktakeExecutionPage() {
                 boxShadow: 'var(--ara-shadow-sm)',
                 minHeight: '520px',
               }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <div className="gst-shelf-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
                   <div>
                     <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--ara-noir)', margin: 0 }}>
                       Danh mục hàng hóa trên kệ {verifiedLocation ? verifiedLocation.locationCode : '(Chưa quét kệ)'}
@@ -1027,7 +1146,7 @@ export default function GarmentStocktakeExecutionPage() {
                   </div>
 
                   {verifiedLocation && (
-                    <div style={{ display: 'flex', gap: '0.5rem', fontSize: '0.8rem' }}>
+                    <div className="gst-shelf-badges" style={{ display: 'flex', gap: '0.5rem', fontSize: '0.8rem' }}>
                       <span style={{ padding: '0.3rem 0.6rem', borderRadius: '4px', background: '#e8f0fe', color: '#1a73e8', fontWeight: 600 }}>
                         Dự kiến: {shelfTotalExpected}
                       </span>
@@ -1043,7 +1162,7 @@ export default function GarmentStocktakeExecutionPage() {
 
                 {/* Table of items on shelf */}
                 <div className="gst-table-wrap" style={{ overflowX: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
+                  <table className="gst-items-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
                     <thead>
                       <tr style={{ background: 'var(--ara-bg-surface)', borderBottom: '1px solid var(--ara-border)', color: 'var(--ara-text-muted)', fontSize: '0.75rem', textTransform: 'uppercase' }}>
                         <th style={{ padding: '0.65rem 0.75rem' }}>Mã vạch</th>
@@ -1063,10 +1182,10 @@ export default function GarmentStocktakeExecutionPage() {
 
                           return (
                             <tr key={r._id} style={{ borderBottom: '1px solid var(--ara-border)' }}>
-                              <td style={{ padding: '0.75rem', fontFamily: 'monospace', fontWeight: 700, color: 'var(--ara-noir)' }}>
+                              <td data-label="Mã vạch" style={{ padding: '0.75rem', fontFamily: 'monospace', fontWeight: 700, color: 'var(--ara-noir)' }}>
                                 {r.barcode}
                               </td>
-                              <td style={{ padding: '0.75rem' }}>
+                              <td data-label="Tên mặt hàng" style={{ padding: '0.75rem' }}>
                                 <div style={{ fontWeight: 600, color: 'var(--ara-noir)' }}>
                                   {getItemName(r)}
                                 </div>
@@ -1074,13 +1193,13 @@ export default function GarmentStocktakeExecutionPage() {
                                   Loại: {r.itemType === 'SKU_BATCH' ? 'Thành phẩm' : r.itemType === 'FABRIC_ROLL' ? 'Cuộn vải' : 'Phụ liệu'}
                                 </div>
                               </td>
-                              <td style={{ padding: '0.75rem', textAlign: 'center', fontWeight: 600 }}>
+                              <td data-label="Tồn kho hệ thống" style={{ padding: '0.75rem', textAlign: 'center', fontWeight: 600 }}>
                                 {r.systemSnapshotQty}
                               </td>
-                              <td style={{ padding: '0.75rem', textAlign: 'center', fontWeight: 700, color: 'var(--ara-gold)' }}>
+                              <td data-label="Thực tế đã quét" style={{ padding: '0.75rem', textAlign: 'center', fontWeight: 700, color: 'var(--ara-gold)' }}>
                                 {r.actualScannedQty}
                               </td>
-                              <td style={{ padding: '0.75rem', textAlign: 'center' }}>
+                              <td data-label="Chênh lệch" style={{ padding: '0.75rem', textAlign: 'center' }}>
                                 <span style={{
                                   padding: '0.2rem 0.5rem',
                                   borderRadius: '999px',
@@ -1092,7 +1211,7 @@ export default function GarmentStocktakeExecutionPage() {
                                   {isMatch ? 'Khớp (0)' : isSurplus ? `+${r.varianceQty} (Thừa)` : `${r.varianceQty} (Thiếu)`}
                                 </span>
                               </td>
-                              <td style={{ padding: '0.75rem', textAlign: 'center' }}>
+                              <td data-label="Chỉnh sửa" style={{ padding: '0.75rem', textAlign: 'center' }}>
                                 <button
                                   type="button"
                                   onClick={() => handleOpenEditQty(r)}
@@ -1106,7 +1225,7 @@ export default function GarmentStocktakeExecutionPage() {
                           );
                         })
                       ) : (
-                        <tr>
+                        <tr className="gst-empty-row">
                           <td colSpan="6" style={{ padding: '3rem', textAlign: 'center', color: 'var(--ara-text-muted)' }}>
                             <Archive size={32} style={{ margin: '0 auto 0.5rem', opacity: 0.4 }} />
                             <div>{verifiedLocation ? 'Kệ này hiện chưa có sản phẩm nào được ghi nhận.' : 'Chưa quét kệ. Vui lòng quét mã vạch kệ kho tại Bước 1.'}</div>
