@@ -52,15 +52,39 @@ export default function RemnantReturnEntry({ prefill, onChanged }) {
   useEffect(() => {
     if (!camera || !videoRef.current) return undefined;
     let active = true;
+    const videoEl = videoRef.current;
+    videoEl.setAttribute('playsinline', 'true');
+    videoEl.setAttribute('webkit-playsinline', 'true');
+    videoEl.setAttribute('autoplay', 'true');
+    videoEl.muted = true;
     import('@zxing/browser').then(async ({ BrowserMultiFormatReader }) => {
       if (!active) return;
       const reader = new BrowserMultiFormatReader();
-      cameraRef.current = await reader.decodeFromVideoDevice(undefined, videoRef.current, (result) => {
+      const onDecode = (result) => {
         if (result && active) {
           const scanned = result.getText().toUpperCase();
           setBarcode(scanned); setCamera(false); find(scanned);
         }
-      });
+      };
+      const attempts = [
+        { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+        { video: { facingMode: 'environment' }, audio: false },
+        { video: true, audio: false },
+      ];
+      let controls;
+      let lastError;
+      for (const constraints of attempts) {
+        if (!active) return;
+        try {
+          controls = await reader.decodeFromConstraints(constraints, videoEl, onDecode);
+          break;
+        } catch (err) {
+          lastError = err;
+          if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') throw err;
+        }
+      }
+      if (!controls) throw lastError || new Error('Không thể khởi tạo camera.');
+      cameraRef.current = controls;
       if (!active) { cameraRef.current?.stop(); cameraRef.current = null; }
     }).catch((failure) => setError(failure.message));
     return () => { active = false; cameraRef.current?.stop(); cameraRef.current = null; };
@@ -147,13 +171,25 @@ export default function RemnantReturnEntry({ prefill, onChanged }) {
       setError(failure.message || 'Không mở được cửa sổ in tem.');
     }
   };
-  return <section style={{
+  return <section className="remnant-return-entry" style={{
     padding: '1.2rem', marginBottom: '1.25rem', borderRadius: 12,
     border: '1px solid var(--ara-border)', background: '#fff'
   }} aria-label="Tạo yêu cầu nhập lại vải thừa">
+    <style>{`
+      @media (max-width: 768px) {
+        .remnant-return-entry input, .remnant-return-entry select, .remnant-return-entry textarea { font-size: 16px !important; }
+        .remnant-return-entry button { min-height: 44px; }
+      }
+      @media (max-width: 600px) {
+        .remnant-return-entry { padding: 0.9rem !important; }
+        .remnant-scan-row { flex-direction: column; }
+        .remnant-scan-row > button { width: 100%; }
+        .remnant-return-video { width: 100% !important; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; background: #141210; }
+      }
+    `}</style>
     <h2 style={{ marginTop: 0 }}>Tạo yêu cầu nhập lại vải thừa</h2>
 
-    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+    <div className="remnant-scan-row" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
       <input aria-label="Mã vạch cây vải gốc" style={{ ...inputStyle, flex: '1 1 260px' }} value={barcode}
         onChange={(event) => { setBarcode(event.target.value.toUpperCase()); setSource(null); setSelectedKey(''); }}
         onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); find(); } }}
@@ -162,7 +198,7 @@ export default function RemnantReturnEntry({ prefill, onChanged }) {
       <button type="button" className="btn-ara-secondary" onClick={() => setCamera((value) => !value)}>
         {camera ? 'Tắt camera' : 'Quét bằng camera'}</button>
     </div>
-    {camera && <video ref={videoRef} muted playsInline style={{ width: 'min(100%, 400px)', marginTop: 12 }} />}
+    {camera && <video ref={videoRef} className="remnant-return-video" autoPlay muted playsInline style={{ width: 'min(100%, 400px)', marginTop: 12 }} />}
     {error && <p role="alert" style={{ color: '#a62626' }}>{error}</p>}
     {notice && <p role="status" style={{ color: '#006c4a' }}>{notice}</p>}
     {!source && <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>

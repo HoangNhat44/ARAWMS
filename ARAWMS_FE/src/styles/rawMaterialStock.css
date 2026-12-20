@@ -104,7 +104,10 @@ button.rms-card { cursor: pointer; }
 
 @media (max-width: 768px) {
   .rms-trace-summary { grid-template-columns: 1fr; }
-  .rms-trace-form input { min-width: 0; flex: 1 1 100%; }
+  .rms-trace-form { width: 100%; }
+  .rms-trace-form input { min-width: 0; flex: 1 1 100%; min-height: 44px; font-size: 16px; }
+  .rms-trace-form button { flex: 1 1 auto; justify-content: center; min-height: 44px; }
+  .rms-trace-video { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
   .rms-timeline::before { left: 5px; }
   .rms-timeline li { grid-template-columns: 1fr; gap: .2rem; padding-left: 22px; }
   .rms-timeline li::before { left: 0; }

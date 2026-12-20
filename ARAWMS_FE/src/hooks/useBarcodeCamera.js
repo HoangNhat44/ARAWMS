@@ -74,12 +74,14 @@ export function useBarcodeCamera({
       if (!videoRef.current) throw new Error('Không tìm thấy khung hiển thị camera.');
       const options = optionsRef.current;
       const size = RESOLUTIONS[options.resolution] || RESOLUTIONS.fullhd;
+      const videoEl = videoRef.current;
+      videoEl.setAttribute('playsinline', 'true');
+      videoEl.setAttribute('webkit-playsinline', 'true');
+      videoEl.setAttribute('autoplay', 'true');
+      videoEl.muted = true;
       const reader = new BrowserMultiFormatReader();
       reader.possibleFormats = options.formats.map((name) => BarcodeFormat[name]).filter((value) => value !== undefined);
-      const controls = await reader.decodeFromConstraints({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: size.width }, height: { ideal: size.height } },
-        audio: false,
-      }, videoRef.current, (result) => {
+      const onDecode = (result) => {
         if (!result || session !== sessionRef.current) return;
         const code = result.getText().trim();
         if (!code) return;
@@ -89,7 +91,25 @@ export function useBarcodeCamera({
         lastReadRef.current = { code, at: now };
         if (stopOnRead) stopCamera();
         handler?.(code);
-      });
+      };
+      const attempts = [
+        { video: { facingMode: { ideal: 'environment' }, width: { ideal: size.width }, height: { ideal: size.height } }, audio: false },
+        { video: { facingMode: 'environment' }, audio: false },
+        { video: true, audio: false },
+      ];
+      let controls;
+      let lastError;
+      for (const constraints of attempts) {
+        if (session !== sessionRef.current) return;
+        try {
+          controls = await reader.decodeFromConstraints(constraints, videoEl, onDecode);
+          break;
+        } catch (err) {
+          lastError = err;
+          if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') throw err;
+        }
+      }
+      if (!controls) throw lastError || new Error('Không thể khởi tạo camera.');
       if (session !== sessionRef.current) controls.stop();
       else controlsRef.current = controls;
     } catch (error) {

@@ -69,7 +69,7 @@ export default function MaterialBarcodeTimeline() {
           onClick={() => { setData(null); setCode(''); setError(''); }}><X size={15} /></button>}
       </form>
     </div>
-    {cameraOn && <video ref={videoRef} className="rms-trace-video" muted playsInline />}
+    {cameraOn && <video ref={videoRef} className="rms-trace-video" autoPlay muted playsInline />}
     {error && <p className="finished-goods-message error" role="alert">{error}</p>}
 
     {data && <MaterialTimelineResult data={data} onLookup={lookup} />}

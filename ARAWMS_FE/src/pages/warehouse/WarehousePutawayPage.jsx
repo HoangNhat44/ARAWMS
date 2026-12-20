@@ -544,7 +544,7 @@ function FinishedGoodsPutawayPanel() {
               </label>;
             })}</div>}
           {bulk.plan.groups.some((group) => !group.blockedReason && bulk.done[group.locationId] == null) && <div className="putaway-scan-columns"><div className="putaway-scan-left">
-            <div className="putaway-camera"><video ref={videoRef} muted playsInline className={cameraOn ? '' : 'hidden'} />
+            <div className="putaway-camera"><video ref={videoRef} autoPlay muted playsInline className={cameraOn ? '' : 'hidden'} />
               <div className="putaway-camera-top"><span>CAMERA QUÉT MÃ Ô</span>
                 <button type="button" className="putaway-button" disabled={busy}
                   onClick={cameraOn ? stopCamera : () => { setError(''); camera.startCamera(); }}>{cameraOn ? 'Tắt camera' : 'Mở camera'}</button></div>
@@ -590,7 +590,7 @@ function FinishedGoodsPutawayPanel() {
           }
         }}>Quét lại ô</button>}</div>
       <div className="putaway-scan-columns"><div className="putaway-scan-left">
-        <div className="putaway-camera"><video ref={videoRef} muted playsInline className={cameraOn ? '' : 'hidden'} />
+        <div className="putaway-camera"><video ref={videoRef} autoPlay muted playsInline className={cameraOn ? '' : 'hidden'} />
           <div className="putaway-camera-top"><span>CAMERA QUÉT MÃ</span>
             <button type="button" className="putaway-button" disabled={busy || !task.remainingQuantity || task.issuePending}
               onClick={cameraOn ? stopCamera : startCamera}>{cameraOn ? 'Tắt camera' : 'Mở camera'}</button></div>

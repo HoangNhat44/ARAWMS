@@ -141,24 +141,36 @@ export default function GarmentStocktakeExecutionPage() {
     }
     try {
       const { BarcodeFormat, BrowserMultiFormatReader } = await import('@zxing/browser');
+      const videoEl = videoRef.current;
+      if (!videoEl) throw new Error('Không tìm thấy khung hiển thị camera.');
+      videoEl.setAttribute('playsinline', 'true');
+      videoEl.setAttribute('webkit-playsinline', 'true');
+      videoEl.setAttribute('autoplay', 'true');
+      videoEl.muted = true;
       const reader = new BrowserMultiFormatReader();
       reader.possibleFormats = [BarcodeFormat.CODE_128, BarcodeFormat.QR_CODE, BarcodeFormat.EAN_13];
-      const controls = await reader.decodeFromConstraints(
-        {
-          video: {
-            facingMode: { ideal: 'environment' },
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
-          },
-          audio: false,
-        },
-        videoRef.current,
-        (result) => {
-          if (result) {
-            scanHandlerRef.current?.(result.getText());
-          }
+      const onDecode = (result) => {
+        if (result) {
+          scanHandlerRef.current?.(result.getText());
         }
-      );
+      };
+      const attempts = [
+        { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false },
+        { video: { facingMode: 'environment' }, audio: false },
+        { video: true, audio: false },
+      ];
+      let controls;
+      let lastError;
+      for (const constraints of attempts) {
+        try {
+          controls = await reader.decodeFromConstraints(constraints, videoEl, onDecode);
+          break;
+        } catch (camErr) {
+          lastError = camErr;
+          if (camErr?.name === 'NotAllowedError' || camErr?.name === 'PermissionDeniedError') throw camErr;
+        }
+      }
+      if (!controls) throw lastError || new Error('Không thể khởi tạo camera.');
       controlsRef.current = controls;
       setCameraOn(true);
     } catch (err) {
@@ -427,7 +439,35 @@ export default function GarmentStocktakeExecutionPage() {
   const submitHasIssues = sessionRecords.length === 0 || shelfVarianceCount > 0 || uncountedCount > 0 || damagedCount > 0;
 
   return (
-    <div className="ara-page" style={{ padding: '1.5rem', maxWidth: '1400px', margin: '0 auto' }}>
+    <div className="ara-page gst-exec-page" style={{ padding: '1.5rem', maxWidth: '1400px', margin: '0 auto' }}>
+      <style>{`
+        @media (max-width: 960px) {
+          .gst-main-grid { grid-template-columns: 1fr !important; }
+        }
+        @media (max-width: 768px) {
+          .gst-exec-page input,
+          .gst-exec-page select,
+          .gst-exec-page textarea { font-size: 16px !important; }
+          .gst-exec-page button { min-height: 44px; }
+        }
+        @media (max-width: 640px) {
+          .gst-exec-page { padding: 14px 12px calc(32px + env(safe-area-inset-bottom, 0px)) !important; }
+          .gst-exec-page h1 { font-size: 1.35rem !important; }
+          .gst-exec-page h2 { font-size: 1.15rem !important; }
+          .gst-stepper { grid-template-columns: 1fr !important; gap: 0.75rem !important; }
+          .gst-search-box { min-width: 0 !important; width: 100% !important; }
+          .gst-manual-row { flex-direction: column !important; }
+          .gst-manual-row > button { width: 100%; justify-content: center; }
+          .gst-camera-box { height: auto !important; aspect-ratio: 4 / 3; max-height: 50dvh; }
+          .gst-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+          .gst-table-wrap table { min-width: 680px; }
+          .gst-top-actions { width: 100%; }
+          .gst-top-actions > button { width: 100%; justify-content: center; }
+          .gst-modal-card { width: 100% !important; max-width: 100% !important; max-height: calc(100dvh - 20px); overflow-y: auto; }
+          .gst-modal-actions { flex-direction: column-reverse !important; }
+          .gst-modal-actions > button { width: 100%; justify-content: center; }
+        }
+      `}</style>
       {/* Toast Notifications — luôn nổi lên trên popup/modal */}
       {notice && (
         <div className="putaway-toast" style={{ background: '#006c4a', color: '#FFFFFF', zIndex: 10050 }}>
@@ -512,7 +552,7 @@ export default function GarmentStocktakeExecutionPage() {
             </div>
 
             {/* Search Box */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: '#FFFFFF', border: '1px solid var(--ara-border)', borderRadius: 'var(--radius-sm)', padding: '0.4rem 0.8rem', minWidth: '280px' }}>
+            <div className="gst-search-box" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: '#FFFFFF', border: '1px solid var(--ara-border)', borderRadius: 'var(--radius-sm)', padding: '0.4rem 0.8rem', minWidth: '280px' }}>
               <Search size={16} color="var(--ara-text-muted)" />
               <input
                 type="text"
@@ -525,7 +565,7 @@ export default function GarmentStocktakeExecutionPage() {
           </div>
 
           {/* Sessions Table */}
-          <div style={{ background: '#FFFFFF', border: '1px solid var(--ara-border)', borderRadius: 'var(--radius-md)', overflow: 'hidden', boxShadow: 'var(--ara-shadow-sm)' }}>
+          <div className="gst-table-wrap" style={{ background: '#FFFFFF', border: '1px solid var(--ara-border)', borderRadius: 'var(--radius-md)', overflow: 'hidden', boxShadow: 'var(--ara-shadow-sm)' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
               <thead>
                 <tr style={{ background: 'var(--ara-bg-surface)', borderBottom: '1px solid var(--ara-border)', color: 'var(--ara-text-muted)', fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
@@ -690,7 +730,7 @@ export default function GarmentStocktakeExecutionPage() {
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <div className="gst-top-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
               <button
                 type="button"
                 onClick={() => setShowSubmitModal(true)}
@@ -713,7 +753,7 @@ export default function GarmentStocktakeExecutionPage() {
           </div>
 
           {/* Stepper Header (Clear 2-step visual guidance) */}
-          <div style={{
+          <div className="gst-stepper" style={{
             display: 'grid',
             gridTemplateColumns: '1fr 1fr',
             gap: '1rem',
@@ -818,12 +858,12 @@ export default function GarmentStocktakeExecutionPage() {
           </div>
 
           {/* Main Scanning Section: Two Columns (Camera/Input on Left, Shelf Inventory List on Right) */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 1.8fr)', gap: '1.5rem' }}>
+          <div className="gst-main-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 1.8fr)', gap: '1.5rem' }}>
             {/* Left Column: Camera + Barcode Gun Input */}
             <div>
               {/* Camera Preview Box */}
-              <div className="putaway-camera" style={{ height: '260px', marginBottom: '1rem', position: 'relative' }}>
-                <video ref={videoRef} muted playsInline className={cameraOn ? '' : 'hidden'} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              <div className="putaway-camera gst-camera-box" style={{ height: '260px', marginBottom: '1rem', position: 'relative' }}>
+                <video ref={videoRef} autoPlay muted playsInline className={cameraOn ? '' : 'hidden'} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                 <div className="putaway-camera-top">
                   <span style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                     <Camera size={14} /> CAMERA QUÉT MÃ VẠCH / QR
@@ -870,7 +910,7 @@ export default function GarmentStocktakeExecutionPage() {
                     </span>
                   )}
                 </label>
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <div className="gst-manual-row" style={{ display: 'flex', gap: '0.5rem' }}>
                   <input
                     ref={manualInputRef}
                     type="text"
@@ -1002,7 +1042,7 @@ export default function GarmentStocktakeExecutionPage() {
                 </div>
 
                 {/* Table of items on shelf */}
-                <div style={{ overflowX: 'auto' }}>
+                <div className="gst-table-wrap" style={{ overflowX: 'auto' }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
                     <thead>
                       <tr style={{ background: 'var(--ara-bg-surface)', borderBottom: '1px solid var(--ara-border)', color: 'var(--ara-text-muted)', fontSize: '0.75rem', textTransform: 'uppercase' }}>
@@ -1083,7 +1123,7 @@ export default function GarmentStocktakeExecutionPage() {
           {/* EDIT QUANTITY MODAL */}
           {editingRecord && (
             <div className="putaway-overlay" style={{ zIndex: 10000 }}>
-              <div style={{ background: '#FFFFFF', borderRadius: 'var(--radius-md)', padding: '1.5rem', width: '400px', maxWidth: '90vw' }}>
+              <div className="gst-modal-card" style={{ background: '#FFFFFF', borderRadius: 'var(--radius-md)', padding: '1.5rem', width: '400px', maxWidth: '90vw' }}>
                 <h3 style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--ara-noir)', marginTop: 0 }}>
                   Điều chỉnh số lượng kiểm kê
                 </h3>
@@ -1133,7 +1173,7 @@ export default function GarmentStocktakeExecutionPage() {
                     Hàng hỏng vẫn tính là đã đếm; quản lý kho sẽ loại chúng khỏi kho khi điều chỉnh tồn.
                   </div>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                <div className="gst-modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
                   <button
                     type="button"
                     onClick={() => setEditingRecord(null)}
@@ -1159,7 +1199,7 @@ export default function GarmentStocktakeExecutionPage() {
           {/* SUBMIT TO MANAGER MODAL */}
           {showSubmitModal && (
             <div className="putaway-overlay" style={{ zIndex: 10000 }}>
-              <div style={{ background: '#FFFFFF', borderRadius: 'var(--radius-md)', padding: '1.5rem', width: '480px', maxWidth: '90vw' }}>
+              <div className="gst-modal-card" style={{ background: '#FFFFFF', borderRadius: 'var(--radius-md)', padding: '1.5rem', width: '480px', maxWidth: '90vw' }}>
                 <h3 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--ara-noir)', marginTop: 0 }}>
                   Xác nhận hoàn thành & Gửi quản lý kho
                 </h3>
@@ -1214,7 +1254,7 @@ export default function GarmentStocktakeExecutionPage() {
                 {submitError && (
                   <p role="alert" style={{ fontSize: '0.85rem', color: '#c5221f', background: '#fce8e6', padding: '0.6rem 0.75rem', borderRadius: 'var(--radius-sm)', margin: '0 0 1rem' }}>{submitError}</p>
                 )}
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+                <div className="gst-modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
                   <button
                     type="button"
                     onClick={() => { setShowSubmitModal(false); setSubmitError(''); }}

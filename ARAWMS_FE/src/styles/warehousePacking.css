@@ -475,20 +475,38 @@
   }
 }
 
+@media (max-width: 768px) {
+  /* Prevent iOS Safari auto-zoom on form focus */
+  .packing-page input,
+  .packing-page select,
+  .packing-page textarea {
+    font-size: 16px !important;
+  }
+  .packing-page .btn-ara-primary,
+  .packing-page .btn-ara-secondary {
+    min-height: 44px;
+  }
+}
+
 @media (max-width: 600px) {
   .packing-page {
-    width: calc(100% - 28px);
-    padding: 18px 0 36px;
+    width: calc(100% - 24px);
+    padding: 16px 0 calc(36px + env(safe-area-inset-bottom, 0px));
+    gap: 14px;
   }
   .packing-heading {
     align-items: flex-start;
     flex-direction: column;
+    gap: 12px;
   }
   .packing-heading h1 {
-    font-size: 24px;
+    font-size: 23px;
   }
   .packing-heading-actions {
     width: 100%;
+  }
+  .packing-heading-actions > * {
+    max-width: 100%;
   }
   .packing-steps {
     grid-template-columns: 1fr 1fr;
@@ -496,8 +514,9 @@
     padding: 8px;
   }
   .packing-steps li {
-    padding: 9px;
-    font-size: 13px;
+    padding: 9px 8px;
+    font-size: 12.5px;
+    gap: 6px;
   }
   .packing-grid {
     gap: 12px;
@@ -505,27 +524,53 @@
   .packing-camera-card,
   .packing-products-card,
   .packing-session-card {
-    padding: 15px;
+    padding: 14px;
   }
   .packing-camera-top {
-    align-items: flex-start;
+    align-items: stretch;
     flex-direction: column;
+    gap: 10px;
   }
-  .packing-camera-frame,
+  .packing-camera-top > button {
+    width: 100%;
+  }
+  .packing-camera-frame {
+    aspect-ratio: 4 / 3;
+    min-height: 0;
+    max-height: 55dvh;
+    margin: 12px 0 10px;
+  }
   .packing-camera-frame video {
-    min-height: 240px;
+    min-height: 0;
+    height: 100%;
+    width: 100%;
   }
   .packing-scan-row {
     flex-direction: column;
   }
+  .packing-scan-row > button,
+  .packing-session-card form > button {
+    width: 100%;
+  }
   .packing-products-card .packing-detail-grid {
     grid-template-columns: 1fr;
   }
+  .packing-products-card .packing-products-scroll {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .packing-products-table {
+    min-width: 480px;
+  }
   .packing-order-ribbon {
     gap: 8px;
+    padding: 10px 12px;
   }
   .packing-order-status {
     margin-left: 0;
+  }
+  .packing-page > section[style] {
+    padding: 14px;
   }
 }
 

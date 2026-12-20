@@ -1100,11 +1100,38 @@ export default function GarmentReturnInspectionPage() {
   }, [activeSession]);
 
   return (
-    <div style={{ padding: '1.5rem', maxWidth: 1440, margin: '0 auto' }}>
+    <div className="gri-page" style={{ padding: '1.5rem', maxWidth: 1440, margin: '0 auto' }}>
       <style>{`
         @keyframes pulseRec {
           0%, 100% { opacity: 1; }
           50% { opacity: 0.25; }
+        }
+        @media (max-width: 960px) {
+          .gri-phase1-grid { grid-template-columns: 1fr !important; }
+        }
+        @media (max-width: 768px) {
+          .gri-page input,
+          .gri-page select,
+          .gri-page textarea { font-size: 16px !important; }
+          .gri-page button { min-height: 44px; }
+        }
+        @media (max-width: 640px) {
+          .gri-page { padding: 14px 12px calc(32px + env(safe-area-inset-bottom, 0px)) !important; }
+          .gri-page h1 { font-size: 1.28rem !important; }
+          .gri-page h2 { font-size: 1.02rem !important; }
+          .gri-page section { padding: 0.9rem !important; }
+          .gri-kpi-grid { grid-template-columns: 1fr 1fr !important; gap: 8px !important; }
+          .gri-camera-box { aspect-ratio: 4 / 3 !important; max-height: 55dvh; }
+          .gri-camera-actions { width: 100%; flex-wrap: wrap; }
+          .gri-camera-actions > button { flex: 1 1 auto; justify-content: center; }
+          .gri-scan-row { flex-direction: column !important; }
+          .gri-scan-row > button { width: 100%; justify-content: center; }
+          .gri-note-grid { grid-template-columns: 1fr !important; }
+          .gri-toast { left: 12px !important; right: 12px !important; top: 68px !important; max-width: none !important; }
+          .gri-table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+          .gri-table-scroll table { min-width: 680px; }
+          .gri-modal-overlay { padding: 10px !important; }
+          .gri-modal-card { max-height: 92dvh !important; padding: 1rem !important; overflow-y: auto; }
         }
       `}</style>
 
@@ -1112,6 +1139,7 @@ export default function GarmentReturnInspectionPage() {
       {alertBanner && (
         <div
           role="alert"
+          className="gri-toast"
           style={{
             position: 'fixed',
             top: 78,
@@ -1196,6 +1224,7 @@ export default function GarmentReturnInspectionPage() {
 
       {/* KPI Cards */}
       <div
+        className="gri-kpi-grid"
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
@@ -1264,7 +1293,7 @@ export default function GarmentReturnInspectionPage() {
               Mở camera một lần: quét mã QR đơn hoàn để bắt đầu quay → quét mã vạch từng sản phẩm trong kiện → quét mã QR đơn tiếp theo sẽ tự dừng quay đơn cũ và tải video lên hệ thống.
             </p>
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div className="gri-camera-actions" style={{ display: 'flex', gap: 8 }}>
             {cameraActive && cameraDevices.length > 1 && (
               <button
                 type="button"
@@ -1308,10 +1337,11 @@ export default function GarmentReturnInspectionPage() {
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(320px, 1.15fr) minmax(320px, 1fr)', gap: '1.25rem', alignItems: 'start' }}>
+        <div className="gri-phase1-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(320px, 1.15fr) minmax(320px, 1fr)', gap: '1.25rem', alignItems: 'start' }}>
           {/* Left: Live Camera Viewfinder + Manual QR/Barcode inputs */}
           <div>
             <div
+              className="gri-camera-box"
               style={{
                 position: 'relative',
                 background: '#0F172A',
@@ -1326,6 +1356,7 @@ export default function GarmentReturnInspectionPage() {
             >
               <video
                 ref={videoRef}
+                autoPlay
                 muted
                 playsInline
                 style={{
@@ -1391,7 +1422,7 @@ export default function GarmentReturnInspectionPage() {
               <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#374151', marginBottom: 4 }}>
                 Quét / nhập mã QR đơn hàng (mã đóng gói, mã đơn, mã vận đơn hoặc mã đổi trả)
               </label>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div className="gri-scan-row" style={{ display: 'flex', gap: 8 }}>
                 <input
                   value={orderQrInput}
                   onChange={(e) => setOrderQrInput(e.target.value)}
@@ -1548,6 +1579,7 @@ export default function GarmentReturnInspectionPage() {
 
                 {/* Form quét barcode sản phẩm trong đơn */}
                 <form
+                  className="gri-scan-row"
                   onSubmit={(e) => {
                     e.preventDefault();
                     handleScanUnitBarcode(unitBarcodeInput);
@@ -2051,7 +2083,7 @@ export default function GarmentReturnInspectionPage() {
                       Chưa có mã vạch sản phẩm nào được quét cho đơn này (0/{expectedQty}). Nếu chốt ngay, đơn sẽ chuyển thành <strong>Đã hoàn – Không đạt</strong>.
                     </div>
                   ) : (
-                    <div style={{ overflowX: 'auto', marginBottom: 10 }}>
+                    <div className="gri-table-scroll" style={{ overflowX: 'auto', marginBottom: 10 }}>
                       {hasQtyIssue && (
                         <div
                           style={{
@@ -2210,7 +2242,7 @@ export default function GarmentReturnInspectionPage() {
                   )}
 
                   {/* Order-level note */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <div className="gri-note-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                     <input
                       value={edit.qcNote || ''}
                       onChange={(e) => updateInspectionMeta(insp._id, 'qcNote', e.target.value)}
@@ -2302,7 +2334,7 @@ export default function GarmentReturnInspectionPage() {
           </div>
         </div>
 
-        <div style={{ overflowX: 'auto' }}>
+        <div className="gri-table-scroll" style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
             <thead>
               <tr style={{ background: '#F9FAFB', borderBottom: '1px solid #E5E7EB', textAlign: 'left', color: '#4B5563' }}>
@@ -2457,6 +2489,7 @@ export default function GarmentReturnInspectionPage() {
       {/* Video Player Modal */}
       {videoModal && (
         <div
+          className="gri-modal-overlay"
           style={{
             position: 'fixed',
             inset: 0,
@@ -2470,6 +2503,7 @@ export default function GarmentReturnInspectionPage() {
           onClick={() => setVideoModal(null)}
         >
           <div
+            className="gri-modal-card"
             style={{
               background: '#FFF',
               borderRadius: 14,
@@ -2501,6 +2535,7 @@ export default function GarmentReturnInspectionPage() {
       {/* Detail Inspection Modal */}
       {viewingInspection && (
         <div
+          className="gri-modal-overlay"
           style={{
             position: 'fixed',
             inset: 0,
@@ -2514,6 +2549,7 @@ export default function GarmentReturnInspectionPage() {
           onClick={() => setViewingInspection(null)}
         >
           <div
+            className="gri-modal-card"
             style={{
               background: '#FFF',
               borderRadius: 14,
@@ -2550,6 +2586,7 @@ export default function GarmentReturnInspectionPage() {
             )}
 
             {(viewingInspection.scannedUnits || []).length > 0 ? (
+              <div className="gri-table-scroll" style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.83rem', marginTop: 10 }}>
                 <thead>
                   <tr style={{ background: '#F3F4F6', textAlign: 'left' }}>
@@ -2576,6 +2613,7 @@ export default function GarmentReturnInspectionPage() {
                   ))}
                 </tbody>
               </table>
+              </div>
             ) : (
               <div style={{ fontSize: '0.84rem', color: '#6B7280' }}>Không có mã vạch sản phẩm nào được ghi nhận.</div>
             )}

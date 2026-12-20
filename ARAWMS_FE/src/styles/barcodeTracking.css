@@ -44,6 +44,7 @@
 .bt-candidates button:hover { border-color: #825500; }
 
 @media (max-width: 640px) {
+  .barcode-tracking-page { padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)) !important; }
   .bt-current { min-width: 0; width: 100%; }
 }
 .bt-current.stocktake_write_off { background: #fdecec; } .bt-current.stocktake_write_off strong { color: #a32121; }

@@ -233,7 +233,23 @@ export default function ShippingPage() {
     await submitCode(value);
   };
 
-  return <main style={shell}>
+  return <main className="shipping-handover-page" style={shell}>
+    <style>{`
+      @media (max-width: 768px) {
+        .shipping-handover-page input,
+        .shipping-handover-page select,
+        .shipping-handover-page textarea { font-size: 16px !important; }
+        .shipping-handover-page button { min-height: 44px; }
+      }
+      @media (max-width: 640px) {
+        .shipping-handover-page { padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)) !important; }
+        .shipping-handover-page h1 { font-size: 1.35rem; }
+        .shipping-handover-tabs { overflow-x: auto; -webkit-overflow-scrolling: touch; flex-wrap: nowrap !important; }
+        .shipping-handover-tabs button { flex: 0 0 auto; white-space: nowrap; }
+        .shipping-handover-grid { grid-template-columns: 1fr !important; }
+        .shipping-handover-form button, .shipping-camera-actions button { width: 100%; justify-content: center; display: inline-flex; align-items: center; gap: 6px; }
+      }
+    `}</style>
     <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
       <div>
         <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '.55rem' }}><Truck /> Vận chuyển &amp; bàn giao</h1>
@@ -244,20 +260,20 @@ export default function ShippingPage() {
 
     <section style={card}>
       <h2 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: '.5rem' }}><ScanLine size={20} /> Quét đơn bàn giao</h2>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem', alignItems: 'start' }}>
+      <div className="shipping-handover-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem', alignItems: 'start' }}>
         <div>
           <div style={{ position: 'relative', background: '#111', borderRadius: 10, overflow: 'hidden', aspectRatio: '4 / 3', display: 'grid', placeItems: 'center' }}>
-            <video ref={videoRef} playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover', display: cameraOn ? 'block' : 'none' }} />
+            <video ref={videoRef} autoPlay playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover', display: cameraOn ? 'block' : 'none' }} />
             {!cameraOn && <div style={{ color: '#cfd5db', textAlign: 'center', padding: '1rem' }}><Camera size={36} /><p>Bật camera để quét QR trên đơn hàng.</p></div>}
           </div>
-          <div style={{ display: 'flex', gap: '.6rem', marginTop: '.7rem' }}>
+          <div className="shipping-camera-actions" style={{ display: 'flex', gap: '.6rem', marginTop: '.7rem' }}>
             {cameraOn
               ? <button onClick={stopCamera}><CameraOff size={16} /> Tắt camera</button>
               : <button onClick={startCamera}><Camera size={16} /> Bật camera</button>}
           </div>
         </div>
         <div>
-          <form onSubmit={submitManual} style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap' }}>
+          <form className="shipping-handover-form" onSubmit={submitManual} style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap' }}>
             <input aria-label="Mã đơn hoặc QR đơn" placeholder="Dùng máy quét cầm tay hoặc nhập mã đơn" value={manualCode}
               onChange={(e) => setManualCode(e.target.value)} style={{ ...input, flex: '1 1 220px' }} />
             <button type="submit"><PackageCheck size={16} /> Bàn giao</button>
@@ -280,7 +296,7 @@ export default function ShippingPage() {
     </section>
 
     <section style={card}>
-      <div role="tablist" style={{ display: 'flex', gap: '.25rem', borderBottom: '1px solid #e3e7eb', marginBottom: '.5rem' }}>
+      <div className="shipping-handover-tabs" role="tablist" style={{ display: 'flex', gap: '.25rem', borderBottom: '1px solid #e3e7eb', marginBottom: '.5rem' }}>
         <button role="tab" aria-selected={tab === 'ready'} style={tabButton(tab === 'ready')} onClick={() => setTab('ready')}>Đơn có thể bàn giao ({readyOrders.length})</button>
         <button role="tab" aria-selected={tab === 'handed'} style={tabButton(tab === 'handed')} onClick={() => setTab('handed')}>Đơn đã bàn giao ({handedOrders.length})</button>
       </div>

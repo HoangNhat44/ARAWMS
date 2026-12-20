@@ -21,11 +21,22 @@
 .dw-table td small { display: block; color: #71675c; font-size: .75rem; }
 .dw-table code { white-space: nowrap; }
 .dw-table tr.is-selected td { background: #fff8ed; }
+@media (max-width: 768px) {
+  .defect-warehouse-page input,
+  .defect-warehouse-page textarea,
+  .defect-warehouse-page select { font-size: 16px !important; }
+  .defect-warehouse-page .btn-ara-primary,
+  .defect-warehouse-page .btn-ara-secondary,
+  .dw-tabs button { min-height: 44px; }
+}
 @media (max-width: 640px) {
+  .defect-warehouse-page { padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)) !important; }
   .dw-summary { grid-template-columns: 1fr; }
   .dw-outbound-form { grid-template-columns: 1fr; }
   .dw-outbound-actions { justify-content: stretch; }
   .dw-outbound-actions .btn-ara-primary { flex: 1 1 100%; }
+  .dw-tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; width: 100%; }
+  .dw-tabs button { flex: 0 0 auto; white-space: nowrap; }
   .dw-search { min-width: 0; flex: 1 1 100%; }
 }
 

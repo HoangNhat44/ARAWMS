@@ -325,7 +325,7 @@ export default function MaterialPutawayPanel() {
         <span className={verifiedLocation ? 'active' : ''}>2. Quét barcode cây/lô</span>
         {verifiedLocation && !pendingRetry && <button type="button" onClick={() => {
           setVerifiedLocation(''); setPendingRetry(null); setCode(''); }}>Quét lại kệ</button>}</div>
-      <div className="putaway-camera"><video ref={videoRef} className={cameraOn ? '' : 'hidden'} muted playsInline />
+      <div className="putaway-camera"><video ref={videoRef} className={cameraOn ? '' : 'hidden'} autoPlay muted playsInline />
         {!cameraOn && <button className="putaway-button" type="button" onClick={startCamera}
           disabled={selected.kind === 'LOT' && !(Number(quantity) > 0 && Number(quantity) <= selected.remainingQuantity)}>Mở camera quét mã</button>}
         {cameraOn && <button className="putaway-button" type="button" onClick={stopCamera}>Tắt camera</button>}

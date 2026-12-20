@@ -27,9 +27,17 @@
 .bs-camera-view video.hidden { display: none; }
 .bs-camera-view p { position: relative; z-index: 1; padding: 1rem; }
 
+@media (max-width: 768px) {
+  /* Prevent iOS Safari auto-zoom when tapping input */
+  .bs-input input { font-size: 16px; }
+}
+
 @media (max-width: 640px) {
+  .bs-mode-switch { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .bs-mode-switch button { justify-content: center; min-height: 44px; padding: .45rem .6rem; }
   .bs-manual { flex-direction: column; align-items: stretch; }
+  .bs-primary, .bs-secondary { width: 100%; min-height: 46px; }
   /* Phones are held upright; a 4:3 frame keeps the label large enough to decode. */
-  .bs-camera-view { aspect-ratio: 4 / 3; }
+  .bs-camera-view { aspect-ratio: 4 / 3; max-height: 55dvh; }
   .bs-camera-view::after { inset: 32% 8%; }
 }

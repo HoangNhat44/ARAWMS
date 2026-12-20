@@ -66,7 +66,7 @@ export default function BarcodeScanner({
       <button type="submit" className="bs-primary" disabled={!value.trim() || busy}>{busy ? 'Đang xử lý...' : submitLabel}</button>
     </form> : <div className="bs-camera">
       <div className="bs-camera-view">
-        <video ref={videoRef} muted playsInline className={cameraOn ? '' : 'hidden'} />
+        <video ref={videoRef} autoPlay muted playsInline className={cameraOn ? '' : 'hidden'} />
         {!cameraOn && <p>{cameraHint}</p>}
       </div>
       <button type="button" className={cameraOn ? 'bs-secondary' : 'bs-primary'} onClick={cameraOn ? stopCamera : startCamera}>

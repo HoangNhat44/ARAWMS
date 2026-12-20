@@ -503,24 +503,44 @@ export default function WarehousePackingPage() {
     try {
       const { BarcodeFormat, BrowserMultiFormatReader } = await import('@zxing/browser');
       if (requestId !== cameraRequestRef.current) return;
+      const videoEl = videoRef.current;
+      if (!videoEl) throw new Error('Không tìm thấy khung hiển thị camera.');
+      videoEl.setAttribute('playsinline', 'true');
+      videoEl.setAttribute('webkit-playsinline', 'true');
+      videoEl.setAttribute('autoplay', 'true');
+      videoEl.muted = true;
       const reader = new BrowserMultiFormatReader();
       reader.possibleFormats = [BarcodeFormat.QR_CODE, BarcodeFormat.CODE_128];
-      const controls = await reader.decodeFromConstraints(
+      const onDecode = (result) => {
+        if (!result || requestId !== cameraRequestRef.current) return;
+        const value = result.getText();
+        if (busyRef.current) return;
+        if (value === removedCameraBarcodeRef.current) return;
+        removedCameraBarcodeRef.current = '';
+        const now = Date.now();
+        if (lastCameraValueRef.current.value === value && now - lastCameraValueRef.current.at < 2000) return;
+        lastCameraValueRef.current = { value, at: now };
+        if (value.startsWith('PACK:v1:')) openPackingOrderFromQr(value);
+        else if (sessionRef.current?.state === 'SCANNING' && !value.startsWith('PACK:v1:')) scanBarcode(value);
+      };
+      const attempts = [
         { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false },
-        videoRef.current,
-        (result) => {
-          if (!result || requestId !== cameraRequestRef.current) return;
-          const value = result.getText();
-          if (busyRef.current) return;
-          if (value === removedCameraBarcodeRef.current) return;
-          removedCameraBarcodeRef.current = '';
-          const now = Date.now();
-          if (lastCameraValueRef.current.value === value && now - lastCameraValueRef.current.at < 2000) return;
-          lastCameraValueRef.current = { value, at: now };
-          if (value.startsWith('PACK:v1:')) openPackingOrderFromQr(value);
-          else if (sessionRef.current?.state === 'SCANNING' && !value.startsWith('PACK:v1:')) scanBarcode(value);
+        { video: { facingMode: 'environment' }, audio: false },
+        { video: true, audio: false },
+      ];
+      let controls;
+      let lastError;
+      for (const constraints of attempts) {
+        if (requestId !== cameraRequestRef.current) return;
+        try {
+          controls = await reader.decodeFromConstraints(constraints, videoEl, onDecode);
+          break;
+        } catch (err) {
+          lastError = err;
+          if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') throw err;
         }
-      );
+      }
+      if (!controls) throw lastError || new Error('Không thể khởi tạo camera.');
       if (requestId !== cameraRequestRef.current) controls.stop();
       else controlsRef.current = controls;
     } catch (err) {
@@ -552,7 +572,7 @@ export default function WarehousePackingPage() {
       <div className="packing-grid">
       <section className="packing-camera-card">
         <div className="packing-camera-top"><div><h2>Camera đóng hàng</h2><p>{recording ? 'Đang quay. Quét QR tiếp theo để chuyển đơn.' : session ? 'Đơn đang mở. Quét QR tiếp theo để chuyển đơn.' : 'Đưa QR đơn hàng vào khung hình hoặc nhập mã bên dưới.'}</p></div><button className="btn-ara-secondary" type="button" disabled={recording || !!recorderRef.current || busy || (!!stocktakeLock && !cameraMode)} onClick={() => cameraMode ? stopCamera() : startCamera()}>{cameraMode ? 'Tắt camera' : 'Mở camera'}</button></div>
-        <div className="packing-camera-frame">{cameraMode ? <video ref={videoRef} playsInline muted /> : <div className="packing-camera-empty"><span className="packing-camera-icon">⌗</span><h3>{session ? 'Đơn đang mở' : 'Quét QR để bắt đầu'}</h3><p>Camera chỉ mở sau khi bạn cấp quyền. Có thể dùng máy quét cầm tay ở bên dưới.</p></div>}{recording && <span role="status" className="packing-recording-badge">● ĐANG QUAY</span>}</div>
+        <div className="packing-camera-frame">{cameraMode ? <video ref={videoRef} autoPlay playsInline muted /> : <div className="packing-camera-empty"><span className="packing-camera-icon">⌗</span><h3>{session ? 'Đơn đang mở' : 'Quét QR để bắt đầu'}</h3><p>Camera chỉ mở sau khi bạn cấp quyền. Có thể dùng máy quét cầm tay ở bên dưới.</p></div>}{recording && <span role="status" className="packing-recording-badge">● ĐANG QUAY</span>}</div>
         <p className="packing-camera-caption">{cameraMode ? 'Đưa QR đơn hoặc barcode vào khung camera.' : 'Camera chưa mở · có thể nhập mã bằng máy quét bàn phím.'}</p>
         <form className="packing-scan-form" onSubmit={(event) => { event.preventDefault(); openPackingOrderFromQr(qrInput); }}>
           <label htmlFor="packing-order-qr">QR đơn hàng</label><div className="packing-scan-row"><input id="packing-order-qr" aria-label="QR đơn hàng" value={qrInput} onChange={(event) => setQrInput(event.target.value)} required disabled={!!stocktakeLock} placeholder={stocktakeLock ? 'Đóng hàng đang khóa do kiểm kê kho' : 'Quét hoặc nhập nội dung QR đơn…'} /><button className="btn-ara-primary" type="submit" disabled={busy || !!stocktakeLock}>Mở đơn</button></div>
