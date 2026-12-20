@@ -7,6 +7,7 @@
  * same code being read many times per second, and can stop after the first read.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { BarcodeFormat, BrowserMultiFormatReader } from '@zxing/browser';
 
 export const CAMERA_UNAVAILABLE_MESSAGE = 'Camera cần HTTPS hoặc localhost và quyền truy cập thiết bị.';
 const RESOLUTIONS = { hd: { width: 1280, height: 720 }, fullhd: { width: 1920, height: 1080 } };
@@ -67,7 +68,6 @@ export function useBarcodeCamera({
     activeRef.current = true;
     setCameraOn(true);
     try {
-      const { BarcodeFormat, BrowserMultiFormatReader } = await import('@zxing/browser');
       if (session !== sessionRef.current) return;
       // The <video> may render only once cameraOn is true; give React one tick to mount it.
       if (!videoRef.current) await new Promise((resolve) => setTimeout(resolve, 50));

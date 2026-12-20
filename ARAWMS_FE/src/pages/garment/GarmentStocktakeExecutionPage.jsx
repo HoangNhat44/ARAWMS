@@ -7,6 +7,7 @@
  * Step 1: Scan shelf/rack barcode -> Step 2: Scan product barcodes on that shelf.
  */
 import React, { useState, useEffect, useRef } from 'react';
+import { BarcodeFormat, BrowserMultiFormatReader } from '@zxing/browser';
 import { toastSuccess, toastWarning } from '../../utils/globalToast';
 import {
   ScanBarcode,
@@ -140,7 +141,6 @@ export default function GarmentStocktakeExecutionPage() {
       return;
     }
     try {
-      const { BarcodeFormat, BrowserMultiFormatReader } = await import('@zxing/browser');
       const videoEl = videoRef.current;
       if (!videoEl) throw new Error('Không tìm thấy khung hiển thị camera.');
       videoEl.setAttribute('playsinline', 'true');

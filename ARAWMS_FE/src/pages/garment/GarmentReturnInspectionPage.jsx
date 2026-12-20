@@ -16,6 +16,7 @@
  */
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { BarcodeFormat, BrowserMultiFormatReader } from '@zxing/browser';
 import { extractErrorMessage, toastError } from '../../utils/globalToast';
 import {
   RotateCcw,
@@ -857,7 +858,6 @@ export default function GarmentReturnInspectionPage() {
       videoEl.muted = true;
       await videoEl.play().catch(() => {});
 
-      const { BarcodeFormat, BrowserMultiFormatReader } = await import('@zxing/browser');
       const reader = new BrowserMultiFormatReader();
       reader.possibleFormats = [
         BarcodeFormat.QR_CODE,

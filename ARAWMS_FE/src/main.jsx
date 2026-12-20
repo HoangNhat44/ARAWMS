@@ -9,6 +9,17 @@ import './styles/wmsLayout.css';
 import './styles/wms.css';
 import './styles/seller.css';
 
+// Recover once if an open tab requests a lazy chunk removed by a newer deploy.
+window.addEventListener('vite:preloadError', (event) => {
+  event.preventDefault();
+  const reloadKey = 'arawms_preload_reload_at';
+  const lastReload = Number(sessionStorage.getItem(reloadKey) || 0);
+  if (Date.now() - lastReload > 15000) {
+    sessionStorage.setItem(reloadKey, String(Date.now()));
+    window.location.reload();
+  }
+});
+
 // Register the app-shell cache only in production; API responses stay outside the service worker cache.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {

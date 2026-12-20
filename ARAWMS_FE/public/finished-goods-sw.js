@@ -4,7 +4,7 @@
  * Date: 2026-10-30
  * Description: Keeps the application shell available after a successful online visit.
  */
-const CACHE_NAME = 'arawms-app-shell-v2';
+const CACHE_NAME = 'arawms-app-shell-v3';
 // Capture the page and its initial Vite assets while online, before offline reload is needed.
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then(async (cache) => {
@@ -44,7 +44,10 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/assets/')) {
     // Hashed assets are immutable and can be served from cache once downloaded.
     event.respondWith(caches.match(request).then((cached) => cached || fetch(request).then((response) => {
-      if (response.ok) {
+      const contentType = response.headers.get('content-type') || '';
+      const isHtmlFallback = (request.destination === 'script' || request.destination === 'style') &&
+        contentType.includes('text/html');
+      if (response.ok && !isHtmlFallback) {
         const copy = response.clone();
         event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)));
       }

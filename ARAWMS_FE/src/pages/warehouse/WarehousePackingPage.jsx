@@ -5,6 +5,7 @@
  * Mô tả: UC-092 - Quét đóng gói đơn hàng kèm video: quét QR đơn, quét barcode từng sản phẩm và quay video đóng gói.
  */
 import { useEffect, useRef, useState } from 'react';
+import { BarcodeFormat, BrowserMultiFormatReader } from '@zxing/browser';
 import { extractErrorMessage, toastError } from '../../utils/globalToast';
 import { packingSessionService } from '../../services/packingSessionService';
 import { savePendingVideo, listPendingVideos, deletePendingVideo, storageEstimate } from '../../services/localPackingVideoQueue';
@@ -501,7 +502,6 @@ export default function WarehousePackingPage() {
     const requestId = ++cameraRequestRef.current;
     setCameraMode('ACTIVE');
     try {
-      const { BarcodeFormat, BrowserMultiFormatReader } = await import('@zxing/browser');
       if (requestId !== cameraRequestRef.current) return;
       const videoEl = videoRef.current;
       if (!videoEl) throw new Error('Không tìm thấy khung hiển thị camera.');

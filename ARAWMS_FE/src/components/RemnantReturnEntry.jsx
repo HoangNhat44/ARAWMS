@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { BrowserMultiFormatReader } from '@zxing/browser';
 import { Printer } from 'lucide-react';
 import { garmentTechnicalService } from '../services/garmentTechnicalService';
 import { translateColorVi } from '../utils/garmentDisplayVi';
@@ -57,7 +58,7 @@ export default function RemnantReturnEntry({ prefill, onChanged }) {
     videoEl.setAttribute('webkit-playsinline', 'true');
     videoEl.setAttribute('autoplay', 'true');
     videoEl.muted = true;
-    import('@zxing/browser').then(async ({ BrowserMultiFormatReader }) => {
+    (async () => {
       if (!active) return;
       const reader = new BrowserMultiFormatReader();
       const onDecode = (result) => {
@@ -86,7 +87,7 @@ export default function RemnantReturnEntry({ prefill, onChanged }) {
       if (!controls) throw lastError || new Error('Không thể khởi tạo camera.');
       cameraRef.current = controls;
       if (!active) { cameraRef.current?.stop(); cameraRef.current = null; }
-    }).catch((failure) => setError(failure.message));
+    })().catch((failure) => setError(failure.message));
     return () => { active = false; cameraRef.current?.stop(); cameraRef.current = null; };
   }, [camera]);
   const find = async (value = barcode, outboundTicketId) => {
